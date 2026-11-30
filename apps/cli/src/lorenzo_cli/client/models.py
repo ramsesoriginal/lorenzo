@@ -2941,6 +2941,32 @@ class PlayerUpdate(BaseModel):
     self_service: bool | None = Field(None, title="Self Service")
 
 
+class Theme(StrEnum):
+    system = "system"
+    light = "light"
+    dark = "dark"
+
+
+class Density(StrEnum):
+    comfortable = "comfortable"
+    compact = "compact"
+    dense = "dense"
+
+
+class Motion(StrEnum):
+    system = "system"
+    reduced = "reduced"
+
+
+class Preferences(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    theme: Theme | None = Field(None, title="Theme")
+    density: Density | None = Field(None, title="Density")
+    motion: Motion | None = Field(None, title="Motion")
+
+
 class PrerequisitesIn(BaseModel):
     prerequisites: list[ComparisonIn] | None = Field(
         [], title="Prerequisites", validate_default=True
@@ -3644,6 +3670,35 @@ class RuleOptionOut(BaseModel):
     id: UUID | None = Field(..., title="Id")
     name: str = Field(..., title="Name")
     hidden: bool | None = Field(False, title="Hidden")
+
+
+class SavedViewIn(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    app: constr(pattern=r"^[a-z][a-z0-9-]*$", min_length=1, max_length=40) = Field(..., title="App")
+    list: constr(pattern=r"^[a-z][a-z0-9-]*$", min_length=1, max_length=60) = Field(
+        ..., title="List"
+    )
+    name: constr(min_length=1, max_length=80) = Field(..., title="Name")
+    query: dict[str, Any] = Field(..., title="Query")
+
+
+class SavedViewOut(BaseModel):
+    id: UUID = Field(..., title="Id")
+    app: str = Field(..., title="App")
+    list: str = Field(..., title="List")
+    name: str = Field(..., title="Name")
+    query: dict[str, Any] = Field(..., title="Query")
+    updated_at: AwareDatetime = Field(..., title="Updated At")
+
+
+class SavedViewUpdate(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: constr(min_length=1, max_length=80) | None = Field(None, title="Name")
+    query: dict[str, Any] | None = Field(None, title="Query")
 
 
 class ScaleOut(BaseModel):
