@@ -184,6 +184,18 @@ class BatchPut(BaseModel):
     z: int | None = Field(0, title="Z")
 
 
+class ViaEnum(StrEnum):
+    roster = "roster"
+    scene = "scene"
+
+
+class BeingSessionOut(BaseModel):
+    session_id: UUID = Field(..., title="Session Id")
+    name: str = Field(..., title="Name")
+    real_date: date_aliased | None = Field(..., title="Real Date")
+    via: list[ViaEnum] = Field(..., title="Via")
+
+
 class BeingSummaryOut(BaseModel):
     entity_id: UUID = Field(..., title="Entity Id")
     name: str = Field(..., title="Name")
