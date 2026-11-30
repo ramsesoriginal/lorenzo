@@ -65,7 +65,6 @@
   font-weight: 600;
 }
 
-
 @media (max-width: 720px) {
   .preview-header {
     flex-wrap: wrap;
