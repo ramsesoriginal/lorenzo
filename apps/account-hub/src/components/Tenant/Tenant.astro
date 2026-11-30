@@ -100,14 +100,27 @@ import TenantEdit from '../TenantEdit/TenantEdit.astro';
 
       <!-- Campaigns, and the form that makes one. -->
       <div class="stack" role="tabpanel">
-        <p class="hub-intro">Who plays, who runs, and the links that bring people in.</p>
+        <div class="row hub-intro-row">
+          <p class="hub-intro grow">Who plays, who runs, and the links that bring people in.</p>
+          <button type="button" class="btn btn-primary" data-new-campaign hidden>
+            New campaign
+          </button>
+        </div>
         <section class="stack" data-campaigns hidden>
           <p data-no-campaigns hidden>
             No campaigns visible to you here yet.
           </p>
           <div class="stack" data-campaign-list></div>
         </section>
-        <div data-slot data-create-campaign-slot hidden></div>
+        <dialog aria-labelledby="new-campaign-heading" data-create-campaign-dialog>
+          <h2 id="new-campaign-heading">New campaign</h2>
+          <div data-slot data-create-campaign-slot hidden></div>
+          <div class="dialog-actions">
+            <button type="button" class="btn btn-secondary" data-close-create-campaign>
+              Cancel
+            </button>
+          </div>
+        </dialog>
       </div>
 
       <!-- People: who is in it, the links that bring them, and a word to all of them. -->
@@ -180,42 +193,33 @@ import TenantEdit from '../TenantEdit/TenantEdit.astro';
           </div>
         </div>
       </div>
-      <!-- What a campaign's managers can do, one part at a time. bindTabs makes it work; the tabs are
-           only there for those who manage the campaign. -->
+      <!-- What a campaign's managers can do, in one scroll as the design draws it (screen 06): its
+           people, its links and its notices. Only those who manage the campaign see these. -->
       <div data-campaign-seat-slot hidden></div>
       <div class="stack" data-campaign-tabs hidden>
-        <div class="tabs" role="tablist" aria-label="Manage this campaign">
-          <button type="button" class="tab" role="tab">
-            People
-          </button>
-          <button type="button" class="tab" role="tab">
-            Invite links
-          </button>
-          <button type="button" class="tab" role="tab">
-            Notifications
-          </button>
-        </div>
-        <div class="row v-mobile sticky-top" role="tabpanel">
-          <div class="stack grow">
-            <div data-campaign-invite-player-slot hidden></div>
-            <div data-campaign-roster-slot hidden></div>
-          </div>
-          <div class="stack grow">
-            <div data-campaign-gms-slot hidden></div>
-            <!-- Stepping down as the campaign's GM, shown to its GMs. The button's words are what
-                 the campaign calls its game master (ADR 0294), set by bindStepDownAsGm. -->
-            <div class="row" data-campaign-step-down hidden>
-              <button type="button" class="btn-danger" data-step-down></button>
-              <span class="status-text" role="status" data-step-down-status hidden></span>
+        <section class="stack" aria-label="People">
+          <div class="row v-mobile sticky-top">
+            <div class="stack grow">
+              <div data-campaign-invite-player-slot hidden></div>
+              <div data-campaign-roster-slot hidden></div>
+            </div>
+            <div class="stack grow">
+              <div data-campaign-gms-slot hidden></div>
+              <!-- Stepping down as the campaign's GM, shown to its GMs. The button's words are what
+                   the campaign calls its game master (ADR 0294), set by bindStepDownAsGm. -->
+              <div class="row" data-campaign-step-down hidden>
+                <button type="button" class="btn-danger" data-step-down></button>
+                <span class="status-text" role="status" data-step-down-status hidden></span>
+              </div>
             </div>
           </div>
-        </div>
-        <div role="tabpanel">
+        </section>
+        <section class="stack" aria-label="Invite links">
           <div data-campaign-invite-links-slot hidden></div>
-        </div>
-        <div role="tabpanel">
+        </section>
+        <section class="stack" aria-label="Notifications">
           <div data-campaign-notify-slot hidden></div>
-        </div>
+        </section>
       </div>
     </article>
   </template>

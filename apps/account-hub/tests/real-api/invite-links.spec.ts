@@ -26,8 +26,6 @@ async function setup() {
 async function inviteLinksOf(page: Page, library: { slug: string; name: string }) {
   const campaign = campaignCard(await openLibrary(page, library), 'Zorro');
 
-  await campaign.getByRole('tab', { name: 'Invite links' }).click();
-
   return campaign.locator('[data-invite-links]');
 }
 

@@ -311,7 +311,6 @@ test('a campaign manager hands over a GM seat from the invite panel, one use, la
   const campaign = await newCampaign(owner.api, library.id, 'Zorro');
   const { page, context } = await signedInPage(browser, owner.subject);
   const campaignPanel = campaignCard(await openLibrary(page, library), 'Zorro');
-  await campaignPanel.getByRole('tab', { name: 'Invite links' }).click();
   const panel = campaignPanel.locator('[data-invite-links]');
 
   await panel.getByRole('button', { name: 'Invite someone to run it' }).click();
