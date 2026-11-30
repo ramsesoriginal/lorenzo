@@ -1,4 +1,4 @@
-import { accountPreferences, getAppLinks } from '@lorenzo/api-client';
+import { accountPreferences, getAppLinks, showBell, showLibraries } from '@lorenzo/api-client';
 import { bindShell } from '@lorenzo/app-shell';
 import { client, unwrap } from './api';
 import { isAuthConfigured, isAuthenticated, login, logout } from './auth';
@@ -53,6 +53,13 @@ export async function start() {
     shell.status('');
     shell.reveal();
     shell.statusBar({ sync: 'synced', syncedAt: new Date() });
+    void getAppLinks(API_BASE_URL, mapReads.fetch)
+      .then((registry) => showBell(client, shell, registry.apps.account_hub?.url))
+      .catch(() => {});
+    void showLibraries(client, shell, tenant, (id) => {
+      // Another library has other Maps and Locations: it opens at its own.
+      location.assign(`/?${new URLSearchParams({ tenant: id })}`);
+    });
     return me;
   } catch (error) {
     shell.account({ state: 'signed-out' });

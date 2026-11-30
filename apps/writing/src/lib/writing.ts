@@ -1,4 +1,4 @@
-import { accountPreferences, getAppLinks } from '@lorenzo/api-client';
+import { accountPreferences, getAppLinks, showBell } from '@lorenzo/api-client';
 import { bindShell, confirmDialog, openMenu } from '@lorenzo/app-shell';
 import {
   type BundleReceipt,
@@ -141,6 +141,11 @@ export async function start() {
     shell?.account({ state: 'signed-in', label: me.email ?? undefined });
     shell?.reveal();
     shell?.statusBar({ sync: 'synced', syncedAt: new Date() });
+    if (shell) {
+      void getAppLinks(API_BASE_URL)
+        .then((registry) => showBell(client, shell, registry.apps.account_hub?.url))
+        .catch(() => {});
+    }
 
     const params = new URLSearchParams(location.search);
 

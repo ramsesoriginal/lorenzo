@@ -78,3 +78,27 @@ test('the palette goes to a being’s social page and makes a web or a relations
     .click();
   await expect(page.getByRole('form', { name: 'Make a relationship' })).toBeVisible();
 });
+
+test('the header carries the bell and the apps sheet', async ({ browser }) => {
+  const w = await world();
+  const me = await ok(w.gm.GET('/me'));
+  await ok(
+    w.gm.POST('/tenants/{tenant_id}/notifications', {
+      params: { path: { tenant_id: w.tenant.id } },
+      body: {
+        recipient_user_id: me.id,
+        type: 'announcement',
+        title: 'The harbour is open',
+        body: 'Come in.',
+      },
+    }),
+  );
+  const page = await signedIn(browser, w.subject);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/webs/?tenant=${w.tenant.id}`);
+  const bell = page.getByRole('link', { name: /Notifications/ }).first();
+  await expect(bell).toBeVisible();
+  await expect(bell).toContainText('1');
+  await expect(bell).toHaveAttribute('href', /\/notifications\/$/);
+  await page.context().close();
+});

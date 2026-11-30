@@ -1,4 +1,4 @@
-import { accountPreferences, getAppLinks } from '@lorenzo/api-client';
+import { accountPreferences, getAppLinks, showBell } from '@lorenzo/api-client';
 import { bindShell } from '@lorenzo/app-shell';
 import { tenantNamed } from './addresses';
 import { client, fetchAllPages, MAX_PAGE_SIZE, unwrap } from './api';
@@ -58,6 +58,10 @@ export async function startShell(): Promise<void> {
     const info = await getUserInfo();
     shell.account({ state: 'signed-in', label: info.email ?? info.sub });
     shell.statusBar({ sync: 'synced', syncedAt: new Date() });
+    // The bell of the global bar: the account's unread count (D18).
+    void getAppLinks(API_BASE_URL)
+      .then((registry) => showBell(client, shell, registry.apps.account_hub?.url))
+      .catch(() => {});
   } catch {
     shell.account({ state: 'signed-out' });
     return;
