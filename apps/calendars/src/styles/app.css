@@ -527,7 +527,8 @@ button.seg-chip:hover {
 
 /* The button names the date and holds the moons; its hit area is the whole cell. */
 .day:has(.day-button[data-today]) {
-  box-shadow: inset 0 0 0 2px var(--text-primary);
+  outline: 2px solid var(--text-primary);
+  outline-offset: -2px;
 }
 
 .day-button[data-today] .day-number::after {
