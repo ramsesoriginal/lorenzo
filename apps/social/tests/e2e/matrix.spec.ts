@@ -328,3 +328,44 @@ test('the matrix marks what was selected in the drawing, and can be ordered by g
   await expect(grid.getByRole('rowheader').first()).toHaveText('Dren Holloway');
   await expect(grid.getByRole('rowheader').last()).toHaveText('Mara Quill');
 });
+
+test('"New cells are" says the type a relationship made from an empty cell has', async ({
+  browser,
+}) => {
+  const w = await world();
+  const honor = await standing(w, 'Honor', { min: -10, max: 10 });
+  const mara = await w.entry('Mara Quill');
+  const wren = await w.entry('Wren Ashdown');
+  const court = await courtOf(w, [mara.id, wren.id]);
+  const page = await signedIn(browser, w.subject);
+
+  await page.goto(`/types/?tenant=${w.tenant.id}`);
+  await page.getByRole('button', { name: 'Add the starter' }).click();
+  await expect(
+    page
+      .getByRole('list', { name: 'Types of relationship' })
+      .getByText('Parent of', { exact: true }),
+  ).toBeVisible({ timeout: 30_000 });
+
+  await page.goto(`/matrix/?tenant=${w.tenant.id}&id=${court.id}`);
+  const grid = page.getByRole('grid', { name: 'Relationship matrix' });
+  await expect(grid).toBeVisible();
+  await page.getByRole('combobox', { name: /^Standing/ }).selectOption(honor.id);
+  await page.getByRole('combobox', { name: 'New cells are' }).selectOption({ label: 'Parent of' });
+  await grid.getByRole('gridcell', { name: /^Mara Quill to Wren Ashdown, none/ }).focus();
+  await page.keyboard.type('4');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Save changes (1)' }).click();
+  await expect(page.getByText('Saved 1 change.')).toBeVisible();
+
+  const list = await ok(
+    w.gm.GET('/tenants/{tenant_id}/relationships', { params: { path: w.path } }),
+  );
+  expect(list.items).toHaveLength(1);
+  const made = await ok(
+    w.gm.GET('/tenants/{tenant_id}/relationships/{relationship_id}', {
+      params: { path: { ...w.path, relationship_id: list.items[0]?.id as string } },
+    }),
+  );
+  expect(JSON.stringify(made)).toContain('Parent of');
+});

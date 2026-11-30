@@ -42,6 +42,7 @@ import { canManage } from './names';
 import { typePicker as findType } from './pickers';
 import { shellOf } from './sign-in';
 import { standingMark, unknownMark } from './standing';
+import { listTypes } from './types-api';
 import { readGraph, readWeb } from './web-api';
 import { loadGroups } from './web-facts';
 
@@ -169,7 +170,12 @@ async function matrix(
     ],
     order,
   );
-  const typePicker = findType(tenant, 'Type of relationship (to show, and for new ones)');
+  const typePicker = findType(tenant, 'Type of relationship to show');
+  // "New cells are" (SO3): the type an empty cell makes when it is given a value.
+  const newCells = select('New cells are', [
+    ['', 'The type shown, or none'],
+    ...(await listTypes(tenant).catch(() => [])).map((t): [string, string] => [t.id, t.name]),
+  ]);
   const clearType = button('No type', () => {
     type = null;
     void load();
@@ -185,6 +191,7 @@ async function matrix(
     orderSelect.label,
     typePicker.label,
     actions(useType, clearType),
+    newCells.label,
   );
   modeSelect.input.addEventListener('change', () => {
     mode = modeSelect.input.value as typeof mode;
@@ -663,11 +670,15 @@ async function matrix(
     await Promise.all(
       [...existing].map(async (tie) => versions.set(tie, await versionOf(tenant, tie))),
     );
-    const directed = type ? await typeIsDirected(tenant, type.id) : false;
+    // What a new cell makes: the type chosen for new cells, else the one the matrix shows.
+    const making = newCells.input.value
+      ? { id: newCells.input.value, name: newCells.input.selectedOptions[0]?.textContent ?? '' }
+      : type;
+    const directed = making ? await typeIsDirected(tenant, making.id) : false;
     const { planned, skipped } = planOperations({
       edits: wanted,
       stat: stat.id,
-      type,
+      type: making,
       directed,
       nameOf: (entry) => names.get(entry) ?? '',
       versions,
