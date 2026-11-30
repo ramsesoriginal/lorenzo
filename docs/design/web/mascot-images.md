@@ -17,6 +17,8 @@ Placements are in the web design in this directory; the words beside each image 
 
 ## Delivery
 
+**Status (UI-H H5, [ADR 0528](../../adr/0528-ui-h-retiring-the-old-frame-and-auditing-the-apps.md)).** A first version of 34 images was delivered (masters of 5016 × 5016 px, kept on the `feat/ui-h-mascots` branch and not in the web apps). The apps serve exports of them from `apps/brand/mascots/`, cropped to the subject, at 640 px (the character heads at 320 px) in a 256-colour palette with its transparency, named `ui_<id>.png` as below; `empty-session` is `empty-sessions` there. The images the first version added to the list are `no-results`, `first-entry` and `published`, and heads of both characters by expression (`lorenzo-head-*`, `catileo-head-*`); the apps do not draw those yet.
+
 | What | Value |
 | --- | --- |
 | Format | PNG with a transparent background |

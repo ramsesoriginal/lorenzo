@@ -1,3 +1,4 @@
+import { errorPageSpec, pageState } from '@lorenzo/app-shell';
 import { BRANDING_CSS_URL } from './config';
 
 export function el<K extends keyof HTMLElementTagNameMap>(
@@ -124,6 +125,16 @@ export function say(node: HTMLElement, text: string, failed = false) {
   node.setAttribute('role', failed ? 'alert' : 'status');
 }
 /** An error in the page itself, for what could not be opened at all. */
+/**
+ * A page that could not be shown, with the mascot for how it failed (ADR 0413): not for this
+ * person or not there, offline, or a failure of ours. The words of the failure stay in it.
+ */
+export function errorPage(error: unknown) {
+  const state = pageState(BRANDING_CSS_URL, errorPageSpec(error, message(error)));
+  state.setAttribute('role', 'alert');
+  return state;
+}
+
 export function errorNotice(error: unknown) {
   const node = el('p', message(error), 'error-text');
   node.setAttribute('role', 'alert');

@@ -19,7 +19,7 @@ import {
   el,
   empty,
   entryHref,
-  errorNotice,
+  errorPage,
   field,
   icon,
   link,
@@ -907,7 +907,7 @@ export async function mountWeb() {
       host.replaceChildren(view);
       if (panelTab) openTab(panelTab as Tab);
     } catch (error) {
-      host.replaceChildren(errorNotice(error));
+      host.replaceChildren(errorPage(error));
     }
   };
   await draw();

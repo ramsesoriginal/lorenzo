@@ -81,3 +81,7 @@ Nothing to install. Just open `preview/index.html` in a browser.
 `mise run //apps/brand:lint` format-checks the CSS/HTML with Prettier (CI runs the latest Prettier, so use `npx prettier@latest`); `mise run //apps/brand:test` runs two small `node --test` checks: the class-clash test (below) and the palette command contract. The browser checks of the web interface parts (Playwright against these previews: the shell at three widths, dialogs and sheets, toasts, the save bar, density, container steps, the graph grammar, contrast in both themes) live in [`packages/brand/tests/e2e`](../../packages/brand/tests/e2e) and run with `mise run //packages/brand:test-e2e`, because this directory has no `package.json` by design (ADR 0098). The `dev`/`build` tasks exist only to satisfy the CI contract every app
 under `apps/` shares (see [docs/guides/adding-an-app.md](../../docs/guides/adding-an-app.md)) —
 there's no dev server and no build step.
+
+## Mascots
+
+`mascots/` holds the web exports of the mascot images, `ui_<id>.png` (UI-H H5; the list and the rules are in [docs/design/web/mascot-images.md](../../docs/design/web/mascot-images.md)). The apps load them from the brand as `<brand>/mascots/ui_<id>.png`, through `pageState` and `mascotArt` in `@lorenzo/app-shell`; `packages/brand` carries the folder to every app's `public/branding`.

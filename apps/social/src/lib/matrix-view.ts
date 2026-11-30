@@ -6,7 +6,7 @@ import {
   card,
   el,
   empty,
-  errorNotice,
+  errorPage,
   loading,
   message,
   say,
@@ -98,7 +98,7 @@ export async function renderMatrix(
     host.replaceChildren(view);
     return { carry: built.carry };
   } catch (error) {
-    host.replaceChildren(errorNotice(error));
+    host.replaceChildren(errorPage(error));
   }
   return null;
 }

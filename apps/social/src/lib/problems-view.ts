@@ -5,7 +5,7 @@ import {
   claim,
   el,
   empty,
-  errorNotice,
+  errorPage,
   icon,
   link,
   loading,
@@ -138,6 +138,6 @@ export async function mountProblems() {
     }
     host.replaceChildren(view);
   } catch (error) {
-    host.replaceChildren(errorNotice(error));
+    host.replaceChildren(errorPage(error));
   }
 }

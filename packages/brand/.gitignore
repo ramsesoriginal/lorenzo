@@ -11,5 +11,6 @@ motion.css
 icons.svg
 icons.manifest.yaml
 fonts/
+mascots/
 test-results/
 playwright-report/

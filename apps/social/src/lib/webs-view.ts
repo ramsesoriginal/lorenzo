@@ -8,7 +8,7 @@ import {
   claim,
   el,
   empty,
-  errorNotice,
+  errorPage,
   field,
   icon,
   link,
@@ -99,7 +99,7 @@ export async function mountHome() {
     }
     host.replaceChildren(view);
   } catch (error) {
-    host.replaceChildren(errorNotice(error));
+    host.replaceChildren(errorPage(error));
   }
 }
 
@@ -292,7 +292,7 @@ export async function mountWebs() {
     // The palette's "New web…" lands here with the dialog open.
     if (manage && new URLSearchParams(location.search).get('new') === '1') void makeOne();
   } catch (error) {
-    host.replaceChildren(errorNotice(error));
+    host.replaceChildren(errorPage(error));
   }
 }
 

@@ -7,7 +7,7 @@ import {
   el,
   empty,
   entryHref,
-  errorNotice,
+  errorPage,
   icon,
   link,
   loading,
@@ -248,6 +248,6 @@ export async function mountEntry() {
     }
     host.replaceChildren(view);
   } catch (error) {
-    host.replaceChildren(errorNotice(error));
+    host.replaceChildren(errorPage(error));
   }
 }

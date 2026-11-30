@@ -11,7 +11,7 @@ import {
   claim,
   el,
   entryHref,
-  errorNotice,
+  errorPage,
   field,
   icon,
   link,
@@ -317,7 +317,7 @@ export async function mountRelationships() {
     if (new URLSearchParams(location.search).get('new') === '1')
       void makeRelationship(tenant, manage);
   } catch (error) {
-    host.replaceChildren(errorNotice(error));
+    host.replaceChildren(errorPage(error));
   }
 }
 
@@ -428,7 +428,7 @@ export async function mountRelationship() {
       if (relationship.can_edit) view.append(manager(tenant, id, version, relationship, draw));
       host.replaceChildren(view);
     } catch (error) {
-      host.replaceChildren(errorNotice(error));
+      host.replaceChildren(errorPage(error));
     }
   };
   await draw();

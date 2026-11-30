@@ -2,7 +2,7 @@
 // campaign, and the list in three views, with a dialog to make a new one for those who may. The
 // filters live in the address so a filtered list can be shared or come back after Back.
 
-import { closeDialog, fadeOnDismiss, openDialog } from '@lorenzo/app-shell';
+import { closeDialog, fadeOnDismiss, mascotArt, openDialog } from '@lorenzo/app-shell';
 import { nextValue, UndoStack } from '../../lib/adjust';
 import {
   campaignBeingIds,
@@ -13,6 +13,7 @@ import {
   listBeings,
   ownedBeingIds,
 } from '../../lib/beingList';
+import { BRANDING_CSS_URL } from '../../lib/config';
 import { getEntityDetail } from '../../lib/entities';
 import { beingPageHref } from '../../lib/entityLinks';
 import { errorMessage } from '../../lib/errorMessage';
@@ -381,6 +382,14 @@ export async function renderBeingList(options: BeingListOptions): Promise<void> 
       : maker
         ? 'Make the first one. It has no player until you hand it over.'
         : 'Someone who runs the table makes a being, then hands it to a player.';
+    // A being drawn for a list with none, or for a search that found none (mascot-images.md).
+    required<HTMLElement>(empty, '[data-empty-art]').replaceChildren(
+      mascotArt(
+        BRANDING_CSS_URL,
+        filtered ? 'no-results' : 'empty-beings',
+        filtered ? 'Catileo looking into an empty box' : 'Lorenzo with an empty character sheet',
+      ),
+    );
     clear.hidden = !filtered;
     emptyNew.hidden = filtered || !maker;
   }

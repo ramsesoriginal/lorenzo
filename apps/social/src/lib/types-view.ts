@@ -8,7 +8,7 @@ import {
   claim,
   el,
   empty,
-  errorNotice,
+  errorPage,
   field,
   link,
   loading,
@@ -136,7 +136,7 @@ export async function mountTypes() {
       view.append(typesSection(tenant, types, library, manage, draw));
       host.replaceChildren(view);
     } catch (error) {
-      host.replaceChildren(errorNotice(error));
+      host.replaceChildren(errorPage(error));
     }
   };
   await draw();
