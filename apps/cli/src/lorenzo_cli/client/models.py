@@ -184,6 +184,18 @@ class BatchPut(BaseModel):
     z: int | None = Field(0, title="Z")
 
 
+class ViaEnum(StrEnum):
+    roster = "roster"
+    scene = "scene"
+
+
+class BeingSessionOut(BaseModel):
+    session_id: UUID = Field(..., title="Session Id")
+    name: str = Field(..., title="Name")
+    real_date: date_aliased | None = Field(..., title="Real Date")
+    via: list[ViaEnum] = Field(..., title="Via")
+
+
 class BeingSummaryOut(BaseModel):
     entity_id: UUID = Field(..., title="Entity Id")
     name: str = Field(..., title="Name")
@@ -929,6 +941,12 @@ class CreditOut(BaseModel):
     name: str = Field(..., title="Name")
     role: str | None = Field(..., title="Role")
     url: str | None = Field(..., title="Url")
+
+
+class DatedDayOut(BaseModel):
+    segment: str | None = Field(..., title="Segment")
+    day: int | None = Field(..., title="Day")
+    count: int = Field(..., title="Count")
 
 
 class DatedEntryOut(BaseModel):
@@ -4397,6 +4415,13 @@ class TermsOut(BaseModel):
     may_be_hidden_is_default: bool | None = Field(True, title="May Be Hidden Is Default")
 
 
+class TodayIn(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    today: CalendarDate | None
+
+
 class UndeprecatedOut(BaseModel):
     undeprecated: bool = Field(..., title="Undeprecated")
 
@@ -4704,6 +4729,7 @@ class CalendarOut(BaseModel):
     entity_id: UUID = Field(..., title="Entity Id")
     name: str = Field(..., title="Name")
     definition: CalendarDefinitionOutput
+    today: CalendarDate | None = None
     updated_at: AwareDatetime = Field(..., title="Updated At")
 
 
