@@ -365,7 +365,7 @@ async def list_being_sessions(
             session_id=sid,
             name=name,
             real_date=real_date,
-            via=sorted(found[sid]),  # type: ignore[arg-type]
+            via=sorted(found[sid]),
         )
         for sid, name, real_date in rows
     ]
