@@ -276,8 +276,14 @@ export function bindShell(options: ShellOptions): Shell | null {
     library = address;
     for (const link of links) {
       const path = link.dataset.path ?? '';
+      const query = link.dataset.query;
+      const without = link.dataset.without;
       const href = navHref(
-        { href: path, needsLibrary: link.hasAttribute('data-needs-library') },
+        {
+          href: path,
+          needsLibrary: link.hasAttribute('data-needs-library'),
+          ...(query ? { query } : {}),
+        },
         address,
       );
 
@@ -288,7 +294,13 @@ export function bindShell(options: ShellOptions): Shell | null {
 
       const also = (link.dataset.also ?? '').split(' ').filter(Boolean);
 
-      if (isCurrentPage(path, window.location.pathname, also))
+      if (
+        isCurrentPage(path, window.location.pathname, also, {
+          search: window.location.search,
+          query,
+          without,
+        })
+      )
         link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     }

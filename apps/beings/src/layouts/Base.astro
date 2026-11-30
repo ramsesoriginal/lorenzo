@@ -21,11 +21,19 @@ const { title = 'Lorenzo Beings' } = Astro.props;
   nav={[
     { label: 'Libraries', href: '/', icon: 'library' },
     {
-      label: 'Beings',
+      label: 'All beings',
       href: '/beings/',
       needsLibrary: true,
       icon: 'kind-being',
       also: ['/being/', '/fact/', '/appears/'],
+      without: 'mine',
+    },
+    {
+      label: 'Mine',
+      href: '/beings/',
+      needsLibrary: true,
+      icon: 'kind-being',
+      query: 'mine=1',
     },
   ]}
   path="apps/beings"

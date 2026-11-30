@@ -61,6 +61,8 @@ const { tabs, rest } = splitTabs(nav, 3);
 
         data-requires={item.requires}
         data-also={item.also?.join(' ')}
+        data-query={item.query}
+        data-without={item.without}
         hidden={item.needsLibrary || Boolean(item.requires)}
       >
         {item.icon && (
@@ -96,6 +98,8 @@ const { tabs, rest } = splitTabs(nav, 3);
 
               data-requires={item.requires}
               data-also={item.also?.join(' ')}
+              data-query={item.query}
+              data-without={item.without}
               hidden={item.needsLibrary || Boolean(item.requires)}
             >
               {item.icon && (

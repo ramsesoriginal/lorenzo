@@ -6,6 +6,7 @@ import { blobUrl, client } from '../../lib/api';
 // 0237). Anyone who can see a note reads it; whoever may write, adds, edits, reorders and deletes.
 // The API remains the gate for every write.
 
+import { closeDialog, fadeOnDismiss, openDialog } from '@lorenzo/app-shell';
 import { saveError } from '@lorenzo/entity-parts';
 import { listBeings } from '../../lib/beingList';
 import { at, type Renderer, showDescriptions } from '../../lib/descriptions';
@@ -78,6 +79,17 @@ export function renderBeingNotes(
   const list = required<HTMLUListElement>(root, '[data-list]');
   const empty = required<HTMLElement>(root, '[data-empty]');
   const addMount = required<HTMLElement>(root, '[data-add-mount]');
+  const addDialog = required<HTMLDialogElement>(root, '[data-add-dialog]');
+  // Whether the note in the dialog was written, so the list is read again when it closes.
+  let addedNote = false;
+  fadeOnDismiss(addDialog);
+  addDialog.addEventListener('close', () => {
+    addMount.replaceChildren();
+    add.hidden = !viewer.canWrite;
+
+    if (addedNote) void afterWrite();
+    addedNote = false;
+  });
   const add = required<HTMLButtonElement>(root, '[data-add]');
   const status = required<HTMLElement>(root, '[data-status]');
   const rowTemplate = required<HTMLTemplateElement>(root, '[data-note-template]');
@@ -302,7 +314,7 @@ export function renderBeingNotes(
   });
 
   add.addEventListener('click', () => {
-    let saved = false;
+    addedNote = false;
 
     // Private by default (ADR 0113): the GMs' own, or a player's note for their being.
     const field = renderAudienceField(
@@ -310,8 +322,6 @@ export function renderBeingNotes(
       fieldOptions(viewer.runsTheTable ? 'gm' : 'player', []),
     );
 
-    add.hidden = true;
-    addMount.hidden = false;
     addMount.replaceChildren(
       renderInfoForm(root, {
         renderer: at(options.renderer, beingId),
@@ -337,17 +347,12 @@ export function renderBeingNotes(
             );
           }
 
-          saved = true;
+          addedNote = true;
         },
-        onClose: () => {
-          addMount.replaceChildren();
-          addMount.hidden = true;
-          add.hidden = !viewer.canWrite;
-
-          if (saved) void afterWrite();
-        },
+        onClose: () => closeDialog(addDialog),
       }),
     );
+    openDialog(addDialog);
   });
 
   return {
@@ -358,7 +363,6 @@ export function renderBeingNotes(
       list.hidden = true;
       empty.hidden = true;
       addMount.replaceChildren();
-      addMount.hidden = true;
       add.hidden = !next.canWrite;
       say(status, '');
       await reload();

@@ -20,6 +20,24 @@ async function notesSeenBy(
   return page.items.map((info) => info.title);
 }
 
+test('adding a note is a dialog, which Cancel closes and leaves nothing behind', async ({
+  world,
+  as,
+}) => {
+  const page = await as(world.gm);
+
+  await page.goto(url(world, world.pia.character.entity_id));
+  await page.getByRole('button', { name: 'Add a note' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a note' });
+
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('radio', { name: 'Everyone', exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Add a note' })).toBeVisible();
+  await expect(page.locator('[data-being-notes] h3')).toHaveCount(0);
+});
+
 test('a GM writes a note for each audience, and each reaches only its readers', async ({
   world,
   as,

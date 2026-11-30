@@ -64,7 +64,6 @@ export async function renderBeingList(options: BeingListOptions): Promise<void> 
   const subtitle = required<HTMLElement>(root, '[data-subtitle]');
   const search = required<HTMLInputElement>(root, '[data-search]');
   const kindSwitch = required<HTMLElement>(root, '[data-kind-switch]');
-  const scopeSwitch = required<HTMLElement>(root, '[data-scope-switch]');
   const campaignSelect = required<HTMLSelectElement>(root, '[data-campaign]');
   const viewSwitch = required<HTMLElement>(root, '[data-view-switch]');
   const modeSwitch = required<HTMLElement>(root, '[data-list-mode]');
@@ -125,8 +124,8 @@ export async function renderBeingList(options: BeingListOptions): Promise<void> 
   const kindParam = params.get('kind') as Kind | null;
   const kindValue = kindParam && KINDS.includes(kindParam) ? kindParam : 'all';
   for (const radio of radios(kindSwitch)) radio.checked = radio.value === kindValue;
-  const scopeValue = params.get('mine') === '1' ? 'mine' : 'all';
-  for (const radio of radios(scopeSwitch)) radio.checked = radio.value === scopeValue;
+  // Which beings is the page's tab ("All beings" or "Mine", the shell's), told by the address.
+  const mineScope = params.get('mine') === '1';
   const campaignParam = params.get('campaign') ?? '';
   campaignSelect.value = campaigns.some((c) => c.id === campaignParam) ? campaignParam : '';
 
@@ -267,7 +266,7 @@ export async function renderBeingList(options: BeingListOptions): Promise<void> 
 
     set('q', search.value.trim());
     set('kind', checked(kindSwitch) === 'all' ? '' : checked(kindSwitch));
-    set('mine', checked(scopeSwitch) === 'mine' ? '1' : '');
+    set('mine', mineScope ? '1' : '');
     set('campaign', campaignSelect.value);
     window.history.replaceState(window.history.state, '', url);
   }
@@ -290,7 +289,7 @@ export async function renderBeingList(options: BeingListOptions): Promise<void> 
     return {
       search: search.value,
       kind: checked(kindSwitch) as Kind,
-      mine: checked(scopeSwitch) === 'mine' ? ownedIds : null,
+      mine: mineScope ? ownedIds : null,
       campaign,
     };
   }
@@ -314,7 +313,7 @@ export async function renderBeingList(options: BeingListOptions): Promise<void> 
     const turn = ++latest;
     remember();
 
-    const mine = checked(scopeSwitch) === 'mine';
+    const mine = mineScope;
 
     title.textContent = mine ? 'My beings' : 'All beings';
     modeSwitch.hidden = view !== 'side';
@@ -397,7 +396,6 @@ export async function renderBeingList(options: BeingListOptions): Promise<void> 
   clear.addEventListener('click', () => {
     search.value = '';
     for (const radio of radios(kindSwitch)) radio.checked = radio.value === 'all';
-    for (const radio of radios(scopeSwitch)) radio.checked = radio.value === 'all';
     campaignSelect.value = '';
     void draw();
   });
@@ -411,9 +409,7 @@ export async function renderBeingList(options: BeingListOptions): Promise<void> 
 
   campaignSelect.addEventListener('change', () => void draw());
 
-  for (const group of [kindSwitch, scopeSwitch]) {
-    group.addEventListener('change', () => void draw());
-  }
+  kindSwitch.addEventListener('change', () => void draw());
 
   viewSwitch.addEventListener('change', () => {
     const value = checked(viewSwitch);

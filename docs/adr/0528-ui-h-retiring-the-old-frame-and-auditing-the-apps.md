@@ -63,6 +63,21 @@ The day panel of a calendar has **Make this day today** and **Clear today** for 
 
 The first version of the mascots (34 images, masters of 5016 px and 482 MB together, on `feat/ui-h-mascots`) is **not merged as it is**: its masters stay out of the web repository's history and the apps use exports of them, `apps/brand/mascots/ui_<id>.png` (640 px cropped to the subject, heads 320 px, 256 colours with transparency; 2.4 MB all in), which `packages/brand` carries to every app's `public/branding`. Every id the apps already named (`empty-entries`, `caught-up`, `empty-sessions`, `empty-map`, `empty-inventory`, `empty-relationships`, `empty-social-*`, `device-connected`, `empty-calendar`, `no-access`) now has its image. New uses: Beings' empty list (`empty-beings`, and `no-results` for a search that finds none), Writing's empty shelf (`empty-manuscript`), the hub's Discover with nothing found (`no-results`), and every page of Social that could not be shown (`errorPageSpec` in the shell: `no-access` for 401, 403 and 404, `offline-page`, `error-page`, with the failure's own words kept as the text). Not drawn yet: `first-run-welcome`, `first-entry`, `published`, `maintenance` and the heads of the two characters, which have no place that asks for them.
 
+### H6, the design audit: what was done, and what was not
+
+The starting list of this step (below) was gone through against the designs' screens (`docs/design/web/<app>/screens`) and the apps. This pass is **the list, not all 215 screens**: each app's own slice already compared its screens with the built pages, and its ADR has the table; a second look at every screen, with pictures side by side, has not been made.
+
+| Point | Result |
+| --- | --- |
+| Beings: add a note as a dialog (screen `dialog-add-note`) | **Built.** "Add a note" opens a dialog with the audiences, the note and *Add the note*; Cancel and Escape close it, and the list is read again after a note is written |
+| Beings: All beings / Mine as the shell's tabs | **Built.** A `NavItem` can be a tab of one page told apart by the address (`query`, `without`): "All beings" and "Mine" are in the header and the phone's tab bar, current by the address, and the list's own "Show" switch is gone |
+| Social: "New cells are" as its own select in the matrix | **Built.** The type an empty cell makes is chosen apart from the type the matrix shows |
+| Inventory: a "Where it appears" page for an item | **Dropped:** the Inventory design has no such page; ADR 0524 named it for symmetry with Beings, and it is not owed |
+| Account hub: Libraries as cards with the "Libraries / name" crumb; Campaigns as drawn (a New campaign button, one scroll); the Author variant of People against screen 11 | **Not done.** These are a rework of three hub pages and are their own slice |
+| Account hub, and every app: the pages at 834 and 2200 px, with a screen reader, in Safari and Firefox | **Not done.** Only Chromium is available to the builds that wrote this, so Safari, Firefox and a screen reader remain checks for a person; 834 and 2200 are covered only by the apps' own width checks at 1440, 1280, 430 and 390 |
+| Sessions: "starts Greening 3" and "Not placed in order" on a Session row | **Not done.** Each needs a read per Session (its start, and the campaign's order); worth a read that gives them in one |
+| Social: "groups that disagree" in Problems | **Waiting for what it means** |
+
 ## Open points in the earlier UI ADRs
 
 Read from ADR 0409 to 0527, the design's follow-ups and issues #1129 and #1020. The maintainer chose (2026-11-27) to pull the API and art work in as well, so most of what waited is now H3 to H5. What is still outside UI-H is the last table.
