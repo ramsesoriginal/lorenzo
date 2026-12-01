@@ -93,6 +93,10 @@
       "release-type": "node",
       "component": "read-cache"
     },
+    "packages/web-auth": {
+      "release-type": "node",
+      "component": "web-auth"
+    },
     "apps/inventory-ios": {
       "release-type": "simple",
       "component": "inventory-ios"

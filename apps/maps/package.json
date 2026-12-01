@@ -20,15 +20,15 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@authgear/web": "^6.0.0",
     "@lorenzo/api-client": "workspace:*",
     "@lorenzo/app-shell": "workspace:*",
     "@lorenzo/brand": "workspace:*",
     "@lorenzo/entry-preview": "workspace:*",
     "@lorenzo/map-renderer": "workspace:*",
     "@lorenzo/period-picker": "workspace:*",
-    "@lorenzo/time-filter": "workspace:*",
     "@lorenzo/read-cache": "workspace:*",
+    "@lorenzo/time-filter": "workspace:*",
+    "@lorenzo/web-auth": "workspace:*",
     "astro": "^7.4.12"
   },
   "devDependencies": {

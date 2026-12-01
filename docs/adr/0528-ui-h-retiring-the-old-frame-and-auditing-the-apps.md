@@ -105,6 +105,14 @@ What was lost or different, and what was done:
 
 No behaviour of an old frame was found missing. H8 comes next, one extraction to a pull request.
 
+### H8, as built (the extractions)
+
+Each extraction is its own pull request, so that a regression is one revert. Account hub and Bench keep their own `auth.ts`: theirs differ in more than the hooks.
+
+| Extraction                   | Package                                                                                         | Replaces                                                                   |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Sign-in, sign-out, the token | `@lorenzo/web-auth` (`createAuth`, with `onSignedIn` and `onSignedOut` for what an app forgets) | `auth.ts` in Beings, Calendars, Inventory, Maps, Sessions, Social, Writing |
+
 ## Open points in the earlier UI ADRs
 
 Read from ADR 0409 to 0527, the design's follow-ups and issues #1129 and #1020. The maintainer chose (2026-11-27) to pull the API and art work in as well, so most of what waited is now H3 to H5. What is still outside UI-H is the last table.

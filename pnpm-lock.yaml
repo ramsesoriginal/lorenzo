@@ -220,9 +220,6 @@ importers:
 
   apps/beings:
     dependencies:
-      '@authgear/web':
-        specifier: ^6.0.0
-        version: 6.0.0
       '@lorenzo/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
@@ -250,6 +247,9 @@ importers:
       '@lorenzo/stat-values':
         specifier: workspace:*
         version: link:../../packages/stat-values
+      '@lorenzo/web-auth':
+        specifier: workspace:*
+        version: link:../../packages/web-auth
       astro:
         specifier: ^7.4.12
         version: 7.4.12(@types/node@26.6.6)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1)
@@ -348,9 +348,6 @@ importers:
 
   apps/calendars:
     dependencies:
-      '@authgear/web':
-        specifier: ^6.0.0
-        version: 6.0.0
       '@lorenzo/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
@@ -375,6 +372,9 @@ importers:
       '@lorenzo/time-filter':
         specifier: workspace:*
         version: link:../../packages/time-filter
+      '@lorenzo/web-auth':
+        specifier: workspace:*
+        version: link:../../packages/web-auth
       astro:
         specifier: ^7.4.12
         version: 7.4.12(@types/node@26.6.6)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1)
@@ -415,9 +415,6 @@ importers:
 
   apps/inventory-web:
     dependencies:
-      '@authgear/web':
-        specifier: ^6.0.0
-        version: 6.0.0
       '@lorenzo/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
@@ -448,6 +445,9 @@ importers:
       '@lorenzo/stat-values':
         specifier: workspace:*
         version: link:../../packages/stat-values
+      '@lorenzo/web-auth':
+        specifier: workspace:*
+        version: link:../../packages/web-auth
       astro:
         specifier: ^7.4.12
         version: 7.4.12(@types/node@26.6.6)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1)
@@ -589,9 +589,6 @@ importers:
 
   apps/maps:
     dependencies:
-      '@authgear/web':
-        specifier: ^6.0.0
-        version: 6.0.0
       '@lorenzo/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
@@ -616,6 +613,9 @@ importers:
       '@lorenzo/time-filter':
         specifier: workspace:*
         version: link:../../packages/time-filter
+      '@lorenzo/web-auth':
+        specifier: workspace:*
+        version: link:../../packages/web-auth
       astro:
         specifier: ^7.4.12
         version: 7.4.12(@types/node@26.6.6)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1)
@@ -656,9 +656,6 @@ importers:
 
   apps/sessions:
     dependencies:
-      '@authgear/web':
-        specifier: ^6.0.0
-        version: 6.0.0
       '@lorenzo/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
@@ -683,6 +680,9 @@ importers:
       '@lorenzo/read-cache':
         specifier: workspace:*
         version: link:../../packages/read-cache
+      '@lorenzo/web-auth':
+        specifier: workspace:*
+        version: link:../../packages/web-auth
       astro:
         specifier: ^7.4.12
         version: 7.4.12(@types/node@26.6.6)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1)
@@ -723,9 +723,6 @@ importers:
 
   apps/social:
     dependencies:
-      '@authgear/web':
-        specifier: ^6.0.0
-        version: 6.0.0
       '@lorenzo/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
@@ -759,6 +756,9 @@ importers:
       '@lorenzo/time-filter':
         specifier: workspace:*
         version: link:../../packages/time-filter
+      '@lorenzo/web-auth':
+        specifier: workspace:*
+        version: link:../../packages/web-auth
       astro:
         specifier: ^7.4.12
         version: 7.4.12(@types/node@26.6.6)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1)
@@ -799,9 +799,6 @@ importers:
 
   apps/writing:
     dependencies:
-      '@authgear/web':
-        specifier: ^6.0.0
-        version: 6.0.0
       '@lorenzo/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
@@ -826,6 +823,9 @@ importers:
       '@lorenzo/repo-ui':
         specifier: workspace:*
         version: link:../../packages/repo-ui
+      '@lorenzo/web-auth':
+        specifier: workspace:*
+        version: link:../../packages/web-auth
       astro:
         specifier: ^7.4.12
         version: 7.4.12(@types/node@26.6.6)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1)
@@ -1188,6 +1188,25 @@ importers:
         version: 5.1.0(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@30.1.3)(msw@2.15.0(@types/node@26.6.6)(typescript@6.0.3))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/time-filter:
+    devDependencies:
+      '@biomejs/biome':
+        specifier: ^2.6.7
+        version: 2.6.7
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@30.1.3)(msw@3.0.5(@types/node@26.6.6)(graphql@16.14.2)(supports-color@10.2.2)(typescript@6.0.3)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1)))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/web-auth:
+    dependencies:
+      '@authgear/web':
+        specifier: ^6.0.0
+        version: 6.0.0
     devDependencies:
       '@biomejs/biome':
         specifier: ^2.6.7
