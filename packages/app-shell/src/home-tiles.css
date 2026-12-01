@@ -1,0 +1,71 @@
+/*
+ * The tiles of a home page (ADR 0528, H8): "Continue" and the apps, cards in a grid that gives way
+ * with the width. Calendars and the account hub draw them the same way; a tile is an `a.home-tile`
+ * (or `.card.home-tile`) with an icon and a `.home-tile-text` of a title and a caption.
+ */
+.home-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2h);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-tiles--apps {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@container shell (max-width: 1099px) {
+  .home-tiles--apps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container shell (max-width: 720px) {
+  .home-tiles,
+  .home-tiles--apps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.home-tile,
+a.home-tile {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2h);
+  height: 100%;
+  padding: var(--space-3);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.home-tile:hover {
+  background: var(--fill-soft);
+}
+
+.home-tile-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.home-tile-title {
+  font-weight: 600;
+}
+
+/* The icon is the svg itself, or a box with the svg inside it. */
+.home-tile-icon {
+  display: inline-flex;
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin-top: 2px;
+  color: var(--text-primary);
+  font-size: 1.4rem;
+}
+
+.home-tile-icon .icon {
+  width: 1em;
+  height: 1em;
+}

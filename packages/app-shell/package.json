@@ -9,6 +9,7 @@
     "./AppPage.astro": "./src/AppPage.astro",
     "./LegalLinks.astro": "./src/LegalLinks.astro",
     "./legal": "./src/legal.ts",
+    "./home-tiles.css": "./src/home-tiles.css",
     "./page-parts.css": "./src/page-parts.css"
   },
   "scripts": {
