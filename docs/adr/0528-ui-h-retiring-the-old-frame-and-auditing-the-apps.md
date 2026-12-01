@@ -107,11 +107,12 @@ No behaviour of an old frame was found missing. H8 comes next, one extraction to
 
 ### H8, as built (the extractions)
 
-Each extraction is its own pull request, so that a regression is one revert. Account hub and Bench keep their own `auth.ts`: theirs differ in more than the hooks.
+Each extraction is its own pull request, so that a regression is one revert. Account hub and Bench keep their own `auth.ts`: theirs differ in more than the hooks. `dom.ts` is not one extraction: the four copies have drifted into different functions (`field`, `button`, `select` take other arguments and return other things), so unifying them changes pages and waits for its own slice. `config.ts` stays: it is eight lines of `import.meta.env`, which only the app's own build can fill.
 
-| Extraction                   | Package                                                                                         | Replaces                                                                   |
-| ---------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Sign-in, sign-out, the token | `@lorenzo/web-auth` (`createAuth`, with `onSignedIn` and `onSignedOut` for what an app forgets) | `auth.ts` in Beings, Calendars, Inventory, Maps, Sessions, Social, Writing |
+| Extraction                                                                                                  | Package                                                                                         | Replaces                                                                                              |
+| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Sign-in, sign-out, the token                                                                                | `@lorenzo/web-auth` (`createAuth`, with `onSignedIn` and `onSignedOut` for what an app forgets) | `auth.ts` in Beings, Calendars, Inventory, Maps, Sessions, Social, Writing                            |
+| What an app keeps of its reads: the identity policy, the held window, the tab's storage, the viewer's scope | `@lorenzo/read-cache` (`createAppReads`, `identityPolicy`, `HELD`, `viewerScope`)               | the same lines in `read-cache.ts` of Calendars, Maps, Sessions, Social; each keeps only its own paths |
 
 ## Open points in the earlier UI ADRs
 

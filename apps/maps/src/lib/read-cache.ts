@@ -1,4 +1,10 @@
-import { createFetchCache, type Policy } from '@lorenzo/read-cache';
+import {
+  createAppReads,
+  HELD,
+  identityPolicy,
+  type Policy,
+  viewerScope,
+} from '@lorenzo/read-cache';
 
 /**
  * What Maps keeps of its reads (ADR 0325): bounded session memory in front of fetch, never an
@@ -7,13 +13,11 @@ import { createFetchCache, type Policy } from '@lorenzo/read-cache';
  * `/app-links`) is also kept in the tab's `sessionStorage`. A Location's own reads stay in
  * memory only.
  */
-const IDENTITY: Policy = { freshMs: 15_000, staleMs: 600_000, persist: true };
-const HELD: Policy = { freshMs: 10_000 };
-
 export function mapPolicy(url: URL): Policy | null {
   const path = url.pathname;
 
-  if (path === '/me' || path === '/tenants' || path === '/app-links') return IDENTITY;
+  const identity = identityPolicy(url);
+  if (identity) return identity;
 
   if (path === '/me/managed') return HELD;
 
@@ -29,21 +33,6 @@ export function mapPolicy(url: URL): Policy | null {
   return HELD;
 }
 
-function sessionStore(): Storage | null {
-  try {
-    return typeof sessionStorage === 'undefined' ? null : sessionStorage;
-  } catch {
-    return null;
-  }
-}
+export const mapReads = createAppReads({ app: 'maps', policy: mapPolicy });
 
-export const mapReads = createFetchCache({
-  policy: mapPolicy,
-  storage: sessionStore(),
-  storagePrefix: 'lorenzo.maps.reads.',
-});
-
-/** The scope the reads are kept under: the viewer. A library is already in every path read from it. */
-export function readScope(viewer: string): string {
-  return JSON.stringify([viewer]);
-}
+export const readScope = viewerScope;
