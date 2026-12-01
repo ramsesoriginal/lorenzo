@@ -22,6 +22,7 @@ const readCache = [
   'apps/maps/src/lib/read-cache.ts',
   'apps/sessions/src/lib/read-cache.ts',
   'apps/social/src/lib/read-cache.ts',
+  'packages/read-cache/src/appReads.ts',
   'packages/read-cache/src/fetchCache.ts',
 ];
 
@@ -51,11 +52,10 @@ export const STORAGE_KEYS: StorageEntry[] = [
       `${accountHub}/lib/returnPath.ts`,
       'apps/calendars/src/lib/session.ts',
       'apps/calendars/src/pages/auth/redirect.astro',
-      'apps/maps/src/lib/sign-in.ts',
       'apps/maps/src/pages/auth/redirect.astro',
-      'apps/sessions/src/lib/sign-in.ts',
       'apps/sessions/src/pages/auth/redirect.astro',
       'apps/social/src/lib/sign-in.ts',
+      'packages/web-auth/src/startPage.ts',
       'apps/social/src/pages/auth/redirect.astro',
       'apps/writing/src/lib/writing.ts',
       'apps/writing/src/pages/auth/redirect.astro',
@@ -86,11 +86,9 @@ export const STORAGE_KEYS: StorageEntry[] = [
       'Until you sign out or clear browser data',
     ),
     files: [
-      'apps/beings/src/lib/lastTenant.ts',
       'apps/beings/src/layouts/Base.astro',
-      'apps/calendars/src/lib/lastTenant.ts',
-      'apps/inventory-web/src/lib/lastTenant.ts',
       'apps/inventory-web/src/lib/lastHolder.ts',
+      'packages/web-auth/src/lastTenant.ts',
       'apps/inventory-web/src/layouts/Base.astro',
     ],
   },
