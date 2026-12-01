@@ -94,3 +94,12 @@ export function createAuth(options: AuthOptions) {
     },
   };
 }
+
+export {
+  currentTenant,
+  forgetTenant,
+  getLastTenant,
+  LAST_TENANT_EVENT,
+  LAST_TENANT_KEY,
+  rememberTenant,
+} from './lastTenant';
