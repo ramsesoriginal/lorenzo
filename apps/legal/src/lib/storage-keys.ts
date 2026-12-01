@@ -22,6 +22,7 @@ const readCache = [
   'apps/maps/src/lib/read-cache.ts',
   'apps/sessions/src/lib/read-cache.ts',
   'apps/social/src/lib/read-cache.ts',
+  'packages/read-cache/src/appReads.ts',
   'packages/read-cache/src/fetchCache.ts',
 ];
 
@@ -86,11 +87,9 @@ export const STORAGE_KEYS: StorageEntry[] = [
       'Until you sign out or clear browser data',
     ),
     files: [
-      'apps/beings/src/lib/lastTenant.ts',
       'apps/beings/src/layouts/Base.astro',
-      'apps/calendars/src/lib/lastTenant.ts',
-      'apps/inventory-web/src/lib/lastTenant.ts',
       'apps/inventory-web/src/lib/lastHolder.ts',
+      'packages/web-auth/src/lastTenant.ts',
       'apps/inventory-web/src/layouts/Base.astro',
     ],
   },
