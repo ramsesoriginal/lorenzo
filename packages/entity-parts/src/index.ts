@@ -109,3 +109,12 @@ export function createEntityParts(context: EntityPartsContext) {
       ),
   };
 }
+export {
+  type Backlink,
+  createDescriptions,
+  type DescriptionsContext,
+  type EntityReference,
+  type ResolvedSlug,
+  type Shown,
+  showDescriptions,
+} from './descriptions';
