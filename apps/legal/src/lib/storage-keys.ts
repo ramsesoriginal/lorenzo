@@ -87,11 +87,9 @@ export const STORAGE_KEYS: StorageEntry[] = [
       'Until you sign out or clear browser data',
     ),
     files: [
-      'apps/beings/src/lib/lastTenant.ts',
       'apps/beings/src/layouts/Base.astro',
-      'apps/calendars/src/lib/lastTenant.ts',
-      'apps/inventory-web/src/lib/lastTenant.ts',
       'apps/inventory-web/src/lib/lastHolder.ts',
+      'packages/web-auth/src/lastTenant.ts',
       'apps/inventory-web/src/layouts/Base.astro',
     ],
   },

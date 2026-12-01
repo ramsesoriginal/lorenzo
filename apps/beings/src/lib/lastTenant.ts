@@ -6,4 +6,4 @@ export {
   LAST_TENANT_EVENT,
   LAST_TENANT_KEY,
   rememberTenant,
-} from '@lorenzo/web-auth';
+} from '@lorenzo/web-auth/lastTenant';

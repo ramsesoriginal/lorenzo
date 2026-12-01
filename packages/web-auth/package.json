@@ -5,7 +5,8 @@
   "version": "1.0.0",
   "description": "Sign-in, sign-out and the access token for a Lorenzo web app, on Authgear's refresh-token session.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./lastTenant": "./src/lastTenant.ts"
   },
   "scripts": {
     "lint": "biome check . && tsc --noEmit",
