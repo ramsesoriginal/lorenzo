@@ -22,6 +22,7 @@ const readCache = [
   'apps/maps/src/lib/read-cache.ts',
   'apps/sessions/src/lib/read-cache.ts',
   'apps/social/src/lib/read-cache.ts',
+  'packages/read-cache/src/appReads.ts',
   'packages/read-cache/src/fetchCache.ts',
 ];
 
