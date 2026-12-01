@@ -157,3 +157,4 @@ export {
   calendarEntryHref,
   isCalendarKind,
 } from './calendarLinks';
+export { createLibraryDirectory } from './libraries';
