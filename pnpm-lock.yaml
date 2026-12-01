@@ -1207,6 +1207,12 @@ importers:
       '@authgear/web':
         specifier: ^6.0.0
         version: 6.0.0
+      '@lorenzo/api-client':
+        specifier: workspace:*
+        version: link:../api-client
+      '@lorenzo/app-shell':
+        specifier: workspace:*
+        version: link:../app-shell
     devDependencies:
       '@biomejs/biome':
         specifier: ^2.6.7
