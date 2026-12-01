@@ -4,6 +4,7 @@
  * load first, so these rules apply on top.
  */
 
+@import "@lorenzo/app-shell/list-parts.css";
 @import "./layout.css";
 @import "./components.css";
 @import "./sheet.css";

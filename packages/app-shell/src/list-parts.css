@@ -1,0 +1,35 @@
+/*
+ * Two parts that Beings and Inventory draw the same way (ADR 0528, H8): the search field of a list
+ * (a text input with its magnifier inside it) and the thin bar that shows how full a stat or a load
+ * is. How wide a search field is, is for the page that holds it to say.
+ */
+.search-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.search-field .icon {
+  position: absolute;
+  inset-inline-start: var(--space-3);
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+
+.search-field .text-input {
+  width: 100%;
+  padding-inline-start: calc(var(--space-3) * 2 + 16px);
+}
+
+.stat-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border-subtle);
+  overflow: hidden;
+}
+
+.stat-bar i {
+  display: block;
+  height: 100%;
+  background: var(--text-secondary);
+}

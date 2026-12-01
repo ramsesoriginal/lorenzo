@@ -1293,17 +1293,6 @@ textarea.text-input {
   font-size: 15px;
   font-variant-numeric: tabular-nums;
 }
-.stat-bar {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--border-subtle);
-  overflow: hidden;
-}
-.stat-bar i {
-  display: block;
-  height: 100%;
-  background: var(--text-secondary);
-}
 .stat-tile .stat-sub:empty {
   display: none;
 }

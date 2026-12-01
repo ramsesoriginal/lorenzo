@@ -32,20 +32,7 @@
   gap: var(--space-2) var(--space-3);
 }
 .search-field {
-  position: relative;
-  display: flex;
-  align-items: center;
   flex: 0 1 14rem;
-}
-.search-field .icon {
-  position: absolute;
-  inset-inline-start: var(--space-3);
-  color: var(--text-secondary);
-  pointer-events: none;
-}
-.search-field .text-input {
-  width: 100%;
-  padding-inline-start: calc(var(--space-3) * 2 + 16px);
 }
 .being-tools .field-inline .text-input {
   width: auto;
