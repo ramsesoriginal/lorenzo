@@ -103,5 +103,5 @@ export {
   LAST_TENANT_KEY,
   rememberTenant,
 } from './lastTenant';
-
+export { createPageApi } from './pageApi';
 export { type StartPageOptions, startPage } from './startPage';
