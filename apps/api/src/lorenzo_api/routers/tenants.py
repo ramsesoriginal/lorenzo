@@ -86,6 +86,7 @@ from lorenzo_api.schemas.tenants import (
     TenantSummaryOut,
     TenantUpdate,
 )
+from lorenzo_api.tenant_counts import tenant_counts
 
 router = APIRouter(prefix="/tenants", tags=["tenants"])
 log = structlog.get_logger(__name__)
@@ -186,11 +187,22 @@ async def list_tenants(
         tenant_id: role.value for tenant_id, role in memberships
     }
 
-    def _tenants_out(tenants: Sequence[Tenant]) -> list[TenantSummaryOut]:
-        return [
-            TenantSummaryOut.from_tenant(t, role=role_by_tenant_id.get(t.id, "participant"))
-            for t in tenants
-        ]
+    async def _tenants_out(tenants: Sequence[Tenant]) -> list[TenantSummaryOut]:
+        out: list[TenantSummaryOut] = []
+        for t in tenants:
+            role = role_by_tenant_id.get(t.id, "participant")
+            counts = await tenant_counts(session, tenant_id=t.id, user_id=user.id, role=role)
+            out.append(
+                TenantSummaryOut.from_tenant(
+                    t,
+                    role=role,
+                    campaigns_count=counts.campaigns,
+                    people_count=counts.people,
+                    repositories_count=counts.repositories,
+                    updates_waiting=counts.updates_waiting,
+                )
+            )
+        return out
 
     # apaginate is typed to return Any (fastapi_pagination's own signature) -
     # cast rather than suppress, the declared return type is otherwise exact.

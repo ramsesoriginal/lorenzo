@@ -26,6 +26,7 @@ const tenant = (id: string, slug: string): TenantSummary => ({
   slug,
   name: slug,
   role: 'participant',
+  campaigns_count: 0,
   kind: 'play',
 });
 const PAGES = [[tenant(VALE, 'sunken-vale')], [tenant(COAST, 'storm-coast')]];

@@ -19961,6 +19961,17 @@ export interface components {
              */
             role: "owner" | "orga" | "author" | "participant";
             kind: components["schemas"]["TenantKind"];
+            /**
+             * Campaigns Count
+             * @default 0
+             */
+            campaigns_count: number;
+            /** People Count */
+            people_count?: number | null;
+            /** Repositories Count */
+            repositories_count?: number | null;
+            /** Updates Waiting */
+            updates_waiting?: number | null;
         };
         /**
          * TenantUpdate

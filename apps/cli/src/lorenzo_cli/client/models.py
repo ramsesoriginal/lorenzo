@@ -4442,6 +4442,10 @@ class TenantSummaryOut(BaseModel):
     name: str = Field(..., title="Name")
     role: Role10 = Field(..., title="Role")
     kind: TenantKind
+    campaigns_count: int | None = Field(0, title="Campaigns Count")
+    people_count: int | None = Field(None, title="People Count")
+    repositories_count: int | None = Field(None, title="Repositories Count")
+    updates_waiting: int | None = Field(None, title="Updates Waiting")
 
 
 class TenantUpdate(BaseModel):
