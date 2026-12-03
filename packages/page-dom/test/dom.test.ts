@@ -1,16 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import {
-  actions,
-  claim,
-  createDom,
-  el,
-  field,
-  say,
-  select,
-  statusLine,
-  submit,
-} from '../src';
+import { actions, claim, createDom, el, field, say, select, statusLine, submit } from '../src';
 
 const dom = createDom('/branding');
 
