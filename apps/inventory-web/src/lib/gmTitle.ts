@@ -2,36 +2,11 @@
 // `gm_title_plural`, always set by the API ("GM" and "GMs" until the campaign names its own), so
 // nothing here defaults them per campaign. Every text about a campaign's things takes its words
 // from `gmWords`; a text about no one campaign, or about several that disagree, says "GM".
+import { DEFAULT_GM_WORDS, type GmTitled, type GmWords, gmWords } from '@lorenzo/api-client';
 import { client, fetchAllPages, MAX_PAGE_SIZE, unwrap } from './api';
 import { seatsIn } from './me';
 
-// The two fields a campaign row carries (CampaignOut, CampaignSummaryOut).
-export type GmTitled = Readonly<{ gm_title: string; gm_title_plural: string }>;
-
-// The words for a game master, in the singular and the plural. Written as the campaign wrote
-// them: a text is worded so they read right at the start of a sentence and in the middle of one.
-export type GmWords = Readonly<{ title: string; plural: string }>;
-
-// The word of the API, of a library's catalog and of every text about no one campaign.
-export const DEFAULT_GM_WORDS: GmWords = { title: 'GM', plural: 'GMs' };
-
-/**
- * The words for the game masters of `campaigns`: their own when every campaign involved has the
- * same ones, otherwise (no campaign, or two that disagree) "GM" and "GMs". The one place that
- * decides, so no surface decides alone.
- */
-export function gmWords(campaigns: readonly GmTitled[]): GmWords {
-  const [first, ...rest] = campaigns;
-
-  if (!first) return DEFAULT_GM_WORDS;
-
-  const same = rest.every(
-    (campaign) =>
-      campaign.gm_title === first.gm_title && campaign.gm_title_plural === first.gm_title_plural,
-  );
-
-  return same ? { title: first.gm_title, plural: first.gm_title_plural } : DEFAULT_GM_WORDS;
-}
+export { DEFAULT_GM_WORDS, type GmTitled, type GmWords, gmWords } from '@lorenzo/api-client';
 
 // A tenant's campaigns, fetched once per page; a failure isn't kept.
 const campaignLists = new Map<string, Promise<readonly (GmTitled & { id: string })[]>>();

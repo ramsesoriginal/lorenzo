@@ -1,7 +1,7 @@
 // ADR 0294: a text about a being of a campaign names its game master by the campaign's words, so
 // no surface of a play library keeps "GM" in a literal. A repository's entries belong to no
 // campaign and say "GM": the lock on an Everyone's note, with its "Make GM only", is that surface
-// (it shows only for an entry of a repository), and so is the default words in lib/gmTitle.ts.
+// (it shows only for an entry of a repository).
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -46,8 +46,6 @@ const REPOSITORY_SURFACES: Record<string, string> = {
   'components/BeingNotes/BeingNotes.astro': 'Make GM only',
   // The same button's label for a screen reader.
   'components/BeingNotes/renderer.ts': 'Make GM only: ',
-  // The default, which the API also sends for a campaign that names nothing.
-  'lib/gmTitle.ts': "{ title: 'GM', plural: 'GMs' }",
 };
 
 // The parts it shares with the other apps (ADR 0526), which its pages show as its own.

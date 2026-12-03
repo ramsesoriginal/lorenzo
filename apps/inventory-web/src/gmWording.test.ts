@@ -45,8 +45,6 @@ const LIBRARY_SURFACES: Record<string, string> = {
   'components/Catalog/Catalog.astro': 'your GMs',
   // A library's unsorted page, reached by someone who GMs nothing here.
   'pages/unsorted/index.astro': 'for a GM',
-  // The default, which the API also sends for a campaign that names nothing.
-  'lib/gmTitle.ts': "title: 'GM'",
 };
 
 describe('a campaign surface has no literal GM', () => {

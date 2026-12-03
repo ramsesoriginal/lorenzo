@@ -157,4 +157,11 @@ export {
   calendarEntryHref,
   isCalendarKind,
 } from './calendarLinks';
+export {
+  DEFAULT_GM_WORDS,
+  type GmTitled,
+  type GmWords,
+  gmWords,
+  gmWordsOfRoster,
+} from './gmWords';
 export { createLibraryDirectory } from './libraries';

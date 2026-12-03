@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_GM_WORDS, gmWords, gmWordsOfBeing } from './gmTitle';
+import { DEFAULT_GM_WORDS, gmWords, gmWordsOfRoster as gmWordsOfBeing } from '../src';
 
 const campaign = (id: string, title = 'GM', plural = 'GMs') => ({
   id,
