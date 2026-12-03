@@ -1,14 +1,11 @@
-import { accountPreferences, getAppLinks } from '@lorenzo/api-client';
+import { accountPreferences, getAppLinks, showBell } from '@lorenzo/api-client';
 import { bindShell } from '@lorenzo/app-shell';
 import { tenantNamed } from './addresses';
 import { client, fetchAllPages, MAX_PAGE_SIZE, unwrap } from './api';
-import { notificationsUrl } from './appLinks';
 import { getUserInfo, isAuthConfigured, isAuthenticated, login, logout } from './auth';
 import { ACCOUNT_HUB_URL, API_BASE_URL } from './config';
 import { currentTenant, getLastTenant, rememberTenant } from './lastTenant';
 import { isCampaignGm } from './me';
-import { pollDelay } from './notificationBell';
-import { unreadCount } from './notifications';
 
 type Shell = NonNullable<ReturnType<typeof bindShell>>;
 let started: Shell | null = null;
@@ -16,41 +13,6 @@ let started: Shell | null = null;
 /** The shell this page started, for a page that says something in its toasts; null before it starts. */
 export function currentShell(): Shell | null {
   return started;
-}
-
-/**
- * The notification bell of the shell's header (ADR 0265, ADR 0423): the unread count, linking to the
- * account hub's notifications. It asks on load, on coming back to the tab and every minute while the
- * tab is visible; failing, it keeps what it showed and backs off. Only for someone signed in.
- */
-function startBell(shell: Shell): void {
-  let failures = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let href = `${ACCOUNT_HUB_URL.replace(/\/$/, '')}/notifications/`;
-
-  void notificationsUrl(ACCOUNT_HUB_URL).then((url) => {
-    href = url;
-  });
-
-  async function ask() {
-    clearTimeout(timer);
-
-    try {
-      shell.notifications({ count: await unreadCount(), href });
-      failures = 0;
-    } catch {
-      failures++;
-    }
-
-    const delay = pollDelay(document.visibilityState === 'visible', failures);
-
-    if (delay !== null) timer = setTimeout(() => void ask(), delay);
-  }
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') void ask();
-  });
-  void ask();
 }
 
 /**
@@ -113,7 +75,13 @@ export async function startShell(): Promise<void> {
     return;
   }
 
-  startBell(shell);
+  // The bell of the global bar: the account's unread count, kept fresh (D18). The registry says where
+  // the hub is; the build's own address is only for when it cannot be asked.
+  void getAppLinks(API_BASE_URL)
+    .catch(() => undefined)
+    .then((registry) =>
+      showBell(client, shell, registry?.apps.account_hub?.url ?? ACCOUNT_HUB_URL),
+    );
 
   // The libraries, for the switcher, and the tab only a GM has. Just a convenience: without them the
   // frame stays as it is.

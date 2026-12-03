@@ -2,7 +2,7 @@ import createClient, { type Client, type Middleware } from 'openapi-fetch';
 import { z } from 'zod';
 import type { components, paths } from './schema';
 
-export { showBell, showLibraries } from './account';
+export { pollDelay, showBell, showLibraries } from './account';
 export { accountPreferences } from './preferences';
 export { savedViewStore } from './savedViews';
 export type { components, paths } from './schema';
