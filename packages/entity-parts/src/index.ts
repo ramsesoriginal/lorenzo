@@ -109,6 +109,8 @@ export function createEntityParts(context: EntityPartsContext) {
       ),
   };
 }
+export type { AddressedTenant, ResolveSlugs } from './addresses';
+export { createAddresses, isId, tenantNamed } from './addresses';
 export {
   type Backlink,
   createDescriptions,

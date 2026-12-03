@@ -167,3 +167,4 @@ export {
 } from './gmWords';
 export { createLibraryDirectory } from './libraries';
 export { createTenantReads } from './tenants';
+export { createViewer } from './viewer';
