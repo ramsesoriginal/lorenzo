@@ -25,6 +25,7 @@
     "@lorenzo/brand": "workspace:*",
     "@lorenzo/entry-preview": "workspace:*",
     "@lorenzo/map-renderer": "workspace:*",
+    "@lorenzo/page-dom": "workspace:*",
     "@lorenzo/period-picker": "workspace:*",
     "@lorenzo/read-cache": "workspace:*",
     "@lorenzo/time-filter": "workspace:*",

@@ -26,6 +26,7 @@
     "@lorenzo/information-editor": "workspace:*",
     "@lorenzo/lorenzoscript": "workspace:*",
     "@lorenzo/lorenzoscript-editor": "workspace:*",
+    "@lorenzo/page-dom": "workspace:*",
     "@lorenzo/period-picker": "workspace:*",
     "@lorenzo/read-cache": "workspace:*",
     "@lorenzo/web-auth": "workspace:*",

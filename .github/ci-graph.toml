@@ -176,6 +176,9 @@ batch = "packages"
 [nodes."packages/web-auth"]
 batch = "packages"
 
+[nodes."packages/page-dom"]
+batch = "packages"
+
 [nodes."apps/inventory-ios"]
 depends_on = ["apps/brand"]
 release_lint = false
