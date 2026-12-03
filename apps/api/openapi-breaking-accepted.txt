@@ -1405,3 +1405,6 @@ GET /tenants/{tenant_id}/repositories/{repository_id}/updates added the new `tem
 GET /tenants/{tenant_id}/repositories/{repository_id}/updates added the new `template` enum value to the `added/items/kind` response property for the response status `200`
 GET /tenants/{tenant_id}/repositories/{repository_id}/updates added the new `template` enum value to the `changed/items/kind` response property for the response status `200`
 GET /tenants/{tenant_id}/repositories/{repository_id}/updates added the new `template` enum value to the `deleted_locally/items/kind` response property for the response status `200` (shared schema: `RowRefOut`, also at `removed/items/kind`)
+GET /tenants/{tenant_id}/relationship-problems added the new `member_not_in_group` enum value to the `items/items/kind` response property for the response status `200`
+GET /tenants/{tenant_id}/relationship-problems added the new `through_ends_do_not_meet` enum value to the `items/items/kind` response property for the response status `200`
+GET /tenants/{tenant_id}/relationship-problems the `kind` response property const value `through_ends_do_not_meet` was removed for the status `200`
