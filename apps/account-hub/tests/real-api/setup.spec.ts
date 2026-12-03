@@ -318,7 +318,7 @@ test('a campaign manager hands over a GM seat from the invite panel, one use, la
   await expect(link).toHaveValue(TOKEN_URL);
   await expect(panel).toContainText('works once');
   await expect(panel).toContainText('joins the GMs of this campaign');
-  await expect(panel.locator('[data-list] > li').filter({ hasText: 'GM link' })).toContainText(
+  await expect(panel.locator('[data-list] > tr').filter({ hasText: 'GM link' })).toContainText(
     'Used 0 of 1',
   );
 

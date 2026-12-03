@@ -80,7 +80,7 @@ test("a table's own word for its game master is read wherever its campaign appea
   );
   await expect(panel).toContainText('joins the Storytellers of this campaign');
   await expect(
-    panel.locator('[data-list] > li').filter({ hasText: 'Storyteller link' }),
+    panel.locator('[data-list] > tr').filter({ hasText: 'Storyteller link' }),
   ).toHaveCount(1);
   expect(await panel.innerText()).not.toMatch(LITERAL_GM);
 

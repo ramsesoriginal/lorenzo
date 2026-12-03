@@ -938,6 +938,37 @@ div.home-title {
   align-items: flex-start;
   gap: var(--space-2);
 }
+/* A real table in the hub's frame (a campaign's Players and Links): headers for a reader, rows with a
+   hairline between them, and a sideways scroll on a narrow screen instead of squeezed words. */
+.hub-table.hub-grid-wrap {
+  overflow-x: auto;
+}
+.hub-grid {
+  width: 100%;
+  min-width: 36rem;
+  border-collapse: collapse;
+}
+.hub-grid th {
+  min-height: 2.125rem;
+  padding: var(--space-1) var(--space-3);
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  font-weight: 500;
+  text-align: start;
+}
+.hub-grid td {
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+  vertical-align: middle;
+}
+.hub-grid td.hub-end {
+  text-align: end;
+}
+.hub-grid td.hub-end .row-tight {
+  justify-content: flex-end;
+}
+
 /* A table with nothing in it draws nothing; its words say so. */
 .hub-table:empty {
   display: none;

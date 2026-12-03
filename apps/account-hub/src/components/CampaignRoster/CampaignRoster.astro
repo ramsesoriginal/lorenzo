@@ -10,27 +10,44 @@ import { BRANDING_CSS_URL } from '../../lib/config';
   <p class="status-text" data-empty hidden>
     No one here yet.
   </p>
-  <ul class="list hub-rows hub-table" data-list></ul>
+  <div class="hub-table hub-grid-wrap" data-table>
+    <table class="hub-grid">
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Plays</th>
+          <th scope="col"><span class="visually-hidden">Controls</span></th>
+        </tr>
+      </thead>
+      <tbody data-list></tbody>
+    </table>
+  </div>
 
   <template data-entry-template>
-    <li class="row">
-      <span class="row grow">
-        <span data-name></span>
-        <span class="badge" data-role></span>
+    <tr>
+      <td>
+        <span class="row">
+          <span class="hub-name" data-name></span>
+          <span class="badge" data-role></span>
+        </span>
+      </td>
+      <td>
         <span class="row" data-characters hidden></span>
-      </span>
-      <span class="row-tight" data-controls hidden>
-        <span class="status-text" role="status" data-status hidden></span>
-        <select class="text-input" data-self-service>
-          <option value="">Follows the campaign</option>
-          <option value="true">Can make their own items</option>
-          <option value="false">Can't make their own items</option>
-        </select>
-        <button type="button" class="btn btn-text" data-remove>
-          Remove
-        </button>
-      </span>
-    </li>
+      </td>
+      <td class="hub-end">
+        <span class="row-tight" data-controls hidden>
+          <span class="status-text" role="status" data-status hidden></span>
+          <select class="text-input" data-self-service>
+            <option value="">Follows the campaign</option>
+            <option value="true">Can make their own items</option>
+            <option value="false">Can't make their own items</option>
+          </select>
+          <button type="button" class="btn btn-text" data-remove>
+            Remove
+          </button>
+        </span>
+      </td>
+    </tr>
   </template>
 
   <template data-character-template>
