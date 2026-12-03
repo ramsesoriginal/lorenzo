@@ -101,6 +101,7 @@ test('a library names the tag that means membership, and Problems lists the grou
         name: 'Mara in the Weavers',
         end_a: mara.id,
         end_b: weavers.id,
+        one_way: false,
         is_public: true,
         prototypes: [memberOf.id],
       },
