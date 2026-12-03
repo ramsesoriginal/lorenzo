@@ -161,6 +161,32 @@ describe('writes', () => {
     expect(t.calls).toEqual(['GET /tenants/a/x', 'PUT /me/preferences']);
   });
 
+  it('answer a read that is on its way when another read is refused, and do not keep it', async () => {
+    let release: (() => void) | undefined;
+    const fetcher = (input: RequestInfo | URL) => {
+      const request = input as Request;
+
+      if (request.url.endsWith('/denied')) {
+        return Promise.resolve(new Response('no', { status: 404 }));
+      }
+
+      return new Promise<Response>((resolve) => {
+        release = () => resolve(new Response('"list"', { status: 200 }));
+      });
+    };
+    const cache = createFetchCache({
+      fetch: fetcher as typeof fetch,
+      policy: () => ({ freshMs: 10_000 }),
+    });
+
+    cache.configure('viewer-1');
+    const list = cache.fetch(`${API}/tenants/a/list`);
+
+    await cache.fetch(`${API}/tenants/a/denied`);
+    release?.();
+    await expect((await list).json()).resolves.toBe('list');
+  });
+
   it('keep a read that began before them from filling the cache', async () => {
     const calls: string[] = [];
     let release: (() => void) | undefined;

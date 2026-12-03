@@ -204,8 +204,8 @@ function standingsSection(
   list.setAttribute('aria-label', 'Standings');
   for (const stat of numbers) {
     const limits = limitsOf(stat);
-    const row = el('li');
-    const text = el('div', '', 'stack-tight grow');
+    const row = el('li', '', 'standing-row');
+    const text = el('div', '', 'stack-tight grow standing-name');
     text.append(
       el('span', stat.name, 'item-title'),
       el(

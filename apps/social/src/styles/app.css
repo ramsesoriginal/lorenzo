@@ -4,15 +4,43 @@
  * sheet uses tokens only.
  */
 
-@import "@lorenzo/app-shell/page-parts.css";
+@import '@lorenzo/app-shell/page-parts.css';
 
 /* A web (SO2, SO6, SO7): the drawing fills the page, its controls float over it as a vertical bar
    of switches, and a panel slides in beside it. The workspace takes back the page's own padding. */
 .web-workspace {
   position: relative;
   flex: 1;
-  min-height: max(32rem, calc(100dvh - 6.5rem));
+  min-height: 32rem;
   overflow: hidden;
+}
+
+/* On a desktop window the page frame gives the workspace the room that is left under the header
+   (which is taller with a library switcher) and above the status bar; a fixed guess at their
+   height pushed the bottom controls under the status bar. */
+@media (min-width: 721px) {
+  .web-workspace {
+    min-height: 0;
+  }
+
+  /* The box a view puts the workspace in passes the room on to it. */
+  :has(> .web-workspace) {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+}
+
+/* A standing and its scale: the name keeps a readable width and the fields wrap under it, so a
+   long list never squeezes a name into a column of single letters. */
+.standing-row {
+  flex-wrap: wrap;
+}
+
+.standing-name {
+  flex: 1 1 14rem;
+  min-inline-size: min(14rem, 100%);
 }
 
 .web-stage {
@@ -22,7 +50,7 @@
 }
 
 @media (min-width: 721px) {
-  .web-workspace[data-panel="open"] .web-stage {
+  .web-workspace[data-panel='open'] .web-stage {
     inset-inline-end: min(26rem, 100%);
   }
 }
@@ -74,11 +102,11 @@
 }
 
 /* The views that are read down a page need less of the title card: its words are shorter. */
-.web-workspace:not([data-view="graph"]) .web-title-card p,
-.web-workspace:not([data-view="graph"]) .web-title-card .row-tight:last-child {
+.web-workspace:not([data-view='graph']) .web-title-card p,
+.web-workspace:not([data-view='graph']) .web-title-card .row-tight:last-child {
   display: none;
 }
-.web-workspace:not([data-view="graph"]) .web-title {
+.web-workspace:not([data-view='graph']) .web-title {
   font-size: var(--fs-heading);
 }
 
@@ -91,7 +119,7 @@
   align-items: stretch;
 }
 
-.web-workspace[data-panel="open"] .web-float--bar {
+.web-workspace[data-panel='open'] .web-float--bar {
   inset-inline-end: calc(min(26rem, 100%) + var(--space-3));
 }
 
@@ -99,7 +127,7 @@
   justify-content: flex-start;
 }
 
-.web-chip[aria-pressed="true"] {
+.web-chip[aria-pressed='true'] {
   background: var(--fill-soft);
   border-color: var(--action);
 }
@@ -111,7 +139,7 @@
   gap: var(--space-2);
 }
 
-.web-workspace[data-panel="open"] .web-float--zoom {
+.web-workspace[data-panel='open'] .web-float--zoom {
   inset-inline-end: calc(min(26rem, 100%) + var(--space-3));
 }
 
@@ -141,7 +169,7 @@
 }
 
 /* The legend is the drawing's; the other views do not show it. */
-.web-workspace:not([data-view="graph"]) .web-float--legend {
+.web-workspace:not([data-view='graph']) .web-float--legend {
   display: none;
 }
 
@@ -289,7 +317,7 @@
   border-style: dashed;
 }
 
-.matrix-rowhead[aria-current="true"] {
+.matrix-rowhead[aria-current='true'] {
   background: var(--fill-soft);
 }
 
@@ -391,7 +419,7 @@
 }
 
 .legend-arrow::after {
-  content: "";
+  content: '';
   position: absolute;
   inset-inline-end: 0;
   inset-block-start: -5px;
