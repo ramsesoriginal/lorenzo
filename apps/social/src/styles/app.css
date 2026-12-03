@@ -11,8 +11,36 @@
 .web-workspace {
   position: relative;
   flex: 1;
-  min-height: max(32rem, calc(100dvh - 6.5rem));
+  min-height: 32rem;
   overflow: hidden;
+}
+
+/* On a desktop window the page frame gives the workspace the room that is left under the header
+   (which is taller with a library switcher) and above the status bar; a fixed guess at their
+   height pushed the bottom controls under the status bar. */
+@media (min-width: 721px) {
+  .web-workspace {
+    min-height: 0;
+  }
+
+  /* The box a view puts the workspace in passes the room on to it. */
+  :has(> .web-workspace) {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+}
+
+/* A standing and its scale: the name keeps a readable width and the fields wrap under it, so a
+   long list never squeezes a name into a column of single letters. */
+.standing-row {
+  flex-wrap: wrap;
+}
+
+.standing-name {
+  flex: 1 1 14rem;
+  min-inline-size: min(14rem, 100%);
 }
 
 .web-stage {

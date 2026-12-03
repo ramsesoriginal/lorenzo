@@ -700,3 +700,26 @@ test('Members sits beside the view switch, and the layout and Connect with the z
   await bottom.getByLabel('Layout').selectOption('radial');
   await expect(page.getByRole('group', { name: 'The court' })).toBeVisible();
 });
+
+test('a web with a library switcher in the header keeps its bottom controls above the status bar', async ({
+  browser,
+}) => {
+  const w = await world();
+  const a = await w.person('Mara Quill');
+  const b = await w.person('Wren Ashdown');
+  await w.tie('Friends', a.id, b.id, true);
+  const made = await webOf(w, 'Court', [a.id, b.id]);
+  // A second library makes the header taller (the switcher and a row of tabs).
+  await ok(w.gm.POST('/tenants', { body: { name: 'Second library' } }));
+  const page = await signedIn(browser, w.subject);
+  await page.setViewportSize({ width: 1755, height: 1000 });
+  await page.goto(`/web/?tenant=${w.tenant.id}&id=${made.id}`);
+  const zoom = page.getByRole('button', { name: 'Zoom in' });
+  await expect(zoom).toBeVisible();
+  const box = await zoom.boundingBox();
+  // The status bar holds the apps menu.
+  const status = await page.getByRole('button', { name: 'Apps and about' }).boundingBox();
+  expect(box).not.toBeNull();
+  expect(status).not.toBeNull();
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(status?.y ?? 0);
+});

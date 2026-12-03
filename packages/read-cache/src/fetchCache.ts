@@ -158,6 +158,9 @@ export function createFetchCache(options: FetchCacheOptions): FetchCache {
   // A reload asks again for everything: what was kept before this page began does not count.
   const ignoreBefore = (options.reloaded ?? isReload()) ? now() : 0;
   let epoch = 0;
+  // Bumped when a denial emptied what was held: reads already on their way still answer their own
+  // caller, but are not kept.
+  let wipes = 0;
   let sequence = 0;
   let bytes = 0;
 
@@ -190,8 +193,8 @@ export function createFetchCache(options: FetchCacheOptions): FetchCache {
     }
   }
 
-  function invalidate(prefix?: string) {
-    epoch++;
+  function invalidate(prefix?: string, rejecting = true) {
+    if (rejecting) epoch++;
     running.clear();
     newest.clear();
 
@@ -275,6 +278,7 @@ export function createFetchCache(options: FetchCacheOptions): FetchCache {
     }
 
     const version = epoch;
+    const wiped = wipes;
     const turn = ++sequence;
     const identity = policy.persist === true;
 
@@ -286,7 +290,12 @@ export function createFetchCache(options: FetchCacheOptions): FetchCache {
       if (version !== epoch) throw new Error('This view changed. Please retry.');
 
       if ([401, 403, 404].includes(response.status)) {
-        clear();
+        // Nothing held is trusted any more, but a read of something else that is on its way is not
+        // the one that was denied: it answers its caller, and is simply not kept.
+        wipes++;
+        invalidate(undefined, false);
+        scope = null;
+        lastScope = null;
 
         return response;
       }
@@ -294,7 +303,12 @@ export function createFetchCache(options: FetchCacheOptions): FetchCache {
       if (response.status === 200 && newest.get(key) === turn) {
         const body = await response.clone().text();
 
-        if (version === epoch && newest.get(key) === turn && body.length <= limits.bodyBytes) {
+        if (
+          version === epoch &&
+          wiped === wipes &&
+          newest.get(key) === turn &&
+          body.length <= limits.bodyBytes
+        ) {
           store(key, {
             path: url.pathname,
             status: response.status,
