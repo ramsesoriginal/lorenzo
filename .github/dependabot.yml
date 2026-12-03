@@ -130,6 +130,8 @@ updates:
       - "/packages/entry-preview"
       - "/packages/repo-ui"
       - "/packages/entity-parts"
+      - "/packages/web-auth"
+      - "/packages/page-dom"
     schedule:
       interval: "weekly"
     commit-message:

@@ -5,8 +5,8 @@ import {
   button,
   card,
   el,
-  empty,
-  errorNotice,
+  emptyRegion,
+  errorPage,
   loading,
   message,
   say,
@@ -42,6 +42,7 @@ import { canManage } from './names';
 import { typePicker as findType } from './pickers';
 import { shellOf } from './sign-in';
 import { standingMark, unknownMark } from './standing';
+import { listTypes } from './types-api';
 import { readGraph, readWeb } from './web-api';
 import { loadGroups } from './web-facts';
 
@@ -78,29 +79,43 @@ export async function renderMatrix(
     asSeenBy: null,
   },
 ) {
-  try {
-    host.replaceChildren(loading('Opening the matrix…'));
-    const [{ web }, graph, manage, stats] = await Promise.all([
-      readWeb(tenant, id),
-      readGraph(tenant, id),
-      canManage(tenant),
-      listStats(tenant),
-    ]);
-    const members: Member[] = graph.members.map((m) => ({ id: m.entry.id, name: m.entry.name }));
-    const view = el('div', '', 'stack view');
-    if (members.length < 2) {
-      view.append(empty('A matrix needs at least two entries: add them to the web first.'));
+  const load = async () => {
+    try {
+      host.replaceChildren(loading('Opening the matrix…'));
+      const [{ web }, graph, manage, stats] = await Promise.all([
+        readWeb(tenant, id),
+        readGraph(tenant, id),
+        canManage(tenant),
+        listStats(tenant),
+      ]);
+      const members: Member[] = graph.members.map((m) => ({ id: m.entry.id, name: m.entry.name }));
+      const view = el('div', '', 'stack view');
+      if (members.length < 2) {
+        view.append(
+          emptyRegion({
+            title: 'Not enough entries for a matrix',
+            text: 'A matrix needs at least two entries: add them to the web first.',
+          }),
+        );
+        host.replaceChildren(view);
+        return null;
+      }
+      const built = await matrix(
+        tenant,
+        members,
+        stats,
+        manage,
+        web.standing_stat_id ?? null,
+        lens,
+      );
+      view.append(built.root);
       host.replaceChildren(view);
-      return null;
+      return { carry: built.carry };
+    } catch (error) {
+      host.replaceChildren(errorPage(error, () => void load()));
     }
-    const built = await matrix(tenant, members, stats, manage, web.standing_stat_id ?? null, lens);
-    view.append(built.root);
-    host.replaceChildren(view);
-    return { carry: built.carry };
-  } catch (error) {
-    host.replaceChildren(errorNotice(error));
-  }
-  return null;
+  };
+  return (await load()) ?? null;
 }
 
 async function matrix(
@@ -169,7 +184,12 @@ async function matrix(
     ],
     order,
   );
-  const typePicker = findType(tenant, 'Type of relationship (to show, and for new ones)');
+  const typePicker = findType(tenant, 'Type of relationship to show');
+  // "New cells are" (SO3): the type an empty cell makes when it is given a value.
+  const newCells = select('New cells are', [
+    ['', 'The type shown, or none'],
+    ...(await listTypes(tenant).catch(() => [])).map((t): [string, string] => [t.id, t.name]),
+  ]);
   const clearType = button('No type', () => {
     type = null;
     void load();
@@ -185,6 +205,7 @@ async function matrix(
     orderSelect.label,
     typePicker.label,
     actions(useType, clearType),
+    newCells.label,
   );
   modeSelect.input.addEventListener('change', () => {
     mode = modeSelect.input.value as typeof mode;
@@ -663,11 +684,15 @@ async function matrix(
     await Promise.all(
       [...existing].map(async (tie) => versions.set(tie, await versionOf(tenant, tie))),
     );
-    const directed = type ? await typeIsDirected(tenant, type.id) : false;
+    // What a new cell makes: the type chosen for new cells, else the one the matrix shows.
+    const making = newCells.input.value
+      ? { id: newCells.input.value, name: newCells.input.selectedOptions[0]?.textContent ?? '' }
+      : type;
+    const directed = making ? await typeIsDirected(tenant, making.id) : false;
     const { planned, skipped } = planOperations({
       edits: wanted,
       stat: stat.id,
-      type,
+      type: making,
       directed,
       nameOf: (entry) => names.get(entry) ?? '',
       versions,

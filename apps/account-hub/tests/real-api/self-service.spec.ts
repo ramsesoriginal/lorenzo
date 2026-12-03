@@ -42,7 +42,7 @@ test("an organizer switches a campaign's players off, and one player back on", a
   await expect(card.getByLabel('Players can make their own items')).toBeHidden();
   expect((await read()).campaign.player_self_service).toBe(false);
 
-  const row = card.locator('[data-list] > li').filter({ hasText: 'Pia Player' });
+  const row = card.locator('[data-list] > tr').filter({ hasText: 'Pia Player' });
   const select = row.getByLabel('Making their own items: Pia Player');
   await expect(select).toHaveValue('');
   await select.selectOption({ label: 'Can make their own items' });

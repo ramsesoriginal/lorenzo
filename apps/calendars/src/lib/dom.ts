@@ -1,4 +1,4 @@
-import { type MascotId, pageState } from '@lorenzo/app-shell';
+import { errorPageSpec, type MascotId, pageState, regionState } from '@lorenzo/app-shell';
 import { namedParams, tenantAddress } from './addresses';
 import { BRANDING_CSS_URL } from './config';
 import { prefetchCalendar, prefetchEntry } from './prefetch';
@@ -172,13 +172,8 @@ export function feedback() {
 }
 
 /** A page-level wait: a spinner and what it waits for, until it is removed. */
-export function loading(text: string): HTMLElement {
-  const p = el('p', '', 'status-text row-tight');
-  p.setAttribute('role', 'status');
-  const spinner = el('span', '', 'spinner');
-  spinner.setAttribute('aria-hidden', 'true');
-  p.append(spinner, el('span', text));
-  return p;
+export function loading(text: string, compact = false): HTMLElement {
+  return regionState(`${BRANDING_CSS_URL}/icons.svg`, { kind: 'loading', title: text, compact });
 }
 
 /** A page-level failure, read out as it appears. */
@@ -186,6 +181,30 @@ export function failure(text: string): HTMLElement {
   const p = el('p', text, 'error-text');
   p.setAttribute('role', 'alert');
   return p;
+}
+
+/**
+ * A page that could not be read, with the mascot for how it failed (ADR 0413) and "Try again" as the
+ * one next step. The words of the failure stay in it.
+ */
+export function readFailure(error: unknown, retry: () => void): HTMLElement {
+  const spec = errorPageSpec(error, message(error));
+  const state = pageState(BRANDING_CSS_URL, {
+    ...spec,
+    actions: [{ label: 'Try again', run: retry }],
+  });
+  state.setAttribute('role', 'alert');
+  return state;
+}
+
+/** A region of a page that could not be read; the rest of the page keeps working. */
+export function regionFailure(title: string, error: unknown): HTMLElement {
+  return regionState(`${BRANDING_CSS_URL}/icons.svg`, {
+    kind: 'error',
+    title,
+    text: message(error),
+    compact: true,
+  });
 }
 
 /**

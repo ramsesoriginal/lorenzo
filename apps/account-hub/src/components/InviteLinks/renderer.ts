@@ -52,8 +52,13 @@ function inviteRow(
   const rowStatus = required<HTMLElement>(fragment, '[data-status]');
 
   required<HTMLElement>(fragment, '[data-state]').textContent = STATUS_LABELS[state];
-  required<HTMLElement>(fragment, '[data-meta]').textContent =
-    `${linkKindLabel(invite.role, campaign.gm_title)} · Created ${formatTimestamp(invite.created_at)} · Expires ${formatTimestamp(invite.expires_at)} · Used ${usesLabel(invite)}`;
+  required<HTMLElement>(fragment, '[data-kind]').textContent = linkKindLabel(
+    invite.role,
+    campaign.gm_title,
+  );
+  required<HTMLElement>(fragment, '[data-made]').textContent =
+    `Created ${formatTimestamp(invite.created_at)} · Expires ${formatTimestamp(invite.expires_at)}`;
+  required<HTMLElement>(fragment, '[data-used]').textContent = `Used ${usesLabel(invite)}`;
 
   // Only a link that still works can be revoked.
   if (state !== 'active') {
@@ -100,6 +105,7 @@ export function renderInviteLinks(
   const created = required<HTMLElement>(root, '[data-created]');
   const listStatus = required<HTMLElement>(root, '[data-list-status]');
   const list = required<HTMLElement>(root, '[data-list]');
+  const table = required<HTMLElement>(root, '[data-table]');
 
   fillPresets(expiry, EXPIRY_PRESETS, '1w');
   fillPresets(gmExpiry, GM_EXPIRY_PRESETS, '3d');
@@ -121,6 +127,7 @@ export function renderInviteLinks(
       const invites = await listInvites(tenant.id, campaign.id);
 
       say(listStatus, invites.length === 0 ? 'No links yet.' : '');
+      table.hidden = invites.length === 0;
       list.replaceChildren(
         ...invites.map((invite) => inviteRow(root, tenant, campaign, invite, () => void refresh())),
       );

@@ -198,3 +198,32 @@ test('a writer’s tree says which Locations are open to the library, and a Loca
     await gm.context().close();
   }
 });
+
+test('the header carries the bell and the library switcher', async ({ browser }) => {
+  const w = await world();
+  const me = await ok(w.gm.GET('/me'));
+  await ok(
+    w.gm.POST('/tenants/{tenant_id}/notifications', {
+      params: { path: { tenant_id: w.tenant.id } },
+      body: {
+        recipient_user_id: me.id,
+        type: 'announcement',
+        title: 'The harbour is open',
+        body: 'Come in.',
+      },
+    }),
+  );
+  const other = await ok(w.gm.POST('/tenants', { body: { name: 'The other library' } }));
+  const page = await signedIn(browser, w.subject);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/?tenant=${w.tenant.id}`);
+  const bell = page.getByRole('link', { name: /Notifications/ }).first();
+  await expect(bell).toBeVisible();
+  await expect(bell).toContainText('1');
+  await expect(bell).toHaveAttribute('href', /\/notifications\/$/);
+  const select = page.locator('[data-library-select]');
+  await expect(select).toBeVisible();
+  await select.selectOption(other.id);
+  await expect(page).toHaveURL(new RegExp(`tenant=${other.id}`));
+  await page.context().close();
+});

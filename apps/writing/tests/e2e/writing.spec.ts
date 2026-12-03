@@ -3674,3 +3674,29 @@ test('on a phone the reviewer writes a note in a sheet', async ({ browser }) => 
     await context.close();
   }
 });
+
+test('the header carries the bell with the unread count', async ({ browser }) => {
+  const { owner, user, tenant, page, context } = await world(browser);
+  try {
+    await ok(
+      owner.POST('/tenants/{tenant_id}/notifications', {
+        params: { path: { tenant_id: tenant.id } },
+        body: {
+          recipient_user_id: user.id,
+          type: 'announcement',
+          title: 'The harbour is open',
+          body: 'Come in.',
+        },
+      }),
+    );
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/?tenant=${tenant.id}`);
+    const bell = page.getByRole('link', { name: /Notifications/ }).first();
+    await expect(bell).toBeVisible();
+    // Being made an author has already notified the person once; the new one makes two.
+    await expect(bell).toHaveAttribute('aria-label', /Notifications, 2 unread/);
+    await expect(bell).toHaveAttribute('href', /\/notifications\/$/);
+  } finally {
+    await context.close();
+  }
+});

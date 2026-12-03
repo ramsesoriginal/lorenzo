@@ -1,6 +1,6 @@
 // The shelf: Writing's Home (ADR 0494, W1). Start writing at the top, Continue, the work as a
 // list with a filter and a search, and what has been shared with the person for review.
-import { openMenu, regionState } from '@lorenzo/app-shell';
+import { openMenu, pageState, regionState } from '@lorenzo/app-shell';
 import { client, fetchAllPages, unwrap } from './api';
 import { BRANDING_CSS_URL } from './config';
 import { importDocuments, readDocument, sortFiles } from './formats/import';
@@ -260,9 +260,10 @@ export async function shelf(host: HTMLElement, tenant: string) {
     empty.replaceChildren();
     if (works.length === 0) {
       empty.append(
-        regionState(`${BRANDING_CSS_URL}/icons.svg`, {
-          kind: 'empty',
-          noun: 'writing',
+        pageState(BRANDING_CSS_URL, {
+          art: 'empty-manuscript',
+          level: 2,
+          alt: 'Catileo asleep on a blank page, beside a closed ink bottle',
           title: 'Nothing written yet',
           text: 'Start writing, and the first page opens at once.',
         }),

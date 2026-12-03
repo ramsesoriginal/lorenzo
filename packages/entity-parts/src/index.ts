@@ -109,3 +109,15 @@ export function createEntityParts(context: EntityPartsContext) {
       ),
   };
 }
+export type { AddressedTenant, ResolveSlugs } from './addresses';
+export { createAddresses, isId, tenantNamed } from './addresses';
+export {
+  type Backlink,
+  createDescriptions,
+  type DescriptionsContext,
+  type EntityReference,
+  type ResolvedSlug,
+  type Shown,
+  showDescriptions,
+} from './descriptions';
+export { statLabel } from './internal/statLabel';

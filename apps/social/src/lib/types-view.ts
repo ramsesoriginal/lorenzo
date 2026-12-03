@@ -7,8 +7,8 @@ import {
   card,
   claim,
   el,
-  empty,
-  errorNotice,
+  emptyRegion,
+  errorPage,
   field,
   link,
   loading,
@@ -50,94 +50,112 @@ export async function mountTypes() {
   const me = await start();
   if (!me || !host.isConnected) return;
   const draw = async () => {
-    try {
-      host.replaceChildren(loading('Opening the types and standings…'));
-      const [name, manage, admin, stats, types, { library }] = await Promise.all([
-        libraryName(tenant),
-        canManage(tenant),
-        canAdminister(tenant),
-        listStats(tenant),
-        listTypes(tenant),
-        readLibrary(tenant),
-      ]);
-      const view = el('div', '', 'stack view view-narrow');
-      view.append(
-        pageHead('Types and standings', {
-          crumbs: [link('Relationships', `/relationships/?${new URLSearchParams({ tenant })}`)],
-          lede: name
-            ? `The words relationships are told in, in ${name}.`
-            : 'The words relationships are told in.',
-        }),
-      );
-      const settingsSet = Boolean(
-        library.relationship_reads_as_stat_id ||
-          library.relationship_directed_stat_id ||
-          library.relationship_reads_as_back_stat_id,
-      );
+    const load = async (): Promise<void> => {
+      try {
+        host.replaceChildren(loading('Opening the types and standings…'));
+        const [name, manage, admin, stats, types, { library }] = await Promise.all([
+          libraryName(tenant),
+          canManage(tenant),
+          canAdminister(tenant),
+          listStats(tenant),
+          listTypes(tenant),
+          readLibrary(tenant),
+        ]);
+        const view = el('div', '', 'stack view view-narrow');
+        view.append(
+          pageHead('Types and standings', {
+            crumbs: [link('Relationships', `/relationships/?${new URLSearchParams({ tenant })}`)],
+            lede: name
+              ? `The words relationships are told in, in ${name}.`
+              : 'The words relationships are told in.',
+          }),
+        );
+        const settingsSet = Boolean(
+          library.relationship_reads_as_stat_id ||
+            library.relationship_directed_stat_id ||
+            library.relationship_reads_as_back_stat_id ||
+            library.relationship_membership_stat_id,
+        );
 
-      if (manage && admin && types.length === 0 && !settingsSet) {
-        view.append(starterOffer(tenant, draw));
-      }
+        if (manage && admin && types.length === 0 && !settingsSet) {
+          view.append(starterOffer(tenant, draw));
+        }
 
-      // How types point and read: three stats of the library, set by an administrator.
-      const bools = stats.filter((s) => s.value_type === 'bool');
-      const texts = stats.filter((s) => s.value_type === 'text');
-      const how = card();
-      how.body.append(el('h2', 'How types point and read', 'group-title'));
-      how.body.append(
-        el(
-          'p',
-          'A type may carry three stats: whether a relationship of it goes one way, and the words it reads as from each end. Without them a relationship reads with its type’s name.',
-          'status-text',
-        ),
-      );
-      const options = (list: StatDef[]): [string, string][] => [
-        ['', 'None'],
-        ...list.map((s) => [s.id, s.name] as [string, string]),
-      ];
-      const directed = select(
-        'Goes one way (a tag)',
-        options(bools),
-        library.relationship_directed_stat_id ?? '',
-      );
-      const reads = select(
-        'Reads as, from the first end (text)',
-        options(texts),
-        library.relationship_reads_as_stat_id ?? '',
-      );
-      const back = select(
-        'Reads as, from the other end (text)',
-        options(texts),
-        library.relationship_reads_as_back_stat_id ?? '',
-      );
-      const howStatus = statusLine();
-      how.body.append(directed.label, reads.label, back.label);
-      if (admin) {
+        // How types point and read: three stats of the library, set by an administrator.
+        const bools = stats.filter((s) => s.value_type === 'bool');
+        const texts = stats.filter((s) => s.value_type === 'text');
+        const how = card();
+        how.body.append(el('h2', 'How types point and read', 'group-title'));
         how.body.append(
-          actions(
-            button('Save how types read', async () => {
-              await saveTypeStats(tenant, {
-                relationship_directed_stat_id: directed.input.value || null,
-                relationship_reads_as_stat_id: reads.input.value || null,
-                relationship_reads_as_back_stat_id: back.input.value || null,
-              });
-              say(howStatus, 'Saved how types read.');
-            }),
+          el(
+            'p',
+            'A type may carry three stats: whether a relationship of it goes one way, and the words it reads as from each end. Without them a relationship reads with its type’s name.',
+            'status-text',
           ),
         );
-      } else {
-        for (const control of [directed.input, reads.input, back.input]) control.disabled = true;
-        how.body.append(el('p', 'An Owner or Organizer sets these.', 'status-text'));
-      }
-      how.body.append(howStatus);
-      view.append(how.root);
+        const options = (list: StatDef[]): [string, string][] => [
+          ['', 'None'],
+          ...list.map((s) => [s.id, s.name] as [string, string]),
+        ];
+        const directed = select(
+          'Goes one way (a tag)',
+          options(bools),
+          library.relationship_directed_stat_id ?? '',
+        );
+        const reads = select(
+          'Reads as, from the first end (text)',
+          options(texts),
+          library.relationship_reads_as_stat_id ?? '',
+        );
+        const back = select(
+          'Reads as, from the other end (text)',
+          options(texts),
+          library.relationship_reads_as_back_stat_id ?? '',
+        );
+        const membership = select(
+          'Means membership (a tag)',
+          options(bools),
+          library.relationship_membership_stat_id ?? '',
+        );
+        const howStatus = statusLine();
+        how.body.append(directed.label, reads.label, back.label, membership.label);
+        how.body.append(
+          el(
+            'p',
+            'A type that holds the membership tag as true (or inherits it) says a being is in a group. Problems then lists the ones the group does not hold. It changes no one’s access.',
+            'status-text',
+          ),
+        );
+        if (admin) {
+          how.body.append(
+            actions(
+              button('Save how types read', async () => {
+                await saveTypeStats(tenant, {
+                  relationship_directed_stat_id: directed.input.value || null,
+                  relationship_reads_as_stat_id: reads.input.value || null,
+                  relationship_reads_as_back_stat_id: back.input.value || null,
+                  relationship_membership_stat_id: membership.input.value || null,
+                });
+                say(howStatus, 'Saved how types read.');
+              }),
+            ),
+          );
+        } else {
+          for (const control of [directed.input, reads.input, back.input, membership.input])
+            control.disabled = true;
+          how.body.append(el('p', 'An Owner or Organizer sets these.', 'status-text'));
+        }
+        how.body.append(howStatus);
+        view.append(how.root);
 
-      view.append(standingsSection(tenant, stats, manage, draw));
-      view.append(typesSection(tenant, types, library, manage, draw));
-      host.replaceChildren(view);
-    } catch (error) {
-      host.replaceChildren(errorNotice(error));
-    }
+        view.append(standingsSection(tenant, stats, manage, draw));
+        view.append(typesSection(tenant, types, library, manage, draw));
+        host.replaceChildren(view);
+      } catch (error) {
+        host.replaceChildren(errorPage(error, () => void load()));
+      }
+    };
+    await load();
   };
   await draw();
 }
@@ -225,7 +243,14 @@ function standingsSection(
     list.append(row);
   }
   section.append(list);
-  if (numbers.length === 0) section.append(empty('The library has no standings yet.'));
+  if (numbers.length === 0)
+    section.append(
+      emptyRegion({
+        title: 'No standings yet',
+        text: 'The library has no standings yet.',
+        compact: true,
+      }),
+    );
   if (manage) {
     const form = el('form', '', 'filters');
     form.setAttribute('aria-label', 'Add a standing');
@@ -291,7 +316,10 @@ function typesSection(
     list.append(item);
   }
   section.append(list);
-  if (types.length === 0) section.append(empty('The library has no types yet.'));
+  if (types.length === 0)
+    section.append(
+      emptyRegion({ title: 'No types yet', text: 'The library has no types yet.', compact: true }),
+    );
   if (manage) {
     const form = el('form', '', 'filters');
     form.setAttribute('aria-label', 'Make a type');

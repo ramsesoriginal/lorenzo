@@ -11,7 +11,9 @@ import {
   claim,
   el,
   empty,
+  emptyRegion,
   errorNotice,
+  errorPage,
   field,
   groupTitle,
   icon,
@@ -41,35 +43,40 @@ export async function mountHome() {
   if (!host || !claim(host)) return;
   const me = await start();
   if (!me || !host.isConnected) return;
-  try {
-    host.replaceChildren(loading('Opening your libraries…'));
-    const libraries = await myLibraries();
-    // The app begins at a gallery of Maps (MP1); with one library there is nothing to choose.
-    const only = libraries.length === 1 ? libraries[0] : undefined;
-    if (only) {
-      location.replace(`/maps/?${new URLSearchParams({ tenant: only.id })}`);
-      return;
-    }
-    const view = el('div', '', 'stack view');
-    view.append(
-      pageHead('Maps', { lede: 'The places of your libraries, from a whole world to one room.' }),
-    );
-    if (libraries.length) {
-      const list = el('ul', '', 'list');
-      for (const library of libraries) {
-        const row = el('li');
-        const text = el('div', '', 'stack-tight grow');
-        text.append(link(library.name, `/maps/?${new URLSearchParams({ tenant: library.id })}`));
-        row.append(text, el('span', library.role, 'chip'));
-        list.append(row);
+  const load = async (): Promise<void> => {
+    try {
+      host.replaceChildren(loading('Opening your libraries…'));
+      const libraries = await myLibraries();
+      // The app begins at a gallery of Maps (MP1); with one library there is nothing to choose.
+      const only = libraries.length === 1 ? libraries[0] : undefined;
+      if (only) {
+        location.replace(`/maps/?${new URLSearchParams({ tenant: only.id })}`);
+        return;
       }
-      view.append(list);
-    } else view.append(empty('You are not in a library yet.'));
-    host.replaceChildren(view);
-  } catch (error) {
-    host.querySelector('[data-loading]')?.remove();
-    host.append(errorNotice(error));
-  }
+      const view = el('div', '', 'stack view');
+      view.append(
+        pageHead('Maps', { lede: 'The places of your libraries, from a whole world to one room.' }),
+      );
+      if (libraries.length) {
+        const list = el('ul', '', 'list');
+        for (const library of libraries) {
+          const row = el('li');
+          const text = el('div', '', 'stack-tight grow');
+          text.append(link(library.name, `/maps/?${new URLSearchParams({ tenant: library.id })}`));
+          row.append(text, el('span', library.role, 'chip'));
+          list.append(row);
+        }
+        view.append(list);
+      } else
+        view.append(
+          emptyRegion({ title: 'No libraries yet', text: 'You are not in a library yet.' }),
+        );
+      host.replaceChildren(view);
+    } catch (error) {
+      host.replaceChildren(errorPage(error, () => void load()));
+    }
+  };
+  await load();
 }
 
 /** "1 Map", "3 Maps": on how many Maps this reader sees it drawn; nothing is said of none. */
@@ -235,7 +242,9 @@ function treeItem(tenant: string, stub: Stub) {
       })
       .catch((error) => {
         loaded = false;
-        inside.replaceChildren(errorNotice(error));
+        const failed = el('li');
+        failed.append(errorNotice(error, { noun: 'what is inside', compact: true }));
+        inside.replaceChildren(failed);
       });
   });
   row.append(
@@ -283,7 +292,14 @@ async function onTheseMaps(tenant: string, place: Place): Promise<HTMLElement> {
       found.items.length ? list : empty('It is not drawn on any Map you can see.'),
     );
   } catch (error) {
-    section.append(sectionHead('On these Maps'), errorNotice(error));
+    section.append(
+      sectionHead('On these Maps'),
+      errorNotice(error, {
+        noun: 'the Maps it is on',
+        compact: true,
+        retry: () => void onTheseMaps(tenant, place).then((fresh) => section.replaceWith(fresh)),
+      }),
+    );
   }
   return section;
 }
@@ -316,7 +332,14 @@ async function whereIs(tenant: string, place: Place): Promise<HTMLElement> {
       found.items.length ? list : empty('There is no character here to ask.'),
     );
   } catch (error) {
-    section.append(sectionHead('Where is…'), errorNotice(error));
+    section.append(
+      sectionHead('Where is…'),
+      errorNotice(error, {
+        noun: 'who is here',
+        compact: true,
+        retry: () => void whereIs(tenant, place).then((fresh) => section.replaceWith(fresh)),
+      }),
+    );
   }
   return section;
 }
@@ -372,109 +395,119 @@ export async function mountLocations() {
   const me = await start();
   const tenant = tenantOf();
   if (!me || !tenant || !host.isConnected) return;
-  try {
-    host.replaceChildren(loading('Opening Locations…'));
-    const manage = await canManage(tenant);
-    writing = manage;
-    const view = el('div', '', 'stack view');
-    const search = field('Find a Location');
-    search.input.type = 'search';
-    const list = el('ul', '', 'place-tree');
-    const status = statusLine();
-    const note = el('p', '', 'status-text');
-    note.setAttribute('role', 'status');
-    const when = el('button', '', 'btn btn-secondary');
-    when.type = 'button';
-    const lens = await dateLens(
-      tenant,
-      () => {
-        when.replaceChildren(
-          icon('kind-calendar'),
-          document.createTextNode(lens?.chosen() ? 'A date is chosen' : 'Any date'),
-        );
-        void show();
-      },
-      'Locations',
-    );
-    // The page's own actions (MP1): looking through a date, and adding a Location, first.
-    const headActions: HTMLElement[] = [];
-    when.append(icon('kind-calendar'), document.createTextNode('Any date'));
-    const lensPanel = el('section', '', 'card card-body map-lens-panel');
-    lensPanel.hidden = true;
-    lensPanel.id = 'map-lens-panel';
-    if (lens) {
-      when.setAttribute('aria-controls', lensPanel.id);
-      when.setAttribute('aria-expanded', 'false');
-      when.addEventListener('click', () => {
-        lensPanel.hidden = !lensPanel.hidden;
-        when.setAttribute('aria-expanded', String(!lensPanel.hidden));
-      });
-      lensPanel.append(lens.element);
-      headActions.push(when);
-    }
-    const add = manage ? el('section', '', 'card card-body map-make') : null;
-    if (add) {
-      add.hidden = true;
-      add.id = 'map-add-location';
-      add.append(
-        createForm(tenant, null, (place) =>
-          location.assign(locationHref(tenant, place.id, place.slug)),
-        ),
+  const load = async (): Promise<void> => {
+    try {
+      host.replaceChildren(loading('Opening Locations…'));
+      const manage = await canManage(tenant);
+      writing = manage;
+      const view = el('div', '', 'stack view');
+      const search = field('Find a Location');
+      search.input.type = 'search';
+      const list = el('ul', '', 'place-tree');
+      const status = statusLine();
+      const note = el('p', '', 'status-text');
+      note.setAttribute('role', 'status');
+      const when = el('button', '', 'btn btn-secondary');
+      when.type = 'button';
+      const lens = await dateLens(
+        tenant,
+        () => {
+          when.replaceChildren(
+            icon('kind-calendar'),
+            document.createTextNode(lens?.chosen() ? 'A date is chosen' : 'Any date'),
+          );
+          void show();
+        },
+        'Locations',
       );
-      const open = el('button', '', 'btn btn-primary');
-      open.type = 'button';
-      open.setAttribute('aria-controls', add.id);
-      open.setAttribute('aria-expanded', 'false');
-      open.append(icon('add'), document.createTextNode('Add a Location'));
-      open.addEventListener('click', () => {
-        add.hidden = !add.hidden;
-        open.setAttribute('aria-expanded', String(!add.hidden));
-      });
-      headActions.push(open);
-    }
-    view.append(
-      pageHead('Locations', {
-        lede: 'A tree of “part of”. It is not containment.',
-        actions: headActions,
-      }),
-    );
-    if (add) view.append(add);
-    view.append(lensPanel, search.label, status, note, list);
-    let sequence = 0;
-    async function show() {
-      const mine = ++sequence;
-      const query = search.input.value.trim();
-      try {
-        say(status, 'Opening…');
-        const dated = lens?.chosen() === true;
-        const found = await roots(tenant as string, query || undefined, dated ? lens?.query() : {});
-        if (mine !== sequence) return;
-        say(status, '');
-        note.textContent = dated
-          ? [LIST_NOTE, lens?.leavesOut() ? leftWords(found.length, 'Location') : '']
-              .join(' ')
-              .trim()
-          : '';
-        list.replaceChildren(
-          ...(found.length
-            ? found.map((stub) =>
-                dated ? datedItem(tenant as string, stub) : treeItem(tenant as string, stub),
-              )
-            : [
-                el('li', query ? 'No Location has that name.' : 'No Locations yet.', 'status-text'),
-              ]),
-        );
-      } catch (error) {
-        if (mine === sequence) say(status, message(error), true);
+      // The page's own actions (MP1): looking through a date, and adding a Location, first.
+      const headActions: HTMLElement[] = [];
+      when.append(icon('kind-calendar'), document.createTextNode('Any date'));
+      const lensPanel = el('section', '', 'card card-body map-lens-panel');
+      lensPanel.hidden = true;
+      lensPanel.id = 'map-lens-panel';
+      if (lens) {
+        when.setAttribute('aria-controls', lensPanel.id);
+        when.setAttribute('aria-expanded', 'false');
+        when.addEventListener('click', () => {
+          lensPanel.hidden = !lensPanel.hidden;
+          when.setAttribute('aria-expanded', String(!lensPanel.hidden));
+        });
+        lensPanel.append(lens.element);
+        headActions.push(when);
       }
+      const add = manage ? el('section', '', 'card card-body map-make') : null;
+      if (add) {
+        add.hidden = true;
+        add.id = 'map-add-location';
+        add.append(
+          createForm(tenant, null, (place) =>
+            location.assign(locationHref(tenant, place.id, place.slug)),
+          ),
+        );
+        const open = el('button', '', 'btn btn-primary');
+        open.type = 'button';
+        open.setAttribute('aria-controls', add.id);
+        open.setAttribute('aria-expanded', 'false');
+        open.append(icon('add'), document.createTextNode('Add a Location'));
+        open.addEventListener('click', () => {
+          add.hidden = !add.hidden;
+          open.setAttribute('aria-expanded', String(!add.hidden));
+        });
+        headActions.push(open);
+      }
+      view.append(
+        pageHead('Locations', {
+          lede: 'A tree of “part of”. It is not containment.',
+          actions: headActions,
+        }),
+      );
+      if (add) view.append(add);
+      view.append(lensPanel, search.label, status, note, list);
+      let sequence = 0;
+      async function show() {
+        const mine = ++sequence;
+        const query = search.input.value.trim();
+        try {
+          say(status, 'Opening…');
+          const dated = lens?.chosen() === true;
+          const found = await roots(
+            tenant as string,
+            query || undefined,
+            dated ? lens?.query() : {},
+          );
+          if (mine !== sequence) return;
+          say(status, '');
+          note.textContent = dated
+            ? [LIST_NOTE, lens?.leavesOut() ? leftWords(found.length, 'Location') : '']
+                .join(' ')
+                .trim()
+            : '';
+          list.replaceChildren(
+            ...(found.length
+              ? found.map((stub) =>
+                  dated ? datedItem(tenant as string, stub) : treeItem(tenant as string, stub),
+                )
+              : [
+                  el(
+                    'li',
+                    query ? 'No Location has that name.' : 'No Locations yet.',
+                    'status-text',
+                  ),
+                ]),
+          );
+        } catch (error) {
+          if (mine === sequence) say(status, message(error), true);
+        }
+      }
+      search.input.addEventListener('input', () => void show());
+      host.replaceChildren(view);
+      await show();
+    } catch (error) {
+      host.replaceChildren(errorPage(error, () => void load()));
     }
-    search.input.addEventListener('input', () => void show());
-    host.replaceChildren(view);
-    await show();
-  } catch (error) {
-    host.querySelector('[data-loading]')?.remove();
-    host.append(errorNotice(error));
-  }
+  };
+  await load();
 }
 
 /** The id of the entry the address names, by `id` or by link name. */
@@ -499,75 +532,77 @@ export async function mountLocation() {
   const tenant = tenantOf();
   if (!me || !tenant || !host.isConnected) return;
   const render = async () => {
-    try {
-      host.replaceChildren(loading('Opening this Location…'));
-      const id = await resolveEntry(tenant);
-      const result = await client.GET('/tenants/{tenant_id}/locations/{location_id}', {
-        params: { path: { tenant_id: tenant, location_id: id } },
-      });
-      const place = await unwrap(result);
-      const version = result.response.headers.get('etag') ?? '';
-      writing = place.can_manage === true;
-      const [name, parts, above] = await Promise.all([
-        libraryName(tenant),
-        partsOf(tenant, place.id),
-        ancestors(tenant, place),
-      ]);
-      const view = el('div', '', 'stack view');
-      const crumbs = [backLink('Locations', `/locations/?${new URLSearchParams({ tenant })}`)];
-      const meta: Node[] = [];
-      if (name) meta.push(metaLine('kind-location', name));
-      const others = place.kinds.filter((kind) => kind !== 'location');
-      if (others.length) meta.push(el('span', others.join(', ').replaceAll('_', ' '), 'chip'));
-      if (place.is_public !== null && place.is_public !== undefined)
-        meta.push(
-          audienceBadge(place.is_public ? 'Visible to everyone' : 'Restricted', place.is_public),
+    const load = async (): Promise<void> => {
+      try {
+        host.replaceChildren(loading('Opening this Location…'));
+        const id = await resolveEntry(tenant);
+        const result = await client.GET('/tenants/{tenant_id}/locations/{location_id}', {
+          params: { path: { tenant_id: tenant, location_id: id } },
+        });
+        const place = await unwrap(result);
+        const version = result.response.headers.get('etag') ?? '';
+        writing = place.can_manage === true;
+        const [name, parts, above] = await Promise.all([
+          libraryName(tenant),
+          partsOf(tenant, place.id),
+          ancestors(tenant, place),
+        ]);
+        const view = el('div', '', 'stack view');
+        const crumbs = [backLink('Locations', `/locations/?${new URLSearchParams({ tenant })}`)];
+        const meta: Node[] = [];
+        if (name) meta.push(metaLine('kind-location', name));
+        const others = place.kinds.filter((kind) => kind !== 'location');
+        if (others.length) meta.push(el('span', others.join(', ').replaceAll('_', ' '), 'chip'));
+        if (place.is_public !== null && place.is_public !== undefined)
+          meta.push(
+            audienceBadge(place.is_public ? 'Visible to everyone' : 'Restricted', place.is_public),
+          );
+        const head = pageHead(place.name, { crumbs, meta });
+        // Where it sits, nearest first, in words (the tree is not containment, so "in" and "within").
+        const where = ancestryLine(tenant, above);
+        if (where) head.querySelector('h1')?.parentElement?.after(where);
+        view.append(head);
+        const inside = el('section', '', 'stack');
+        const list = el('ul', '', 'place-tree');
+        list.append(
+          ...(parts.length
+            ? parts.map((part) => treeItem(tenant, part))
+            : [el('li', 'Nothing inside yet.', 'status-text')]),
         );
-      const head = pageHead(place.name, { crumbs, meta });
-      // Where it sits, nearest first, in words (the tree is not containment, so "in" and "within").
-      const where = ancestryLine(tenant, above);
-      if (where) head.querySelector('h1')?.parentElement?.after(where);
-      view.append(head);
-      const inside = el('section', '', 'stack');
-      const list = el('ul', '', 'place-tree');
-      list.append(
-        ...(parts.length
-          ? parts.map((part) => treeItem(tenant, part))
-          : [el('li', 'Nothing inside yet.', 'status-text')]),
-      );
-      inside.append(sectionHead('Inside', { count: parts.length }), list);
-      // The parts and the connections are cards side by side where there is room (screen 05).
-      const grid = el('div', '', 'map-location-grid');
-      const insideCard = el('div', '', 'card card-body');
-      insideCard.append(inside);
-      const connectionsCard = el('div', '', 'card card-body');
-      connectionsCard.append(
-        await connectionsSection({
-          tenant,
-          place,
-          writer: place.can_manage === true,
-          again: render,
-        }),
-      );
-      grid.append(insideCard, connectionsCard);
-      view.append(grid);
-      const askGrid = el('div', '', 'map-location-grid');
-      const mapsCard = el('div', '', 'card card-body');
-      const whereCard = el('div', '', 'card card-body');
-      const [onMaps, whereabouts] = await Promise.all([
-        onTheseMaps(tenant, place),
-        whereIs(tenant, place),
-      ]);
-      mapsCard.append(onMaps);
-      whereCard.append(whereabouts);
-      askGrid.append(mapsCard, whereCard);
-      view.append(askGrid);
-      if (place.can_manage) view.append(manageSections(tenant, place, version, render));
-      host.replaceChildren(view);
-    } catch (error) {
-      host.querySelector('[data-loading]')?.remove();
-      host.replaceChildren(errorNotice(error));
-    }
+        inside.append(sectionHead('Inside', { count: parts.length }), list);
+        // The parts and the connections are cards side by side where there is room (screen 05).
+        const grid = el('div', '', 'map-location-grid');
+        const insideCard = el('div', '', 'card card-body');
+        insideCard.append(inside);
+        const connectionsCard = el('div', '', 'card card-body');
+        connectionsCard.append(
+          await connectionsSection({
+            tenant,
+            place,
+            writer: place.can_manage === true,
+            again: render,
+          }),
+        );
+        grid.append(insideCard, connectionsCard);
+        view.append(grid);
+        const askGrid = el('div', '', 'map-location-grid');
+        const mapsCard = el('div', '', 'card card-body');
+        const whereCard = el('div', '', 'card card-body');
+        const [onMaps, whereabouts] = await Promise.all([
+          onTheseMaps(tenant, place),
+          whereIs(tenant, place),
+        ]);
+        mapsCard.append(onMaps);
+        whereCard.append(whereabouts);
+        askGrid.append(mapsCard, whereCard);
+        view.append(askGrid);
+        if (place.can_manage) view.append(manageSections(tenant, place, version, render));
+        host.replaceChildren(view);
+      } catch (error) {
+        host.replaceChildren(errorPage(error, () => void load()));
+      }
+    };
+    await load();
   };
   await render();
 }

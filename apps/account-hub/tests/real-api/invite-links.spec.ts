@@ -26,8 +26,6 @@ async function setup() {
 async function inviteLinksOf(page: Page, library: { slug: string; name: string }) {
   const campaign = campaignCard(await openLibrary(page, library), 'Zorro');
 
-  await campaign.getByRole('tab', { name: 'Invite links' }).click();
-
   return campaign.locator('[data-invite-links]');
 }
 
@@ -78,21 +76,21 @@ test('a manager makes a link, sees it once, lists it without a token, and revoke
 
   // The list shows it with its counts and never the token.
   const token = url.split('#')[1] ?? '';
-  const row = panel.locator('[data-list] > li').first();
+  const row = panel.locator('[data-list] > tr').first();
   await expect(row).toContainText('Active');
   await expect(row).toContainText('Used 0 of 2');
-  await expect(panel.locator('[data-list] > li')).not.toContainText(token);
+  await expect(panel.locator('[data-list] > tr')).not.toContainText(token);
 
   // Done removes the link from the page; so does coming back to it.
   await panel.getByRole('button', { name: 'Done' }).click();
   await expect(panel.getByLabel('Invite link')).toHaveCount(0);
   await page.reload();
   const again = await inviteLinksOf(page, library);
-  await expect(again.locator('li').first()).toContainText('Active');
+  await expect(again.locator('[data-list] > tr').first()).toContainText('Active');
   expect(await page.content()).not.toContain(token);
 
   await again.getByRole('button', { name: 'Revoke' }).click();
-  await expect(again.locator('li').first()).toContainText('Revoked');
+  await expect(again.locator('[data-list] > tr').first()).toContainText('Revoked');
   await expect(again.getByRole('button', { name: 'Revoke' })).toHaveCount(0);
   expect(session.confirmations.at(-1)).toContain('Revoke this link?');
   expect((await inviteIn(owner, library.id, campaign.id)).items[0]?.revoked_at).not.toBeNull();

@@ -1,0 +1,27 @@
+{
+  "name": "@lorenzo/web-auth",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Sign-in, sign-out and the access token for a Lorenzo web app, on Authgear's refresh-token session.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./lastTenant": "./src/lastTenant.ts"
+  },
+  "scripts": {
+    "lint": "biome check . && tsc --noEmit",
+    "format": "biome check --write .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@authgear/web": "^6.0.0",
+    "@lorenzo/api-client": "workspace:*",
+    "@lorenzo/app-shell": "workspace:*"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.7",
+    "@types/node": "^26.6.6",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.0"
+  }
+}

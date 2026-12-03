@@ -1,4 +1,10 @@
-import { createFetchCache, type Policy } from '@lorenzo/read-cache';
+import {
+  createAppReads,
+  HELD,
+  identityPolicy,
+  type Policy,
+  viewerScope,
+} from '@lorenzo/read-cache';
 
 /**
  * What Social keeps of its reads (ADR 0325): bounded session memory in front of fetch, never an
@@ -6,13 +12,11 @@ import { createFetchCache, type Policy } from '@lorenzo/read-cache';
  * under the viewer's scope; who the person is and where they may go (`/me`, `/tenants`,
  * `/app-links`) is also kept in the tab's `sessionStorage`.
  */
-const IDENTITY: Policy = { freshMs: 15_000, staleMs: 600_000, persist: true };
-const HELD: Policy = { freshMs: 10_000 };
-
 export function socialPolicy(url: URL): Policy | null {
   const path = url.pathname;
 
-  if (path === '/me' || path === '/tenants' || path === '/app-links') return IDENTITY;
+  const identity = identityPolicy(url);
+  if (identity) return identity;
 
   if (path === '/me/managed') return HELD;
 
@@ -25,21 +29,6 @@ export function socialPolicy(url: URL): Policy | null {
   return HELD;
 }
 
-function sessionStore(): Storage | null {
-  try {
-    return typeof sessionStorage === 'undefined' ? null : sessionStorage;
-  } catch {
-    return null;
-  }
-}
+export const socialReads = createAppReads({ app: 'social', policy: socialPolicy });
 
-export const socialReads = createFetchCache({
-  policy: socialPolicy,
-  storage: sessionStore(),
-  storagePrefix: 'lorenzo.social.reads.',
-});
-
-/** The scope the reads are kept under: the viewer. A library is already in every path read from it. */
-export function readScope(viewer: string): string {
-  return JSON.stringify([viewer]);
-}
+export const readScope = viewerScope;

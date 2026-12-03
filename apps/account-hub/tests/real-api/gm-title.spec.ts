@@ -72,7 +72,6 @@ test("a table's own word for its game master is read wherever its campaign appea
   await expect(card.getByRole('button', { name: 'Step down as Storyteller' })).toBeVisible();
 
   // Its invite links: the button, the label, the one-use notice and the list.
-  await card.getByRole('tab', { name: 'Invite links' }).click();
   const panel = card.locator('[data-invite-links]');
   await expect(panel.getByText('Storyteller link expires in')).toBeVisible();
   await panel.getByRole('button', { name: 'Invite someone to run it' }).click();
@@ -81,7 +80,7 @@ test("a table's own word for its game master is read wherever its campaign appea
   );
   await expect(panel).toContainText('joins the Storytellers of this campaign');
   await expect(
-    panel.locator('[data-list] > li').filter({ hasText: 'Storyteller link' }),
+    panel.locator('[data-list] > tr').filter({ hasText: 'Storyteller link' }),
   ).toHaveCount(1);
   expect(await panel.innerText()).not.toMatch(LITERAL_GM);
 

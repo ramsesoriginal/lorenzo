@@ -43,6 +43,10 @@ SUMMARIES = [
         "name": "Sunken Vale",
         "role": "owner",
         "kind": "repository",
+        "campaigns_count": 0,
+        "people_count": None,
+        "repositories_count": None,
+        "updates_waiting": None,
     },
     {
         "id": "22222222-2222-2222-2222-222222222222",
@@ -50,6 +54,10 @@ SUMMARIES = [
         "name": "Table One",
         "role": "participant",
         "kind": "play",
+        "campaigns_count": 0,
+        "people_count": None,
+        "repositories_count": None,
+        "updates_waiting": None,
     },
 ]
 

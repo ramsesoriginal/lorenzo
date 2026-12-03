@@ -6,6 +6,7 @@
 // <Tenant />, so a library that is no longer the open one never touches the page. Each piece is a
 // component, cloned from its <template> and bound by its own renderer.
 
+import { closeDialog, fadeOnDismiss, openDialog } from '@lorenzo/app-shell';
 import { knownNames } from '../../lib/activityNames';
 import { distinctPeople } from '../../lib/deleting';
 import { type CampaignRole, campaignRoleFor, isTenantAdmin } from '../../lib/format';
@@ -20,7 +21,6 @@ import {
   shelfState,
   sortSubscriptions,
 } from '../../lib/shelf';
-import { bindTabs } from '../../lib/tabs';
 import { requiredIn } from '../../lib/template';
 import { canCreateTenants } from '../../lib/tenantKind';
 import {
@@ -256,7 +256,6 @@ function renderCampaign(
     const tabs = required<HTMLElement>(item, '[data-campaign-tabs]');
 
     tabs.hidden = false;
-    bindTabs(tabs);
   }
 
   return item;
@@ -342,8 +341,29 @@ export function fillLibrary(
   if (admin) {
     const create = cloneComponent(root, '[data-create-campaign-template]');
 
-    renderCampaignForm(create, { mode: 'create', tenant, onDone: onChanged });
+    const dialog = required<HTMLDialogElement>(root, '[data-create-campaign-dialog]');
+    const open = required<HTMLButtonElement>(root, '[data-new-campaign]');
+
+    // "New campaign" opens the form in a dialog, as the design draws it (screen 06).
+    renderCampaignForm(create, {
+      mode: 'create',
+      tenant,
+      onDone: () => {
+        closeDialog(dialog);
+        onChanged();
+      },
+    });
     fillSlot(root, '[data-create-campaign-slot]', create);
+    if (!dialog.dataset.wired) {
+      dialog.dataset.wired = 'true';
+      fadeOnDismiss(dialog);
+      required<HTMLButtonElement>(dialog, '[data-close-create-campaign]').addEventListener(
+        'click',
+        () => closeDialog(dialog),
+      );
+    }
+    open.hidden = false;
+    open.onclick = () => openDialog(dialog);
   }
 
   // RFC 0017 (e) - bulk invite is confirmed _require_owner-gated; the

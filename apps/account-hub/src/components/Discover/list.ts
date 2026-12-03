@@ -2,7 +2,9 @@
 // pager. The state of the search is in the address, so a result list can be linked; the search is
 // sent when it is submitted, not on each keystroke, and a filter is a choice made at once.
 
+import { mascotArt } from '@lorenzo/app-shell';
 import { ApiError } from '../../lib/apiError';
+import { BRANDING_CSS_URL } from '../../lib/config';
 import {
   cardLines,
   type DiscoverQuery,
@@ -13,6 +15,7 @@ import {
   isNarrowed,
   isTooDeep,
   languageLabel,
+  NOTHING_FOUND,
   pagerOf,
   resultsLine,
   SORT_LABEL,
@@ -155,7 +158,13 @@ export function createList(
 
       const nothing = emptyLine(page, query);
 
-      empty.textContent = nothing ?? '';
+      // A search that found nothing has the mascot's look into an empty box beside the words.
+      empty.replaceChildren(
+        ...(nothing === NOTHING_FOUND
+          ? [mascotArt(BRANDING_CSS_URL, 'no-results', 'Catileo looking into an empty box')]
+          : []),
+        document.createTextNode(nothing ?? ''),
+      );
       empty.hidden = nothing === null;
 
       results.replaceChildren(

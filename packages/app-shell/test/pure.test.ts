@@ -46,3 +46,27 @@ describe('isCurrentPage', () => {
     expect(isCurrentPage('/', '/events/')).toBe(false);
   });
 });
+
+describe('tabs of one page told apart by the address', () => {
+  it('builds the address of a tab with its query and the library', () => {
+    expect(navHref({ href: '/beings/', needsLibrary: true, query: 'mine=1' }, 'lib')).toBe(
+      '/beings/?tenant=lib&mine=1',
+    );
+    expect(navHref({ href: '/beings/', query: 'mine=1' }, null)).toBe('/beings/?mine=1');
+    expect(navHref({ href: '/beings/', needsLibrary: true, query: 'mine=1' }, null)).toBeNull();
+  });
+
+  it('marks the tab whose query the address has, and the other only without it', () => {
+    const mine = { search: '?tenant=lib&mine=1', query: 'mine=1' };
+    const all = { search: '?tenant=lib', without: 'mine' };
+
+    expect(isCurrentPage('/beings/', '/beings/', [], mine)).toBe(true);
+    expect(isCurrentPage('/beings/', '/beings/', [], { ...mine, search: '?tenant=lib' })).toBe(
+      false,
+    );
+    expect(isCurrentPage('/beings/', '/beings/', [], all)).toBe(true);
+    expect(isCurrentPage('/beings/', '/beings/', [], { ...all, search: '?mine=1' })).toBe(false);
+    expect(isCurrentPage('/beings/', '/being/', ['/being/'], all)).toBe(true);
+    expect(isCurrentPage('/beings/', '/other/', [], all)).toBe(false);
+  });
+});

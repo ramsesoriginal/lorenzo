@@ -5,7 +5,7 @@ import {
   claim,
   el,
   empty,
-  errorNotice,
+  errorPage,
   icon,
   link,
   loading,
@@ -57,87 +57,95 @@ export async function mountProblems() {
   }
   const me = await start();
   if (!me || !host.isConnected) return;
-  try {
-    host.replaceChildren(loading('Looking for problems…'));
-    const [name, manage] = await Promise.all([libraryName(tenant), canManage(tenant)]);
-    const view = el('div', '', 'stack view view-narrow');
-    view.append(
-      pageHead('Problems', {
-        lede: name
-          ? `What looks wrong in the relationships of ${name}, as you may see them.`
-          : 'What looks wrong in the relationships you may see.',
-      }),
-    );
-    if (!manage) {
-      view.append(empty('Problems are for the people who manage relationships in this library.'));
-      host.replaceChildren(view);
-      return;
-    }
-    const [read, twice] = await Promise.all([
-      client.GET('/tenants/{tenant_id}/relationship-problems', {
-        params: { path: { tenant_id: tenant } },
-        cache: 'no-cache',
-      }),
-      doubled(tenant),
-    ]);
-    const chains = (await unwrap(read)).items;
-
-    if (chains.length === 0 && twice.length === 0) {
-      const none = el('div');
-      none.append(
-        pageState(BRANDING_CSS_URL, {
-          art: 'caught-up',
-          level: 2,
-          title: 'No problems found',
-          text: 'Nothing in what you can see looks wrong.',
+  const load = async (): Promise<void> => {
+    try {
+      host.replaceChildren(loading('Looking for problems…'));
+      const [name, manage] = await Promise.all([libraryName(tenant), canManage(tenant)]);
+      const view = el('div', '', 'stack view view-narrow');
+      view.append(
+        pageHead('Problems', {
+          lede: name
+            ? `What looks wrong in the relationships of ${name}, as you may see them.`
+            : 'What looks wrong in the relationships you may see.',
         }),
       );
-      view.append(none);
-      host.replaceChildren(view);
-      return;
-    }
+      if (!manage) {
+        view.append(empty('Problems are for the people who manage relationships in this library.'));
+        host.replaceChildren(view);
+        return;
+      }
+      const [read, twice] = await Promise.all([
+        client.GET('/tenants/{tenant_id}/relationship-problems', {
+          params: { path: { tenant_id: tenant } },
+          cache: 'no-cache',
+        }),
+        doubled(tenant),
+      ]);
+      const found = (await unwrap(read)).items;
+      const chains = found.filter((p) => p.kind === 'through_ends_do_not_meet');
+      const groups = found.filter((p) => p.kind === 'member_not_in_group');
 
-    if (chains.length) {
-      const section = el('section', '', 'stack');
-      section.append(sectionHead('Chains whose ends do not meet', { count: chains.length }));
-      const list = el('ul', '', 'list');
-      list.setAttribute('aria-label', 'Chains whose ends do not meet');
-      for (const item of chains) {
-        const row = el('li');
-        const text = el('div', '', 'stack-tight grow');
-        const title = el('div', '', 'row-tight');
-        title.append(
-          icon('warning'),
-          link(item.relationship.name, relationshipHref(tenant, item.relationship.id)),
+      if (found.length === 0 && twice.length === 0) {
+        const none = el('div');
+        none.append(
+          pageState(BRANDING_CSS_URL, {
+            art: 'caught-up',
+            level: 2,
+            title: 'No problems found',
+            text: 'Nothing in what you can see looks wrong.',
+          }),
         );
-        text.append(title, el('span', item.detail, 'status-text'));
-        row.append(text);
-        list.append(row);
+        view.append(none);
+        host.replaceChildren(view);
+        return;
       }
-      section.append(list);
-      view.append(section);
-    }
 
-    if (twice.length) {
-      const section = el('section', '', 'stack');
-      section.append(sectionHead('Doubled relationships', { count: twice.length }));
-      const list = el('ul', '', 'list');
-      list.setAttribute('aria-label', 'Doubled relationships');
-      for (const group of twice) {
-        const row = el('li');
-        const text = el('div', '', 'stack-tight grow');
-        text.append(el('span', `${group.rows.length} between ${group.ends}`));
-        const names = el('div', '', 'row-tight');
-        for (const r of group.rows) names.append(link(r.name, relationshipHref(tenant, r.id)));
-        text.append(names);
-        row.append(text);
-        list.append(row);
+      const problemList = (title: string, items: typeof found) => {
+        const section = el('section', '', 'stack');
+        section.append(sectionHead(title, { count: items.length }));
+        const list = el('ul', '', 'list');
+        list.setAttribute('aria-label', title);
+        for (const item of items) {
+          const row = el('li');
+          const text = el('div', '', 'stack-tight grow');
+          const head = el('div', '', 'row-tight');
+          head.append(
+            icon('warning'),
+            link(item.relationship.name, relationshipHref(tenant, item.relationship.id)),
+          );
+          text.append(head, el('span', item.detail, 'status-text'));
+          row.append(text);
+          list.append(row);
+        }
+        section.append(list);
+        view.append(section);
+      };
+
+      if (chains.length) problemList('Chains whose ends do not meet', chains);
+      if (groups.length) problemList('Groups that disagree', groups);
+
+      if (twice.length) {
+        const section = el('section', '', 'stack');
+        section.append(sectionHead('Doubled relationships', { count: twice.length }));
+        const list = el('ul', '', 'list');
+        list.setAttribute('aria-label', 'Doubled relationships');
+        for (const group of twice) {
+          const row = el('li');
+          const text = el('div', '', 'stack-tight grow');
+          text.append(el('span', `${group.rows.length} between ${group.ends}`));
+          const names = el('div', '', 'row-tight');
+          for (const r of group.rows) names.append(link(r.name, relationshipHref(tenant, r.id)));
+          text.append(names);
+          row.append(text);
+          list.append(row);
+        }
+        section.append(list);
+        view.append(section);
       }
-      section.append(list);
-      view.append(section);
+      host.replaceChildren(view);
+    } catch (error) {
+      host.replaceChildren(errorPage(error, () => void load()));
     }
-    host.replaceChildren(view);
-  } catch (error) {
-    host.replaceChildren(errorNotice(error));
-  }
+  };
+  await load();
 }

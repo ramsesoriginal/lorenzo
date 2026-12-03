@@ -3,6 +3,8 @@
    grid, a day, the year view, the day panel) and the few small shapes the pages share, written
    with the brand's tokens only. */
 
+@import "@lorenzo/app-shell/home-tiles.css";
+
 /* Pages --------------------------------------------------------------------------------- */
 
 /* The page's own rhythm is the stack's gap; a bare section's brand margin would double it. */
@@ -238,63 +240,6 @@ pre {
   color: var(--text-secondary);
 }
 
-.home-tiles {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-2h);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.home-tiles--apps {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-@container shell (max-width: 1099px) {
-  .home-tiles--apps {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@container shell (max-width: 720px) {
-  .home-tiles,
-  .home-tiles--apps {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-a.home-tile {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2h);
-  height: 100%;
-  padding: var(--space-3);
-  color: var(--text-primary);
-  text-decoration: none;
-}
-
-a.home-tile:hover {
-  background: var(--fill-soft);
-}
-
-.home-tile-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.home-tile-title {
-  font-weight: 600;
-}
-
-.home-tile-icon {
-  flex: none;
-  width: 1.4rem;
-  height: 1.4rem;
-  margin-top: 2px;
-}
-
 /* A calendar ---------------------------------------------------------------------------- */
 
 /* The head (CS6): the calendar's name small over the segment's name large, and the choices that change
@@ -526,6 +471,17 @@ button.seg-chip:hover {
 }
 
 /* The button names the date and holds the moons; its hit area is the whole cell. */
+.day:has(.day-button[data-today]) {
+  outline: 2px solid var(--text-primary);
+  outline-offset: -2px;
+}
+
+.day-button[data-today] .day-number::after {
+  content: " · today";
+  font-size: 11px;
+  font-weight: 600;
+}
+
 .day-button {
   display: block;
   width: 100%;

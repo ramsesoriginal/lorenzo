@@ -5,6 +5,7 @@
 
 import { pageState } from '@lorenzo/app-shell';
 import { onCacheRefreshed } from '../../lib/cache';
+import { cardCounts, updatesChip } from '../../lib/cards';
 import { BRANDING_CSS_URL } from '../../lib/config';
 import { isEditingIn } from '../../lib/editing';
 import { showLorenzoScript } from '../../lib/lorenzoScript';
@@ -12,7 +13,7 @@ import { say, sayError } from '../../lib/statusLine';
 import { roleLabel, STUDIO_NEW_HREF, studioHref } from '../../lib/studio';
 import { cloneRoot, fromTemplate, requiredIn, rootElement } from '../../lib/template';
 import { canCreateTenants, isRepository, type TenantKind } from '../../lib/tenantKind';
-import { getTenant, listMyTenants, listTenantCampaigns } from '../../lib/tenants';
+import { getTenant, listMyTenants } from '../../lib/tenants';
 import type { MeOut, TenantOut, TenantSummaryOut } from '../../lib/types';
 import { renderCreateTenant } from '../CreateTenant/renderer';
 import { renderTenant } from '../Tenant/renderer';
@@ -186,8 +187,9 @@ export async function renderTenantsPanel(root: HTMLElement, me: MeOut): Promise<
     if (view.type !== 'empty') librariesDetails.open = true;
   }
 
-  // A card for each library: its name and role at once, and its description and campaigns as they
-  // come (each from its own read, so a slow one holds up only itself).
+  // A card for each library: its name and role at once, its counts and a chip when a repository
+  // it copied has news (ADR 0535), and its description as it comes (its own read, so a slow one
+  // holds up only itself).
   function drawIndex() {
     index.replaceChildren(
       ...tenants.map((tenant) => {
@@ -210,12 +212,8 @@ export async function renderTenantsPanel(root: HTMLElement, me: MeOut): Promise<
           ({ tenant: detail }) => showLorenzoScript(description, detail.description),
           () => {},
         );
-        void listTenantCampaigns(tenant.id).then(
-          (page) => {
-            counts.textContent = `${page.total} ${page.total === 1 ? 'campaign' : 'campaigns'}`;
-          },
-          () => {},
-        );
+        counts.textContent = cardCounts(tenant);
+        required<HTMLElement>(card, '[data-updates]').hidden = updatesChip(tenant) === null;
 
         return card;
       }),

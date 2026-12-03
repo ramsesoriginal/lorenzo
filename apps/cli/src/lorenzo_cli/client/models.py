@@ -184,6 +184,18 @@ class BatchPut(BaseModel):
     z: int | None = Field(0, title="Z")
 
 
+class ViaEnum(StrEnum):
+    roster = "roster"
+    scene = "scene"
+
+
+class BeingSessionOut(BaseModel):
+    session_id: UUID = Field(..., title="Session Id")
+    name: str = Field(..., title="Name")
+    real_date: date_aliased | None = Field(..., title="Real Date")
+    via: list[ViaEnum] = Field(..., title="Via")
+
+
 class BeingSummaryOut(BaseModel):
     entity_id: UUID = Field(..., title="Entity Id")
     name: str = Field(..., title="Name")
@@ -929,6 +941,12 @@ class CreditOut(BaseModel):
     name: str = Field(..., title="Name")
     role: str | None = Field(..., title="Role")
     url: str | None = Field(..., title="Url")
+
+
+class DatedDayOut(BaseModel):
+    segment: str | None = Field(..., title="Segment")
+    day: int | None = Field(..., title="Day")
+    count: int = Field(..., title="Count")
 
 
 class DatedEntryOut(BaseModel):
@@ -2923,6 +2941,32 @@ class PlayerUpdate(BaseModel):
     self_service: bool | None = Field(None, title="Self Service")
 
 
+class Theme(StrEnum):
+    system = "system"
+    light = "light"
+    dark = "dark"
+
+
+class Density(StrEnum):
+    comfortable = "comfortable"
+    compact = "compact"
+    dense = "dense"
+
+
+class Motion(StrEnum):
+    system = "system"
+    reduced = "reduced"
+
+
+class Preferences(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    theme: Theme | None = Field(None, title="Theme")
+    density: Density | None = Field(None, title="Density")
+    motion: Motion | None = Field(None, title="Motion")
+
+
 class PrerequisitesIn(BaseModel):
     prerequisites: list[ComparisonIn] | None = Field(
         [], title="Prerequisites", validate_default=True
@@ -3249,8 +3293,13 @@ class RelationshipOut(BaseModel):
     being_name: str | None = Field(None, title="Being Name")
 
 
+class Kind33(StrEnum):
+    through_ends_do_not_meet = "through_ends_do_not_meet"
+    member_not_in_group = "member_not_in_group"
+
+
 class RelationshipProblem(BaseModel):
-    kind: Literal["through_ends_do_not_meet"] = Field(..., title="Kind")
+    kind: Kind33 = Field(..., title="Kind")
     relationship: EntryStub
     detail: str = Field(..., title="Detail")
 
@@ -3281,6 +3330,11 @@ class RelationshipSetOperation(BaseModel):
     if_match: str = Field(..., title="If Match")
 
 
+class Kind34(StrEnum):
+    order = "order"
+    causes = "causes"
+
+
 class Direction1(StrEnum):
     incoming = "incoming"
     outgoing = "outgoing"
@@ -3290,7 +3344,7 @@ class RelationshipSharingWrite(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Kind32 = Field(..., title="Kind")
+    kind: Kind34 = Field(..., title="Kind")
     direction: Direction1 | None = Field("outgoing", title="Direction")
     is_shared: bool = Field(..., title="Is Shared")
 
@@ -3314,7 +3368,7 @@ class RelationshipThroughPut(BaseModel):
     via: list[UUID] = Field(..., max_length=12, title="Via")
 
 
-class Kind34(StrEnum):
+class Kind35(StrEnum):
     item = "item"
     item_instance = "item_instance"
     being = "being"
@@ -3346,7 +3400,7 @@ class RelationshipTypeOut(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
     slug: str | None = Field(None, title="Slug")
-    kinds: list[Kind34] = Field(..., title="Kinds")
+    kinds: list[Kind35] = Field(..., title="Kinds")
     parent_ids: list[UUID] = Field(..., title="Parent Ids")
     directed: bool | None = Field(..., title="Directed")
     reads_as: str | None = Field(..., title="Reads As")
@@ -3358,7 +3412,7 @@ class RelationshipTypesOut(BaseModel):
     items: list[RelationshipTypeOut] = Field(..., title="Items")
 
 
-class Kind35(StrEnum):
+class Kind36(StrEnum):
     order = "order"
     causes = "causes"
 
@@ -3367,7 +3421,7 @@ class RelationshipWrite(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Kind35 = Field(..., title="Kind")
+    kind: Kind36 = Field(..., title="Kind")
     direction: Direction1 | None = Field("outgoing", title="Direction")
 
 
@@ -3424,7 +3478,7 @@ class RepositoryDependencyOut(BaseModel):
     protected: bool | None = Field(False, title="Protected")
 
 
-class Kind36(StrEnum):
+class Kind37(StrEnum):
     item = "item"
     item_instance = "item_instance"
     being = "being"
@@ -3439,7 +3493,7 @@ class Kind36(StrEnum):
 class RepositoryEntityOut(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
-    kinds: list[Kind36] = Field(..., title="Kinds")
+    kinds: list[Kind37] = Field(..., title="Kinds")
     prototype_ids: list[UUID] = Field(..., title="Prototype Ids")
 
 
@@ -3460,7 +3514,7 @@ class RepositorySummaryOut(BaseModel):
     published_at: AwareDatetime | None = Field(..., title="Published At")
 
 
-class Kind37(StrEnum):
+class Kind38(StrEnum):
     stat_group = "stat_group"
     stat_definition = "stat_definition"
     stat_role = "stat_role"
@@ -3475,13 +3529,13 @@ class Action1(StrEnum):
 
 
 class ResolutionIn(BaseModel):
-    kind: Kind37 = Field(..., title="Kind")
+    kind: Kind38 = Field(..., title="Kind")
     source_id: UUID = Field(..., title="Source Id")
     action: Action1 = Field(..., title="Action")
     name: str | None = Field(None, title="Name")
 
 
-class Kind38(StrEnum):
+class Kind39(StrEnum):
     item = "item"
     item_instance = "item_instance"
     being = "being"
@@ -3513,10 +3567,10 @@ class ResolvedSlugOut(BaseModel):
     slug: str = Field(..., title="Slug")
     entity_id: UUID = Field(..., title="Entity Id")
     name: str = Field(..., title="Name")
-    kinds: list[Kind38] = Field(..., title="Kinds")
+    kinds: list[Kind39] = Field(..., title="Kinds")
 
 
-class Kind39(StrEnum):
+class Kind40(StrEnum):
     text = "text"
     picture = "picture"
     entry = "entry"
@@ -3524,7 +3578,7 @@ class Kind39(StrEnum):
 
 class ReviewElement(BaseModel):
     id: UUID = Field(..., title="Id")
-    kind: Kind39 = Field(..., title="Kind")
+    kind: Kind40 = Field(..., title="Kind")
     content: str | None = Field(None, title="Content")
     url: str | None = Field(None, title="Url")
 
@@ -3586,7 +3640,7 @@ class RoundMode(StrEnum):
     truncate = "truncate"
 
 
-class Kind40(StrEnum):
+class Kind41(StrEnum):
     entity = "entity"
     stat_group = "stat_group"
     stat_definition = "stat_definition"
@@ -3599,7 +3653,7 @@ class State8(StrEnum):
     edited = "edited"
 
 
-class Kind41(StrEnum):
+class Kind42(StrEnum):
     entity = "entity"
     stat_group = "stat_group"
     stat_definition = "stat_definition"
@@ -3607,14 +3661,14 @@ class Kind41(StrEnum):
 
 
 class RowNameOut(BaseModel):
-    kind: Kind41 = Field(..., title="Kind")
+    kind: Kind42 = Field(..., title="Kind")
     row_id: UUID = Field(..., title="Row Id")
     parent_id: UUID | None = Field(..., title="Parent Id")
     name: str = Field(..., title="Name")
     parent_name: str | None = Field(..., title="Parent Name")
 
 
-class Kind42(StrEnum):
+class Kind43(StrEnum):
     entity = "entity"
     stat_group = "stat_group"
     stat_definition = "stat_definition"
@@ -3626,6 +3680,35 @@ class RuleOptionOut(BaseModel):
     id: UUID | None = Field(..., title="Id")
     name: str = Field(..., title="Name")
     hidden: bool | None = Field(False, title="Hidden")
+
+
+class SavedViewIn(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    app: constr(pattern=r"^[a-z][a-z0-9-]*$", min_length=1, max_length=40) = Field(..., title="App")
+    list: constr(pattern=r"^[a-z][a-z0-9-]*$", min_length=1, max_length=60) = Field(
+        ..., title="List"
+    )
+    name: constr(min_length=1, max_length=80) = Field(..., title="Name")
+    query: dict[str, Any] = Field(..., title="Query")
+
+
+class SavedViewOut(BaseModel):
+    id: UUID = Field(..., title="Id")
+    app: str = Field(..., title="App")
+    list: str = Field(..., title="List")
+    name: str = Field(..., title="Name")
+    query: dict[str, Any] = Field(..., title="Query")
+    updated_at: AwareDatetime = Field(..., title="Updated At")
+
+
+class SavedViewUpdate(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: constr(min_length=1, max_length=80) | None = Field(None, title="Name")
+    query: dict[str, Any] | None = Field(None, title="Query")
 
 
 class ScaleOut(BaseModel):
@@ -3669,7 +3752,7 @@ class SceneUpdate(BaseModel):
     is_public: bool | None = Field(None, title="Is Public")
 
 
-class Kind43(StrEnum):
+class Kind44(StrEnum):
     month = "month"
     festival = "festival"
 
@@ -3681,7 +3764,7 @@ class Segment(BaseModel):
     key: constr(pattern=r"^[a-z][a-z0-9-]{0,63}$") = Field(..., title="Key")
     name: constr(min_length=1, max_length=200) = Field(..., title="Name")
     days: conint(ge=1, le=1000) = Field(..., title="Days")
-    kind: Kind43 | None = Field("month", title="Kind")
+    kind: Kind44 | None = Field("month", title="Kind")
     in_week: bool | None = Field(True, title="In Week")
     when: Periodic | None = None
 
@@ -3692,7 +3775,7 @@ class SegmentPreview(BaseModel):
     )
     key: str = Field(..., title="Key")
     name: str = Field(..., title="Name")
-    kind: Kind43 = Field(..., title="Kind")
+    kind: Kind44 = Field(..., title="Kind")
     month_ordinal: int | None = Field(..., title="Month Ordinal")
     days: list[DayPreview] = Field(..., title="Days")
 
@@ -3765,6 +3848,7 @@ class SessionOut(BaseModel):
     campaign_id: UUID = Field(..., title="Campaign Id")
     real_date: date_aliased | None = Field(..., title="Real Date")
     start_period_id: UUID | None = Field(..., title="Start Period Id")
+    start_period_name: str | None = Field(None, title="Start Period Name")
     can_manage: bool = Field(..., title="Can Manage")
     gm_user_ids: list[UUID] = Field(..., title="Gm User Ids")
     players: list[Attendee] = Field(..., title="Players")
@@ -3870,7 +3954,7 @@ class SocialWebCreate(BaseModel):
     is_public: bool | None = Field(False, title="Is Public")
 
 
-class Kind45(StrEnum):
+class Kind46(StrEnum):
     item = "item"
     item_instance = "item_instance"
     being = "being"
@@ -3908,7 +3992,7 @@ class SocialWebOut(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
     slug: str | None = Field(None, title="Slug")
-    kinds: list[Kind45] = Field(..., title="Kinds")
+    kinds: list[Kind46] = Field(..., title="Kinds")
     layout: str = Field(..., title="Layout")
     layout_seed: int = Field(..., title="Layout Seed")
     theme_hint: str | None = Field(..., title="Theme Hint")
@@ -4258,7 +4342,7 @@ class RequiredKind(StrEnum):
     session = "session"
 
 
-class Kind47(StrEnum):
+class Kind48(StrEnum):
     stats = "stats"
     information = "information"
     held = "held"
@@ -4338,6 +4422,9 @@ class TenantOut(BaseModel):
     relationship_reads_as_back_stat_id: UUID | None = Field(
         None, title="Relationship Reads As Back Stat Id"
     )
+    relationship_membership_stat_id: UUID | None = Field(
+        None, title="Relationship Membership Stat Id"
+    )
     created_by: UUID | None = Field(..., title="Created By")
     updated_by: UUID | None = Field(..., title="Updated By")
 
@@ -4355,6 +4442,10 @@ class TenantSummaryOut(BaseModel):
     name: str = Field(..., title="Name")
     role: Role10 = Field(..., title="Role")
     kind: TenantKind
+    campaigns_count: int | None = Field(0, title="Campaigns Count")
+    people_count: int | None = Field(None, title="People Count")
+    repositories_count: int | None = Field(None, title="Repositories Count")
+    updates_waiting: int | None = Field(None, title="Updates Waiting")
 
 
 class TenantUpdate(BaseModel):
@@ -4377,6 +4468,9 @@ class TenantUpdate(BaseModel):
     relationship_reads_as_back_stat_id: UUID | None = Field(
         None, title="Relationship Reads As Back Stat Id"
     )
+    relationship_membership_stat_id: UUID | None = Field(
+        None, title="Relationship Membership Stat Id"
+    )
 
 
 class TermsIn(BaseModel):
@@ -4397,6 +4491,13 @@ class TermsOut(BaseModel):
     may_be_hidden_is_default: bool | None = Field(True, title="May Be Hidden Is Default")
 
 
+class TodayIn(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    today: CalendarDate | None
+
+
 class UndeprecatedOut(BaseModel):
     undeprecated: bool = Field(..., title="Undeprecated")
 
@@ -4407,7 +4508,7 @@ class UnprovenKindOut(BaseModel):
     kinds: list[str] = Field(..., title="Kinds")
 
 
-class Kind50(StrEnum):
+class Kind51(StrEnum):
     entity = "entity"
     stat_group = "stat_group"
     stat_definition = "stat_definition"
@@ -4478,7 +4579,7 @@ class WhereaboutsOut(BaseModel):
     place: PlaceOut | None = None
 
 
-class Kind51(StrEnum):
+class Kind52(StrEnum):
     book = "book"
     edition = "edition"
     chapter = "chapter"
@@ -4491,7 +4592,7 @@ class Kind51(StrEnum):
 class WritingEntry(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
-    kind: Kind51 = Field(..., title="Kind")
+    kind: Kind52 = Field(..., title="Kind")
     book_id: UUID | None = Field(None, title="Book Id")
     parent_id: UUID | None = Field(None, title="Parent Id")
     scene_id: UUID | None = Field(None, title="Scene Id")
@@ -4704,6 +4805,7 @@ class CalendarOut(BaseModel):
     entity_id: UUID = Field(..., title="Entity Id")
     name: str = Field(..., title="Name")
     definition: CalendarDefinitionOutput
+    today: CalendarDate | None = None
     updated_at: AwareDatetime = Field(..., title="Updated At")
 
 
@@ -5883,7 +5985,7 @@ class RevokedOut(BaseModel):
 
 
 class RowChangeOut(BaseModel):
-    kind: Kind40 = Field(..., title="Kind")
+    kind: Kind41 = Field(..., title="Kind")
     source_id: UUID = Field(..., title="Source Id")
     local_id: UUID = Field(..., title="Local Id")
     name: str = Field(..., title="Name")
@@ -5893,7 +5995,7 @@ class RowChangeOut(BaseModel):
 
 
 class RowRefOut(BaseModel):
-    kind: Kind42 = Field(..., title="Kind")
+    kind: Kind43 = Field(..., title="Kind")
     source_id: UUID = Field(..., title="Source Id")
     local_id: UUID | None = Field(..., title="Local Id")
     name: str = Field(..., title="Name")
@@ -5928,7 +6030,7 @@ class SocialWebDetail(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
     slug: str | None = Field(None, title="Slug")
-    kinds: list[Kind45] = Field(..., title="Kinds")
+    kinds: list[Kind46] = Field(..., title="Kinds")
     layout: str = Field(..., title="Layout")
     layout_seed: int = Field(..., title="Layout Seed")
     theme_hint: str | None = Field(..., title="Theme Hint")
@@ -6033,7 +6135,7 @@ class TemplateFeatureGroupOut(BaseModel):
 
 
 class TemplateSlotIn(BaseModel):
-    kind: Kind47 = Field(..., title="Kind")
+    kind: Kind48 = Field(..., title="Kind")
     label: constr(min_length=1, max_length=200) | None = Field(None, title="Label")
     stat_group_id: UUID | None = Field(None, title="Stat Group Id")
     stats: list[TemplateStatIn] | None = Field(None, max_length=200, title="Stats")
@@ -6047,7 +6149,7 @@ class TemplateSlotIn(BaseModel):
 class TemplateSlotOut(BaseModel):
     id: UUID = Field(..., title="Id")
     position: int = Field(..., title="Position")
-    kind: Kind47 = Field(..., title="Kind")
+    kind: Kind48 = Field(..., title="Kind")
     label: str | None = Field(..., title="Label")
     stat_group_id: UUID | None = Field(..., title="Stat Group Id")
     stats: list[TemplateSlotStatOut] = Field(..., title="Stats")
@@ -6058,7 +6160,7 @@ class TemplateSlotOut(BaseModel):
 
 class TemplateViewSlotOut(BaseModel):
     position: int = Field(..., title="Position")
-    kind: Kind47 = Field(..., title="Kind")
+    kind: Kind48 = Field(..., title="Kind")
     label: str | None = Field(..., title="Label")
     stats: list[TemplateStatOut] | None = Field(None, title="Stats")
     information: list[InformationOut] | None = Field(None, title="Information")
@@ -6076,7 +6178,7 @@ class TenantCreate(BaseModel):
 
 
 class UpdateActionIn(BaseModel):
-    kind: Kind50 = Field(..., title="Kind")
+    kind: Kind51 = Field(..., title="Kind")
     source_id: UUID = Field(..., title="Source Id")
     action: Action2 = Field(..., title="Action")
     keep_local: list[str] | None = Field(None, title="Keep Local")
@@ -6407,6 +6509,9 @@ class PublishedOut(BaseModel):
     relationship_reads_as_stat_id: UUID | None = Field(None, title="Relationship Reads As Stat Id")
     relationship_reads_as_back_stat_id: UUID | None = Field(
         None, title="Relationship Reads As Back Stat Id"
+    )
+    relationship_membership_stat_id: UUID | None = Field(
+        None, title="Relationship Membership Stat Id"
     )
     created_by: UUID | None = Field(..., title="Created By")
     updated_by: UUID | None = Field(..., title="Updated By")

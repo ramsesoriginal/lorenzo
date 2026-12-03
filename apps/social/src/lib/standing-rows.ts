@@ -1,5 +1,5 @@
 import type { bindShell } from '@lorenzo/app-shell';
-import { el, empty, message } from './dom';
+import { el, emptyRegion, message } from './dom';
 import { parseInput } from './matrix';
 import { limitsOf, type StatDef } from './matrix-api';
 import type { readEntry } from './social-api';
@@ -39,7 +39,13 @@ export function standingRows(options: {
   list.setAttribute('aria-label', 'Standings of this relationship');
   if (numbers.length === 0) {
     const none = el('div');
-    none.append(empty('The library has no standings yet.'));
+    none.append(
+      emptyRegion({
+        title: 'No standings yet',
+        text: 'The library has no standings yet.',
+        compact: true,
+      }),
+    );
     return none;
   }
   for (const def of numbers) {

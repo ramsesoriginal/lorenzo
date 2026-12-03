@@ -39,7 +39,7 @@ What the design has that it does not:
 - **One web, one page.** The view is `?view=graph|matrix|list`, kept in the address, with the same selection across views. The graph is full width with its controls floating over it, as a map's are.
 - **The renderer is not changed.** `@lorenzo/graph-renderer` keeps its layouts, themes and Scene; the page changes around it. Where the design asks something of it (Focus dims all but the selection and its neighbours), that is a small addition to the renderer and its tests, in the slice that needs it.
 - **App-specific CSS stays in one file** with brand tokens only and the existing guard test; where a class is the brand's, the app uses it (ADR 0526's lesson: the class-clash test in `apps/brand` is run on every app).
-- **The date lens chooses its Event with the shared time filter and the Events list.** The strip of `@lorenzo/time-filter` (a calendar and its year; a range of its days keeps the Events dated in it, through `GET /events`'s period filter, [ADR 0442](0442-the-events-list-filters-by-period.md)), a search by name, and the Events as the API orders them: in story order unless asked for by name. The strip's ticks are not drawn here (they need every Event's dates read one by one, which Calendars does and Social does not). What the strip and the list both need beyond drawing (the segments of a year, the period to ask for) is in the package, `stripOf` and `periodQuery`, and Calendars' Events list uses the same.
+- **The date lens chooses its Event with the shared time filter and the Events list.** The strip of `@lorenzo/time-filter` (a calendar and its year; a range of its days keeps the Events dated in it, through `GET /events`'s period filter, [ADR 0442](0442-the-events-list-filters-by-period.md)), a search by name, and the Events as the API orders them: in story order unless asked for by name. The strip's ticks were not drawn at first (they needed every Event's dates read one by one); they are now, from one read of the year (`GET …/events/dated-days`, [ADR 0530](0530-a-calendars-current-date-and-where-events-are-dated.md)). What the strip and the list both need beyond drawing (the segments of a year, the period to ask for) is in the package, `stripOf` and `periodQuery`, and Calendars' Events list uses the same.
 - **Shared parts.** Social imports no part from Beings or Inventory; a note's form is the information editor's, as now. If a second part turns out to be a copy, it follows ADR 0526's route and is extracted, not copied.
 
 ## The stack
@@ -121,7 +121,7 @@ After G10 the built app was checked item by item against [the design](../design/
 
 ### In the design, still not built
 
-- "Groups that disagree" in Problems: the design's example is a relationship that says an entry is a member of a group the group does not hold, which depends on what a library's types mean (no type is built in), so nothing defines it yet. Doubled relationships are worked out in the page, not reported by the API.
+- "Groups that disagree" in Problems: the design's example is a relationship that says an entry is a member of a group the group does not hold, which depends on what a library's types mean (no type is built in), so nothing defined it then; [ADR 0533](0533-a-library-says-which-relationship-type-means-membership.md) lets a library name the tag that means membership. Doubled relationships are worked out in the page, not reported by the API.
 - Links to an entry's page from other apps: none asks for one yet.
 
 ## Consequences

@@ -7,11 +7,10 @@ import {
   disclosure,
   el,
   emptyState,
-  failure,
   icon,
   link,
   loading,
-  message,
+  readFailure,
 } from '../../lib/dom';
 import { recentPages } from '../../lib/recent';
 import { appRegistry } from '../../lib/registry';
@@ -157,6 +156,6 @@ export async function mount() {
       if (apps && host.isConnected) host.append(apps);
     });
   } catch (e) {
-    wait.replaceWith(failure(message(e)));
+    wait.replaceWith(readFailure(e, () => location.reload()));
   }
 }

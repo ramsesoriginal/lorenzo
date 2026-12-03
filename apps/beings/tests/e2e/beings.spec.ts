@@ -75,7 +75,16 @@ test('a player lists the characters of the library and keeps their own with Mine
   // No button to make an NPC: that is for those who run a campaign.
   await expect(page.getByRole('button', { name: 'New being' })).toBeHidden();
 
-  await page.getByRole('radiogroup', { name: 'Show' }).getByText('Mine').click();
+  // "Mine" is a tab of the shell's navigation, the same page told apart by its address.
+  const tabs = page.getByRole('navigation', { name: 'Pages' });
+
+  await expect(tabs.getByRole('link', { name: 'All beings' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await tabs.getByRole('link', { name: 'Mine' }).click();
+  await expect(tabs.getByRole('link', { name: 'Mine' })).toHaveAttribute('aria-current', 'page');
+  await expect(tabs.getByRole('link', { name: 'All beings' })).not.toHaveAttribute('aria-current');
   await expect(names).toHaveText(['Ashfang']);
   await expect(page.getByRole('heading', { name: 'My beings', level: 1 })).toBeVisible();
   await expect(page).toHaveURL(/mine=1/);
@@ -90,7 +99,7 @@ test('the pages sit in the web shell: its navigation, the account menu and, with
   await page.goto(`/beings/?tenant=${world.tenantId}`);
   await expect(page.getByRole('link', { name: 'Skip to content' })).toBeAttached();
   const pages = page.getByRole('navigation', { name: 'Pages' });
-  await expect(pages.getByRole('link', { name: 'Beings', exact: true })).toHaveAttribute(
+  await expect(pages.getByRole('link', { name: 'All beings', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   );

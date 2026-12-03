@@ -42,7 +42,7 @@ test('a library admin removes a player, named on the roster, from a campaign', a
   const session = await signedInPage(browser, owner.subject);
   const open = await openLibrary(session.page, library);
   const zorro = campaignCard(open, 'Zorro');
-  const row = zorro.locator('[data-list] > li').filter({ hasText: 'Pia Player' });
+  const row = zorro.locator('[data-list] > tr').filter({ hasText: 'Pia Player' });
   await row.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(zorro).not.toContainText('Pia Player');
   expect(session.confirmations[0]).toContain('Remove Pia Player from "Zorro"?');
@@ -72,7 +72,7 @@ test('a campaign GM with no library membership sees the players, and removes one
   const open = await openLibrary(session.page, library);
   const zorro = campaignCard(open, 'Zorro');
   // No roster read without a Membership, so the player is shown by user id.
-  const row = zorro.locator('[data-list] > li').filter({ hasText: player.me.id });
+  const row = zorro.locator('[data-list] > tr').filter({ hasText: player.me.id });
   await row.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(zorro).not.toContainText(player.me.id);
   const players = await ok(
@@ -158,10 +158,10 @@ test('a campaign manager unlinks a character, but never its owner', async ({ bro
   const session = await signedInPage(browser, owner.subject);
   const open = await openLibrary(session.page, library);
   const zorroRow = campaignCard(open, 'Zorro')
-    .locator('[data-list] > li')
+    .locator('[data-list] > tr')
     .filter({ hasText: 'Pia Player' });
   const hoodRow = campaignCard(open, 'Hood')
-    .locator('[data-list] > li')
+    .locator('[data-list] > tr')
     .filter({ hasText: 'Pia Player' });
 
   // The owner's own link: refused in words, nothing changes.

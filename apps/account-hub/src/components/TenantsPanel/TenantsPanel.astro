@@ -76,6 +76,14 @@ import Tenant from '../Tenant/Tenant.astro';
       </div>
       <div class="notification-body" data-description></div>
       <p class="caption" data-counts></p>
+      <p data-updates hidden>
+        <span class="pill pill-warning">
+          <svg class="icon" aria-hidden="true">
+            <use href={`${BRANDING_CSS_URL}/icons.svg#icon-update-available`}></use>
+          </svg>
+          Updates waiting
+        </span>
+      </p>
     </article>
   </template>
 

@@ -54,16 +54,6 @@ const icons: Record<string, string> = { rows: 'list', cards: 'layout-inspect', s
         NPCs
       </label>
     </div>
-    <div class="segmented" role="radiogroup" aria-label="Show" data-scope-switch>
-      <label>
-        <input type="radio" name="list-scope" value="all" checked />
-        All beings
-      </label>
-      <label>
-        <input type="radio" name="list-scope" value="mine" />
-        Mine
-      </label>
-    </div>
     <label class="field-inline" data-campaign-field>
       <span class="visually-hidden">Campaign</span>
       <select class="text-input" data-campaign aria-label="Campaign"></select>
@@ -106,6 +96,7 @@ const icons: Record<string, string> = { rows: 'list', cards: 'layout-inspect', s
     hidden
   ></div>
   <div class="empty-state stack-tight" data-empty hidden>
+    <div data-empty-art></div>
     <p>
       <strong data-empty-title></strong>
     </p>

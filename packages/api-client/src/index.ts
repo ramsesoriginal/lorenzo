@@ -2,6 +2,9 @@ import createClient, { type Client, type Middleware } from 'openapi-fetch';
 import { z } from 'zod';
 import type { components, paths } from './schema';
 
+export { pollDelay, showBell, showLibraries } from './account';
+export { accountPreferences } from './preferences';
+export { savedViewStore } from './savedViews';
 export type { components, paths } from './schema';
 
 /** One of apps/api's response or request schemas, by name: `Schema<'ItemInstanceOut'>`. */
@@ -154,3 +157,14 @@ export {
   calendarEntryHref,
   isCalendarKind,
 } from './calendarLinks';
+export { errorMessage } from './errorMessage';
+export {
+  DEFAULT_GM_WORDS,
+  type GmTitled,
+  type GmWords,
+  gmWords,
+  gmWordsOfRoster,
+} from './gmWords';
+export { createLibraryDirectory } from './libraries';
+export { createTenantReads } from './tenants';
+export { createViewer } from './viewer';

@@ -21,6 +21,8 @@ export async function saveTypeStats(
     relationship_directed_stat_id: string | null;
     relationship_reads_as_stat_id: string | null;
     relationship_reads_as_back_stat_id: string | null;
+    /** ADR 0533: the tag that makes a type mean membership; left out, it is not changed. */
+    relationship_membership_stat_id?: string | null;
   },
 ) {
   return unwrap(

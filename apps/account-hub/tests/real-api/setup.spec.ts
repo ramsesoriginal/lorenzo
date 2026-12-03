@@ -311,7 +311,6 @@ test('a campaign manager hands over a GM seat from the invite panel, one use, la
   const campaign = await newCampaign(owner.api, library.id, 'Zorro');
   const { page, context } = await signedInPage(browser, owner.subject);
   const campaignPanel = campaignCard(await openLibrary(page, library), 'Zorro');
-  await campaignPanel.getByRole('tab', { name: 'Invite links' }).click();
   const panel = campaignPanel.locator('[data-invite-links]');
 
   await panel.getByRole('button', { name: 'Invite someone to run it' }).click();
@@ -319,7 +318,7 @@ test('a campaign manager hands over a GM seat from the invite panel, one use, la
   await expect(link).toHaveValue(TOKEN_URL);
   await expect(panel).toContainText('works once');
   await expect(panel).toContainText('joins the GMs of this campaign');
-  await expect(panel.locator('[data-list] > li').filter({ hasText: 'GM link' })).toContainText(
+  await expect(panel.locator('[data-list] > tr').filter({ hasText: 'GM link' })).toContainText(
     'Used 0 of 1',
   );
 

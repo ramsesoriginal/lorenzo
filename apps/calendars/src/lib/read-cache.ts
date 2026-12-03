@@ -1,4 +1,4 @@
-import { createFetchCache, type Policy } from '@lorenzo/read-cache';
+import { createAppReads, HELD, identityPolicy, type Policy } from '@lorenzo/read-cache';
 
 /**
  * What Calendars keeps of its reads (ADR 0325): bounded session memory in front of fetch, never an
@@ -7,13 +7,11 @@ import { createFetchCache, type Policy } from '@lorenzo/read-cache';
  * `/tenants`, `/app-links`) is also kept in the tab's `sessionStorage`, so a navigation that
  * reloads the page does not ask for it again.
  */
-const IDENTITY: Policy = { freshMs: 15_000, staleMs: 600_000, persist: true };
-const LIBRARY: Policy = { freshMs: 10_000 };
-
 export function calendarPolicy(url: URL): Policy | null {
   const path = url.pathname;
 
-  if (path === '/me' || path === '/tenants' || path === '/app-links') return IDENTITY;
+  const identity = identityPolicy(url);
+  if (identity) return identity;
 
   if (!path.startsWith('/tenants/')) return null;
 
@@ -26,7 +24,7 @@ export function calendarPolicy(url: URL): Policy | null {
     return null;
   }
 
-  return LIBRARY;
+  return HELD;
 }
 
 /** A write that changes nothing, so it must not empty the cache. */
@@ -43,19 +41,10 @@ export function isPureWrite(url: URL): boolean {
   );
 }
 
-function sessionStore(): Storage | null {
-  try {
-    return typeof sessionStorage === 'undefined' ? null : sessionStorage;
-  } catch {
-    return null;
-  }
-}
-
-export const calendarReads = createFetchCache({
+export const calendarReads = createAppReads({
+  app: 'calendars',
   policy: calendarPolicy,
   isPureWrite,
-  storage: sessionStore(),
-  storagePrefix: 'lorenzo.calendars.reads.',
 });
 
 /** The scope the reads are kept under: the viewer, the library, their role and what they may do. */

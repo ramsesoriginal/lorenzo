@@ -219,3 +219,31 @@ async def test_creation_retries_and_atomic_slug_conflict(raw_client, fake_jwks_s
         assert [r["id"] for r in own.json()] == [sid]
     finally:
         await w.clean_up()
+
+
+async def test_a_session_names_its_starting_period_in_every_read(raw_client, fake_jwks_server):
+    from test_calendar_periods import period
+    from test_calendars import make_calendar
+
+    w, campaign, _ = await world(raw_client, fake_jwks_server)
+    try:
+        t, gm, owner = w.tenant_id, w.author, w.owner
+        sid = await make_session(w, campaign)
+        bare = (await gm.get(f"/tenants/{t}/sessions/{sid}")).json()
+        assert bare["start_period_id"] is None and bare["start_period_name"] is None
+        calendar = (await make_calendar(owner, t)).json()["entity_id"]
+        date = await period(owner, t, calendar, year=3286, segment="first", day=16, is_public=True)
+        current = await gm.get(f"/tenants/{t}/sessions/{sid}")
+        set_it = await gm.client.patch(
+            f"/tenants/{t}/sessions/{sid}",
+            headers={**gm.headers, "If-Match": current.headers["etag"]},
+            json={"start_period_id": date["entity_id"]},
+        )
+        assert set_it.status_code == 200, set_it.text
+        one = (await gm.get(f"/tenants/{t}/sessions/{sid}")).json()
+        assert one["start_period_id"] == date["entity_id"]
+        assert one["start_period_name"] and isinstance(one["start_period_name"], str)
+        listed = (await gm.get(f"/tenants/{t}/sessions")).json()
+        assert [s["start_period_name"] for s in listed] == [one["start_period_name"]]
+    finally:
+        await w.clean_up()

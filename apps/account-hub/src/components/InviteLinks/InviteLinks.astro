@@ -48,7 +48,21 @@ import LinkOnce from '../LinkOnce/LinkOnce.astro';
   <div class="row-tight grow">
     <div data-created></div>
     <span class="status-text" role="status" data-list-status hidden></span>
-    <ul class="list hub-rows hub-table grow" data-list></ul>
+    <div class="hub-table hub-grid-wrap grow" data-table hidden>
+      <table class="hub-grid">
+        <thead>
+          <tr>
+            <th scope="col">Link</th>
+            <th scope="col">Made, ends</th>
+            <th scope="col">Used</th>
+            <th scope="col">
+              <span class="visually-hidden">Controls</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody data-list></tbody>
+      </table>
+    </div>
   </div>
 
   <template data-link-once-template>
@@ -56,13 +70,23 @@ import LinkOnce from '../LinkOnce/LinkOnce.astro';
   </template>
 
   <template data-invite-template>
-    <li class="row">
-      <span class="badge" data-state></span>
-      <span class="campaign-meta grow" data-meta></span>
-      <button type="button" class="btn btn-text" data-revoke>
-        Revoke
-      </button>
-      <span class="status-text" role="status" data-status hidden></span>
-    </li>
+    <tr>
+      <td>
+        <span class="row">
+          <span class="hub-name" data-kind></span>
+          <span class="badge" data-state></span>
+        </span>
+      </td>
+      <td class="hub-cell" data-made></td>
+      <td class="hub-cell" data-used></td>
+      <td class="hub-end">
+        <span class="row-tight">
+          <span class="status-text" role="status" data-status hidden></span>
+          <button type="button" class="btn btn-text" data-revoke>
+            Revoke
+          </button>
+        </span>
+      </td>
+    </tr>
   </template>
 </div>

@@ -25,6 +25,8 @@ export type RegionStateSpec = {
   /** A short code for support, e.g. "503 · request 4f2a91". */
   code?: string;
   actions?: StateAction[];
+  /** The state sits in a small region (a section of a card, a side panel): no tall box. */
+  compact?: boolean;
   /** For `loading`: it has gone on longer than usual. */
   slow?: boolean;
   /** For `partial`: how many were shown and how many were not. */
@@ -125,7 +127,7 @@ export function regionWords(spec: RegionStateSpec): { title: string; text: strin
 /** A state for a region: replaces nothing itself, so the caller puts it where the rows were. */
 export function regionState(sprite: string, spec: RegionStateSpec): HTMLElement {
   const words = regionWords(spec);
-  const block = el('div', 'state-block');
+  const block = el('div', spec.compact ? 'state-block state-block-compact' : 'state-block');
 
   block.dataset.kind = spec.kind;
 
@@ -182,7 +184,10 @@ export type MascotId =
   | 'no-access'
   | 'offline-page'
   | 'error-page'
-  | 'maintenance';
+  | 'maintenance'
+  | 'no-results'
+  | 'first-entry'
+  | 'published';
 
 export type PageStateSpec = {
   /** The image: a MascotId, or the id an app's own design lists. */
@@ -233,6 +238,41 @@ export const PAGE_WORDS: Partial<Record<MascotId, { title: string; text: string;
   },
 };
 
+/** The mascot's image as a state draws it, for a place that lays out the rest itself. */
+export function mascotArt(base: string, id: string, alt: string): HTMLElement {
+  const art = el('div', 'page-state-art');
+  const image = el('img');
+
+  image.alt = alt;
+  image.src = `${base}/mascots/ui_${id}.png`;
+  image.addEventListener('error', () => {
+    art.dataset.missing = '';
+    art.replaceChildren(document.createTextNode(alt));
+  });
+  art.append(image);
+
+  return art;
+}
+
+/**
+ * The page state for a page that could not be shown, from how it failed: no longer there or not
+ * for this person (401, 403 and 404 are told the same, so a page says nothing of what exists), a
+ * device with no connection, or anything else. `words` is what the failure said; it stays as the
+ * text, so a reader still learns what went wrong.
+ */
+export function errorPageSpec(error: unknown, words: string): PageStateSpec {
+  const status = (error as { status?: unknown } | null)?.status;
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+
+  if (status === 401 || status === 403 || status === 404) {
+    return { art: 'no-access', level: 2, text: words || PAGE_WORDS['no-access']?.text || '' };
+  }
+
+  if (offline) return { art: 'offline-page', level: 2, text: words };
+
+  return { art: 'error-page', level: 2, title: 'Something went wrong', text: words };
+}
+
 /**
  * A state that replaces a whole page, with a mascot. `base` is where the brand serves the images:
  * `${base}/mascots/ui_<id>.png`. An image that is not there yet leaves a placeholder; the words
@@ -241,18 +281,9 @@ export const PAGE_WORDS: Partial<Record<MascotId, { title: string; text: string;
 export function pageState(base: string, spec: PageStateSpec): HTMLElement {
   const known = PAGE_WORDS[spec.art as MascotId];
   const block = el('div', 'page-state');
-  const art = el('div', 'page-state-art');
-  const alt = spec.alt ?? known?.alt ?? '';
-  const image = el('img');
+  const art = mascotArt(base, spec.art, spec.alt ?? known?.alt ?? '');
   const text = spec.text ?? known?.text ?? '';
 
-  image.alt = alt;
-  image.src = `${base}/mascots/ui_${spec.art}.png`;
-  image.addEventListener('error', () => {
-    art.dataset.missing = '';
-    art.replaceChildren(document.createTextNode(alt));
-  });
-  art.append(image);
   block.append(
     art,
     el(spec.level === 2 ? 'h2' : 'h1', undefined, spec.title ?? known?.title ?? ''),

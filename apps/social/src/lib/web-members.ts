@@ -184,6 +184,8 @@ export function openMembers(options: {
   const removing = el('section', '', 'stack-tight');
   removing.append(el('h3', 'In this web', 'group-title'), list);
   const dialog = panelDialog('Members', [nameBox, groupBox, near, removing, status]);
-  reload().catch((error) => list.replaceChildren(errorNotice(error)));
+  reload().catch((error) =>
+    list.replaceChildren(errorNotice(error, { noun: 'the members', compact: true })),
+  );
   return dialog;
 }

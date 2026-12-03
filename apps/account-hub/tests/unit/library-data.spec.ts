@@ -22,6 +22,7 @@ const library: TenantSummaryOut = {
   slug: 'library',
   kind: 'play',
   role: 'participant',
+  campaigns_count: 0,
 };
 const played: CampaignSummaryOut = {
   id: 'played',

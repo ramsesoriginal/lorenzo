@@ -145,13 +145,14 @@ export function renderCampaignRoster(
 ): void {
   const empty = required<HTMLElement>(root, '[data-empty]');
   const list = required<HTMLElement>(root, '[data-list]');
+  const table = required<HTMLElement>(root, '[data-table]');
 
   const entries = roster.filter(
     (r) => (r.kind === 'player' || r.kind === 'gm') && r.campaign_id === campaign.id,
   );
 
   empty.hidden = entries.length > 0;
-  list.hidden = entries.length === 0;
+  table.hidden = entries.length === 0;
   list.replaceChildren(
     ...entries.map((entry) => {
       const row = fromTemplate(root, '[data-entry-template]');

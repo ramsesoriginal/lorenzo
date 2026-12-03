@@ -97,6 +97,7 @@ class TenantUpdate(BaseModel):
     relationship_directed_stat_id: uuid.UUID | None = None
     relationship_reads_as_stat_id: uuid.UUID | None = None
     relationship_reads_as_back_stat_id: uuid.UUID | None = None
+    relationship_membership_stat_id: uuid.UUID | None = None
 
 
 class TenantSummaryOut(BaseModel):
@@ -112,10 +113,35 @@ class TenantSummaryOut(BaseModel):
     name: str
     role: TenantRole
     kind: TenantKind
+    # What the card of a library on the account hub counts (ADR 0535). Only what the caller may
+    # see is counted; a number their standing does not allow is absent, never zero.
+    campaigns_count: int = 0
+    people_count: int | None = None
+    repositories_count: int | None = None
+    updates_waiting: int | None = None
 
     @classmethod
-    def from_tenant(cls, tenant: Tenant, *, role: TenantRole) -> Self:
-        return cls(id=tenant.id, slug=tenant.slug, name=tenant.name, role=role, kind=tenant.kind)
+    def from_tenant(
+        cls,
+        tenant: Tenant,
+        *,
+        role: TenantRole,
+        campaigns_count: int = 0,
+        people_count: int | None = None,
+        repositories_count: int | None = None,
+        updates_waiting: int | None = None,
+    ) -> Self:
+        return cls(
+            id=tenant.id,
+            slug=tenant.slug,
+            name=tenant.name,
+            role=role,
+            kind=tenant.kind,
+            campaigns_count=campaigns_count,
+            people_count=people_count,
+            repositories_count=repositories_count,
+            updates_waiting=updates_waiting,
+        )
 
 
 class TenantOut(BaseModel):
@@ -152,6 +178,7 @@ class TenantOut(BaseModel):
     relationship_directed_stat_id: uuid.UUID | None = None
     relationship_reads_as_stat_id: uuid.UUID | None = None
     relationship_reads_as_back_stat_id: uuid.UUID | None = None
+    relationship_membership_stat_id: uuid.UUID | None = None
     created_by: uuid.UUID | None
     updated_by: uuid.UUID | None
 

@@ -9,7 +9,12 @@ import InfoForm from '@lorenzo/entity-parts/InfoForm.astro';
   <p class="status-text" data-empty hidden>
     No notes yet.
   </p>
-  <div data-add-mount hidden></div>
+  <dialog aria-labelledby="being-addnote-heading" data-add-dialog>
+    <div class="stack-tight">
+      <h2 id="being-addnote-heading">Add a note</h2>
+      <div data-add-mount></div>
+    </div>
+  </dialog>
   <div class="row">
     <button type="button" class="btn btn-secondary" data-add hidden>
       Add a note

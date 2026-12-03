@@ -827,6 +827,17 @@ test('the period picker chooses game time and a start, and writes nothing until 
       .toBe(saved.find((period) => period.day === 17)?.entity_id);
     // The status bar says the part the person has and the in-world date of this Session (CS1).
     await expect(page.locator('[data-shell-meta]')).toContainText('You are a GM · In-world: ');
+
+    // Home says where the Session starts from the Session itself, and reads no period for it (ADR 0534).
+    const startId = saved.find((period) => period.day === 17)?.entity_id ?? '';
+    const periodReads: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'GET' && request.url().includes(`/entities/${startId}`))
+        periodReads.push(request.url());
+    });
+    await page.goto('/');
+    await expect(page.getByText(/· starts /)).toBeVisible();
+    expect(periodReads).toEqual([]);
   } finally {
     await page.context().close();
     await w.gm.DELETE('/tenants/{tenant_id}', { params: { path: w.path } });
@@ -1112,5 +1123,55 @@ test('the played record is proposed in one dialog: statuses and Events presented
   } finally {
     await page.context().close();
     await w.gm.DELETE('/tenants/{tenant_id}', { params: { path: w.path } });
+  }
+});
+
+test('the header carries the bell and the library switcher', async ({ browser }) => {
+  const w = await world();
+  const me = await ok(w.gm.GET('/me'));
+  await ok(
+    w.gm.POST('/tenants/{tenant_id}/notifications', {
+      params: { path: { tenant_id: w.tenant.id } },
+      body: {
+        recipient_user_id: me.id,
+        type: 'announcement',
+        title: 'The harbour is open',
+        body: 'Come in.',
+      },
+    }),
+  );
+  const other = await ok(w.gm.POST('/tenants', { body: { name: 'The other library' } }));
+  const page = await signedIn(browser, w.subject);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/?tenant=${w.tenant.id}`);
+  const bell = page.getByRole('link', { name: /Notifications/ }).first();
+  await expect(bell).toBeVisible();
+  await expect(bell).toContainText('1');
+  await expect(bell).toHaveAttribute('href', /\/notifications\/$/);
+  const select = page.locator('[data-library-select]');
+  await expect(select).toBeVisible();
+  await select.selectOption(other.id);
+  await expect(page).toHaveURL(new RegExp(`tenant=${other.id}`));
+  await page.context().close();
+});
+
+test('a read that fails once is tried again by itself, and the shell says so', async ({
+  browser,
+}) => {
+  const w = await world();
+  const gm = await signedIn(browser, w.subject);
+  try {
+    let failed = false;
+    await gm.route('**/me/sessions*', async (route) => {
+      if (failed) return route.continue();
+      failed = true;
+      return route.fulfill({ status: 503, json: { detail: 'Down for a moment.' } });
+    });
+    await gm.goto('/');
+    await expect(gm.getByText('Trying again in a moment')).toBeVisible();
+    await expect(gm.getByRole('button', { name: 'New Session', exact: true })).toBeVisible();
+    expect(failed).toBe(true);
+  } finally {
+    await gm.context().close();
   }
 });

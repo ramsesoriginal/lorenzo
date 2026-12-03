@@ -1,4 +1,10 @@
-import { createFetchCache, type Policy } from '@lorenzo/read-cache';
+import {
+  createAppReads,
+  HELD,
+  identityPolicy,
+  type Policy,
+  viewerScope,
+} from '@lorenzo/read-cache';
 
 /**
  * What Sessions keeps of its reads (ADR 0325): bounded session memory in front of fetch, never an
@@ -7,13 +13,11 @@ import { createFetchCache, type Policy } from '@lorenzo/read-cache';
  * may go (`/me`, `/tenants`, `/app-links`) is also kept in the tab's `sessionStorage`. A
  * Session's notes and every other private body stay in memory only.
  */
-const IDENTITY: Policy = { freshMs: 15_000, staleMs: 600_000, persist: true };
-const HELD: Policy = { freshMs: 10_000 };
-
 export function sessionPolicy(url: URL): Policy | null {
   const path = url.pathname;
 
-  if (path === '/me' || path === '/tenants' || path === '/app-links') return IDENTITY;
+  const identity = identityPolicy(url);
+  if (identity) return identity;
 
   if (path === '/me/sessions' || path === '/me/managed') return HELD;
 
@@ -25,24 +29,6 @@ export function sessionPolicy(url: URL): Policy | null {
   return HELD;
 }
 
-function sessionStore(): Storage | null {
-  try {
-    return typeof sessionStorage === 'undefined' ? null : sessionStorage;
-  } catch {
-    return null;
-  }
-}
+export const sessionReads = createAppReads({ app: 'sessions', policy: sessionPolicy });
 
-export const sessionReads = createFetchCache({
-  policy: sessionPolicy,
-  storage: sessionStore(),
-  storagePrefix: 'lorenzo.sessions.reads.',
-});
-
-/**
- * The scope the reads are kept under: the viewer. A library is already in every path that is read
- * from it, and moving between pages (from My Sessions to a Session) must keep what was asked ahead.
- */
-export function readScope(viewer: string): string {
-  return JSON.stringify([viewer]);
-}
+export const readScope = viewerScope;

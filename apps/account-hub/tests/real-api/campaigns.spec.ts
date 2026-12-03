@@ -135,3 +135,30 @@ test('the old addresses land on the libraries when signed in', async ({ browser 
   }
   await context.close();
 });
+
+test('an Owner makes a campaign from "New campaign", a dialog, and Cancel leaves nothing behind', async ({
+  browser,
+}) => {
+  const owner = await newUser('owner', ['tenant_creator']);
+  const library = await newLibrary(owner.api);
+  const { page, context } = await signedInPage(browser, owner.subject);
+  const article = await openLibrary(page, library);
+  const dialog = page.getByRole('dialog', { name: 'New campaign' });
+
+  await expect(dialog).toBeHidden();
+  await article.getByRole('button', { name: 'New campaign' }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(article.locator('[data-campaign-list] > *')).toHaveCount(0);
+
+  await article.getByRole('button', { name: 'New campaign' }).click();
+  await dialog.getByLabel('Name', { exact: true }).fill('The harbour job');
+  await dialog.getByLabel('Slug').fill('harbour-job');
+  await dialog.getByLabel('Game system').fill('test');
+  await dialog.getByPlaceholder('Description').fill('A heist on the docks.');
+  await dialog.getByRole('button', { name: 'Create campaign' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(article.getByRole('heading', { name: 'The harbour job' })).toBeVisible();
+  await context.close();
+});

@@ -224,22 +224,11 @@
   flex: 1;
 }
 .search-field {
-  position: relative;
-  display: flex;
-  align-items: center;
   flex: 1 1 16rem;
   max-width: 28rem;
 }
-.search-field .icon {
-  position: absolute;
-  inset-inline-start: var(--space-3);
-  color: var(--text-secondary);
-  pointer-events: none;
-}
 .search-field .text-input {
-  width: 100%;
   max-width: none;
-  padding-inline-start: calc(var(--space-3) * 2 + 16px);
 }
 .carried {
   display: grid;
@@ -252,17 +241,6 @@
   display: flex;
   justify-content: space-between;
   gap: var(--space-3);
-}
-.stat-bar {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--border-subtle);
-  overflow: hidden;
-}
-.stat-bar i {
-  display: block;
-  height: 100%;
-  background: var(--text-secondary);
 }
 
 /* The columns fill the page and are as tall as the tallest, no taller than the screen; one with more

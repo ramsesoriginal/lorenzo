@@ -1,4 +1,2 @@
-// What an error says, for showing to the user.
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+// What an error says, for showing to the user: packages/api-client.
+export { errorMessage } from '@lorenzo/api-client';

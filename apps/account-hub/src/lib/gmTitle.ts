@@ -1,5 +1,5 @@
-// What a campaign calls its game master (ADR 0294), as plain functions. Dependency-free like
-// format.ts, so a test can hold the rule to what the ADR says.
+// What a campaign calls its game master (ADR 0294). The words are packages/api-client's `gmWords`;
+// this keeps the settings field's own rules.
 //
 // The API sends the title with every campaign it sends, always set: the campaign's own, or "GM" and
 // "GMs". A surface about ONE campaign says that title. A surface with several campaigns in it, or
@@ -7,36 +7,14 @@
 // could be missing: the pair below is the word of the API for where no one campaign is in play,
 // and what the settings screen shows as "unset".
 
-export interface GmTitled {
-  gm_title: string;
-  gm_title_plural: string;
-}
+import {
+  DEFAULT_GM_WORDS as GM_WORDS,
+  type GmTitled,
+  type GmWords,
+  gmWords,
+} from '@lorenzo/api-client';
 
-// The two words a text uses: `title` for one, `plural` for several. Spelled as the table wrote them,
-// never lower-cased: a text is written so it reads right at the start of a sentence and in the
-// middle of one.
-export interface GmWords {
-  title: string;
-  plural: string;
-}
-
-export const GM_WORDS: GmWords = { title: 'GM', plural: 'GMs' };
-
-// The words for the campaigns a text is about. One campaign: its own. Several: its own only when
-// every one of them has the same pair, otherwise "GM" and "GMs". No campaign (or none known yet):
-// "GM" and "GMs", the word the API, the catalog and a repository share.
-export function gmWords(campaigns: readonly GmTitled[]): GmWords {
-  const [first, ...rest] = campaigns;
-
-  if (first === undefined) return GM_WORDS;
-
-  const same = rest.every(
-    (campaign) =>
-      campaign.gm_title === first.gm_title && campaign.gm_title_plural === first.gm_title_plural,
-  );
-
-  return same ? { title: first.gm_title, plural: first.gm_title_plural } : GM_WORDS;
-}
+export { GM_WORDS, type GmTitled, type GmWords, gmWords };
 
 // --- The settings field ----------------------------------------------------------------------
 

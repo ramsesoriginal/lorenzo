@@ -969,3 +969,92 @@ async def test_tenant_detail_etag_protects_slug_edit(
         assert (await client.get(f"/tenants/{tenant_id}")).json() == after.json()
     finally:
         await delete_tenant(tenant_id)
+
+
+async def test_list_tenants_counts_what_the_caller_may_see(
+    client: AsyncClient, test_user_id: uuid.UUID
+) -> None:
+    """ADR 0535: a library's card counts its campaigns, people, repositories and the copied ones
+    with news - for an admin all of them, for a plain participant only the campaigns they may see,
+    and never a secret one they do not run."""
+    from datetime import UTC, datetime, timedelta
+
+    from lorenzo_api.models import (
+        RepositoryCopy,
+        RepositorySubscription,
+        TenantKind,
+    )
+
+    async with admin_session_factory() as session:
+        library = Tenant(name="Counted Library")
+        other = Tenant(name="Counted Table")
+        news = Tenant(name="Has News", kind=TenantKind.REPOSITORY)
+        quiet = Tenant(name="Is Quiet", kind=TenantKind.REPOSITORY)
+        offered = Tenant(name="Only Offered", kind=TenantKind.REPOSITORY)
+        session.add_all([library, other, news, quiet, offered])
+        await session.flush()
+        other_user = User(
+            authgear_subject_id=str(uuid.uuid4()), email=f"{uuid.uuid4()}@example.com"
+        )
+        session.add(other_user)
+        await session.flush()
+        session.add(
+            Membership(tenant_id=library.id, user_id=test_user_id, role=MembershipRole.OWNER)
+        )
+        session.add(
+            Membership(tenant_id=library.id, user_id=other_user.id, role=MembershipRole.ORGA)
+        )
+        shown = await make_campaign(session, tenant_id=library.id, name="Shown")
+        hidden = await make_campaign(session, tenant_id=library.id, name="Hidden")
+        hidden.secret = True
+        session.add(CampaignGm(tenant_id=library.id, campaign_id=shown.id, user_id=other_user.id))
+        table = await make_campaign(session, tenant_id=other.id, name="Table")
+        secret_table = await make_campaign(session, tenant_id=other.id, name="Secret table")
+        secret_table.secret = True
+        session.add(Player(user_id=test_user_id, campaign_id=table.id, tenant_id=other.id))
+        now = datetime.now(UTC)
+        news.published_at = now
+        quiet.published_at = now - timedelta(days=2)
+        offered.published_at = now
+        for repository in (news, quiet, offered):
+            session.add(
+                RepositorySubscription(
+                    repository_tenant_id=repository.id, subscriber_tenant_id=library.id
+                )
+            )
+        session.add(
+            RepositoryCopy(
+                tenant_id=library.id,
+                repository_tenant_id=news.id,
+                copied_at=now - timedelta(days=1),
+                synced_at=now - timedelta(days=1),
+            )
+        )
+        session.add(
+            RepositoryCopy(
+                tenant_id=library.id,
+                repository_tenant_id=quiet.id,
+                copied_at=now - timedelta(days=1),
+                synced_at=now - timedelta(days=1),
+            )
+        )
+        await session.commit()
+        ids = [library.id, other.id, news.id, quiet.id, offered.id]
+
+    try:
+        response = await client.get("/tenants")
+        assert response.status_code == 200
+        by_id = {item["id"]: item for item in response.json()["items"]}
+        mine = by_id[str(ids[0])]
+        assert mine["campaigns_count"] == 2
+        assert mine["people_count"] == 2
+        assert mine["repositories_count"] == 3
+        assert mine["updates_waiting"] == 1
+        theirs = by_id[str(ids[1])]
+        assert theirs["campaigns_count"] == 1
+        assert theirs["people_count"] is None
+        assert theirs["repositories_count"] is None
+        assert theirs["updates_waiting"] is None
+    finally:
+        for tenant_id in ids:
+            await delete_tenant(tenant_id)

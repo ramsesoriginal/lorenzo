@@ -29,6 +29,7 @@ from lorenzo_api.exceptions import (
 )
 from lorenzo_api.information_visibility import InformationVisibility
 from lorenzo_api.models import Entity, EntityAudience, Relationship, RelationshipThrough
+from lorenzo_api.relationship_membership import missing_members
 from lorenzo_api.relationships import (
     MAX_THROUGH_STEPS,
     lock_through,
@@ -63,7 +64,7 @@ class RelationshipThroughOut(BaseModel):
 
 
 class RelationshipProblem(BaseModel):
-    kind: Literal["through_ends_do_not_meet"]
+    kind: Literal["through_ends_do_not_meet", "member_not_in_group"]
     relationship: EntryStub
     detail: str
 
@@ -276,14 +277,31 @@ async def list_relationship_problems(
         for identity, chain in chains.items()
         if len(chain["steps"]) == total.get(identity) and not _meets(chain["ends"], chain["steps"])
     ][:MAX_PROBLEMS]
-    stubs = await entry_stubs(session, tenant_id, set(problems))
-    return RelationshipProblems(
-        items=[
-            RelationshipProblem(
-                kind="through_ends_do_not_meet",
-                relationship=stubs[identity],
-                detail="The steps do not join one end of it to the other.",
-            )
-            for identity in sorted(problems, key=lambda i: (stubs[i].name, str(i)))
-        ]
+    missing = await missing_members(session, vis, tenant_id)
+    stubs = await entry_stubs(
+        session,
+        tenant_id,
+        set(problems)
+        | {m.relationship for m in missing}
+        | {m.member for m in missing}
+        | {m.group for m in missing},
     )
+    items = [
+        RelationshipProblem(
+            kind="through_ends_do_not_meet",
+            relationship=stubs[identity],
+            detail="The steps do not join one end of it to the other.",
+        )
+        for identity in sorted(problems, key=lambda i: (stubs[i].name, str(i)))
+    ]
+    items += [
+        RelationshipProblem(
+            kind="member_not_in_group",
+            relationship=stubs[m.relationship],
+            detail=f"{stubs[m.member].name} is not a member of {stubs[m.group].name}.",
+        )
+        for m in sorted(missing, key=lambda m: (stubs[m.relationship].name, str(m.relationship)))[
+            : max(MAX_PROBLEMS - len(items), 0)
+        ]
+    ]
+    return RelationshipProblems(items=items)

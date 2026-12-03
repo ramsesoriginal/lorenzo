@@ -17,15 +17,6 @@
   gap: var(--space-4);
 }
 
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 /* ---- Segmented control (Read / Play / Edit, Sheet / Datasheet) ---- */
 .segmented {
   display: inline-flex;
@@ -838,8 +829,13 @@ textarea.text-input {
   }
 }
 @media (max-width: 720px) {
+  /* One column: neither stays put while the other scrolls past it (a taller rail made the main
+     column stick and be drawn under it). */
+  .sheet-main,
   .sheet-rail {
     position: relative;
+  }
+  .sheet-rail {
     display: block;
   }
   .sticky-nav {
@@ -1296,17 +1292,6 @@ textarea.text-input {
   color: var(--text-tertiary);
   font-size: 15px;
   font-variant-numeric: tabular-nums;
-}
-.stat-bar {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--border-subtle);
-  overflow: hidden;
-}
-.stat-bar i {
-  display: block;
-  height: 100%;
-  background: var(--text-secondary);
 }
 .stat-tile .stat-sub:empty {
   display: none;

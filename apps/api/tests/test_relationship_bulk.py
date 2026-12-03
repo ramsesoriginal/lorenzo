@@ -312,6 +312,7 @@ async def test_the_type_stats_of_a_library_are_checked_set_and_cleared(
 
         assert etag_now
         assert (await patch({"relationship_directed_stat_id": number})).status_code == 422
+        assert (await patch({"relationship_membership_stat_id": verb})).status_code == 422
         assert (await patch({"relationship_reads_as_stat_id": directed})).status_code == 422
         assert (
             await patch({"relationship_reads_as_back_stat_id": str(uuid.uuid4())})
