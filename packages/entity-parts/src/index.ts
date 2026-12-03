@@ -118,3 +118,4 @@ export {
   type Shown,
   showDescriptions,
 } from './descriptions';
+export { statLabel } from './internal/statLabel';

@@ -21,6 +21,7 @@ export type { KeyInput } from './keys';
 export { createKeymap, GO_KEYS, goChord } from './keys';
 export type { Lang, LegalLinks, LegalRegistry } from './legal';
 export { bindLegalLinks, bindLegalLinksFromApi, LEGAL_LABELS, langOf, legalLinks } from './legal';
+export { cloneTemplate, fromTemplate, requiredIn, say } from './markup';
 export type { MenuItem } from './menu';
 export { openMenu, placeMenu } from './menu';
 export type { PaletteItem, PaletteScope, Section } from './palette';
@@ -51,6 +52,7 @@ export {
 } from './pure';
 export type { RecentPage } from './recent';
 export { agoText, pageTitle, parseRecent, RECENT_MAX, rememberPage } from './recent';
+export { formatTimestamp, relativeTime } from './relativeTime';
 export type { RetryReadOptions } from './retry';
 export { backoffMs, retryRead } from './retry';
 export type { SaveBar, SaveBarHandlers } from './save-bar';

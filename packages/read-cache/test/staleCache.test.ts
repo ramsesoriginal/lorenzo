@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createStaleCache } from './staleCache';
+import { createStaleCache } from '../src/staleCache';
 
 function setup() {
   let time = 0;

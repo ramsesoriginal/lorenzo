@@ -244,6 +244,9 @@ importers:
       '@lorenzo/lorenzoscript-editor':
         specifier: workspace:*
         version: link:../../packages/lorenzoscript-editor
+      '@lorenzo/read-cache':
+        specifier: workspace:*
+        version: link:../../packages/read-cache
       '@lorenzo/stat-values':
         specifier: workspace:*
         version: link:../../packages/stat-values
@@ -442,6 +445,9 @@ importers:
       '@lorenzo/lorenzoscript-editor':
         specifier: workspace:*
         version: link:../../packages/lorenzoscript-editor
+      '@lorenzo/read-cache':
+        specifier: workspace:*
+        version: link:../../packages/read-cache
       '@lorenzo/stat-values':
         specifier: workspace:*
         version: link:../../packages/stat-values
