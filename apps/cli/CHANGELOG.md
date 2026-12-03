@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.2.0](https://github.com/ramsesoriginal/lorenzo/compare/cli-v0.1.0...cli-v0.2.0) (2026-12-03)
+
+
+### Features
+
+* **account-hub:** a campaign's Players and Links are real tables ([c2638d0](https://github.com/ramsesoriginal/lorenzo/commit/c2638d0368a657fae189f4061c9cb293b591b40e))
+* **account-hub:** library cards count people, campaigns, repositories and updates ([8015caf](https://github.com/ramsesoriginal/lorenzo/commit/8015caf1e3d685d9160940e62b1afd07deff53a0))
+* **api,writing:** undo a manuscript split (ADR 0513) ([839f0ef](https://github.com/ramsesoriginal/lorenzo/commit/839f0eff12b384ce340da3095ba8f3bcef04e3f5))
+* **api:** a being's recent stat changes, for the History of its sheet (ADR 0525) ([c082e77](https://github.com/ramsesoriginal/lorenzo/commit/c082e77a3d9e34104ec0a07245136f0db22e3456))
+* **api:** a library says which relationship type means membership (ADR 0533) ([2dd7ce4](https://github.com/ramsesoriginal/lorenzo/commit/2dd7ce43e41ed70ffb3b9e7c879772c45622875a))
+* **api:** a Session names its starting period, so Home reads none per row (ADR 0534) ([e7b76da](https://github.com/ramsesoriginal/lorenzo/commit/e7b76dafee4bd35651c1a9757cc4f401025e3e6d))
+* **api:** list the Editions shared with me for review ([caab79f](https://github.com/ramsesoriginal/lorenzo/commit/caab79f95ad6d0df31f885a8d7a38488f1d37e1e))
+* **api:** undo a Scene extraction (ADR 0517) ([1e772cd](https://github.com/ramsesoriginal/lorenzo/commit/1e772cd85572fd81451909002e8da9b2a7d38c65))
+* **cli:** D&D armour class bonuses, and MPMB's ways of working out AC ([13773bd](https://github.com/ramsesoriginal/lorenzo/commit/13773bd5fb8c1134f1d9cca97899f24ec2b11967))
+* **cli:** D&D armour class from the best way a feature gives ([516bac0](https://github.com/ramsesoriginal/lorenzo/commit/516bac096769a4175cf60032de03c16ec233ae01))
+* **writing:** move a block to another Chapter from its menu (ADR 0520) ([3be2d82](https://github.com/ramsesoriginal/lorenzo/commit/3be2d821984a4e4c26d16df003af11a987cf5afa))
+* **writing:** the shelf shows when each work was edited, and counts them (ADR 0519) ([36b7c7f](https://github.com/ramsesoriginal/lorenzo/commit/36b7c7f894f2881490b5560cc2a6695ece4b288d))
+
+
+### Bug Fixes
+
+* **cli:** regenerate the models with the repo's own command ([69b41e2](https://github.com/ramsesoriginal/lorenzo/commit/69b41e29503d1af045996d34f46c00b39ed391fd))
+* **converters:** print the command the CLI really has, lorenzo import inventory ([c7b9cf5](https://github.com/ramsesoriginal/lorenzo/commit/c7b9cf55acc010a85c4030fc8ebae17e7138c2b3))
+
+
+### Documentation
+
+* **adr:** renumber RFC 0057's ADRs 0481-0493 to 0495-0507 ([092693b](https://github.com/ramsesoriginal/lorenzo/commit/092693b9b395925b22201b2129320259ee486fd8))
+* **cli,loot-bot:** tenant create takes --yes, library wording in the bot's intro ([c4eaf8d](https://github.com/ramsesoriginal/lorenzo/commit/c4eaf8d006c8b1612fcd6ab4a0df5eef58dd020b))
+* **cli:** a walkthrough from an empty table to a D&D character ([27625d1](https://github.com/ramsesoriginal/lorenzo/commit/27625d18725fdb30ad4ddfaacaf500cc7a240103))
+* describe the cli as it is: starters, not a seed, and the real command names ([4712102](https://github.com/ramsesoriginal/lorenzo/commit/4712102ea6fcd5eaa60d3dae7cb4e49b736e1e91))
+* stale ADR numbers and comments in code ([764e439](https://github.com/ramsesoriginal/lorenzo/commit/764e439f1492a07a2a8078942b4f5172acd4db33))
+
 ## 0.1.0 (2026-10-29)
 
 

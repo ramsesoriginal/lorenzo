@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.0](https://github.com/ramsesoriginal/lorenzo/compare/brand-package-v1.2.0...brand-package-v1.3.0) (2026-12-03)
+
+
+### Features
+
+* **account-hub:** a campaign's Players and Links are real tables ([c2638d0](https://github.com/ramsesoriginal/lorenzo/commit/c2638d0368a657fae189f4061c9cb293b591b40e))
+* **brand:** the mascots, as web exports, and where the apps draw them (UI-H H5) ([b9da377](https://github.com/ramsesoriginal/lorenzo/commit/b9da3775d801dfa299d31b8ed437f6077cba2422))
+
 ## [1.2.0](https://github.com/ramsesoriginal/lorenzo/compare/brand-package-v1.1.0...brand-package-v1.2.0) (2026-10-29)
 
 

@@ -1,5 +1,46 @@
 # Changelog
 
+## [1.1.0](https://github.com/ramsesoriginal/lorenzo/compare/api-v1.0.0...api-v1.1.0) (2026-12-03)
+
+
+### Features
+
+* **account-hub:** a campaign's Players and Links are real tables ([c2638d0](https://github.com/ramsesoriginal/lorenzo/commit/c2638d0368a657fae189f4061c9cb293b591b40e))
+* **account-hub:** library cards count people, campaigns, repositories and updates ([8015caf](https://github.com/ramsesoriginal/lorenzo/commit/8015caf1e3d685d9160940e62b1afd07deff53a0))
+* **api,writing:** undo a Chapter extraction (ADR 0515) ([36b6890](https://github.com/ramsesoriginal/lorenzo/commit/36b6890b2ee0274a3fe9a8e1c744e9b986a600e8))
+* **api,writing:** undo a manuscript split (ADR 0513) ([839f0ef](https://github.com/ramsesoriginal/lorenzo/commit/839f0eff12b384ce340da3095ba8f3bcef04e3f5))
+* **api:** a being's recent stat changes, for the History of its sheet (ADR 0525) ([c082e77](https://github.com/ramsesoriginal/lorenzo/commit/c082e77a3d9e34104ec0a07245136f0db22e3456))
+* **api:** a calendar's current date and where Events are dated (UI-H A4) ([ef891cd](https://github.com/ramsesoriginal/lorenzo/commit/ef891cdfc5bbab471960c8446cdadceb4b584d82))
+* **api:** a library says which relationship type means membership (ADR 0533) ([2dd7ce4](https://github.com/ramsesoriginal/lorenzo/commit/2dd7ce43e41ed70ffb3b9e7c879772c45622875a))
+* **api:** a Session names its starting period, so Home reads none per row (ADR 0534) ([e7b76da](https://github.com/ramsesoriginal/lorenzo/commit/e7b76dafee4bd35651c1a9757cc4f401025e3e6d))
+* **api:** an outer audience on a being, so Seen by can be shown and set (UI-H A1) ([881f2e3](https://github.com/ramsesoriginal/lorenzo/commit/881f2e36de8aeab3bb1a94d5e5a305d2cd9adcb4))
+* **api:** list the Editions shared with me for review ([caab79f](https://github.com/ramsesoriginal/lorenzo/commit/caab79f95ad6d0df31f885a8d7a38488f1d37e1e))
+* **api:** preferences and saved views in the account (UI-H A3) ([2a5935e](https://github.com/ramsesoriginal/lorenzo/commit/2a5935e7ea03943beb571008938e4d2af0528de3))
+* **api:** the Sessions a being takes part in (UI-H A2) ([52af9ee](https://github.com/ramsesoriginal/lorenzo/commit/52af9ee21728152f2d0753b366603e4f20a2abf4))
+* **api:** the Sessions of a being: the Depends for the tenant, the schema ([d5c017b](https://github.com/ramsesoriginal/lorenzo/commit/d5c017b8b3a94dbb0424e0e03f1d265d9e1da8e0))
+* **api:** undo a join, and Undo join in Writing (ADR 0518) ([ccdd82e](https://github.com/ramsesoriginal/lorenzo/commit/ccdd82ef7660249393c4e0a1cf8e323ccabcf7b5))
+* **api:** undo a Scene extraction (ADR 0517) ([1e772cd](https://github.com/ramsesoriginal/lorenzo/commit/1e772cd85572fd81451909002e8da9b2a7d38c65))
+* **api:** undo a Scene extraction, and Undo Scene in Writing (ADR 0517) ([c42c820](https://github.com/ramsesoriginal/lorenzo/commit/c42c820133f6df366d8d760b9aa90eba602440ee))
+* **social:** the rest of the audit (renderer fit, pinch and keys, edge types, palette, matrix selection, standing filter, webs that name a relationship) ([0e9fd0e](https://github.com/ramsesoriginal/lorenzo/commit/0e9fd0e1ca05ab46f3c15a4fc7f13f4ddd78990f))
+* **social:** the rest of the audit: renderer fit/pinch/keys/fade, edge types and chains, palette, matrix selection and group order, standing filter, webs that name a relationship ([c2cc6f0](https://github.com/ramsesoriginal/lorenzo/commit/c2cc6f0fed027513aa15516302de4d4c00c5d6d3))
+* **writing:** move a block to another Chapter from its menu (ADR 0520) ([3be2d82](https://github.com/ramsesoriginal/lorenzo/commit/3be2d821984a4e4c26d16df003af11a987cf5afa))
+* **writing:** the shelf shows when each work was edited, and counts them (ADR 0519) ([36b7c7f](https://github.com/ramsesoriginal/lorenzo/commit/36b7c7f894f2881490b5560cc2a6695ece4b288d))
+
+
+### Bug Fixes
+
+* **api:** preferences use the shell's own words for density and motion ([75bd8fd](https://github.com/ramsesoriginal/lorenzo/commit/75bd8fd8696a154965a6c2e96c82479c4a14653f))
+* **api:** the platform operator role key defaults to platform_operator ([01420e9](https://github.com/ramsesoriginal/lorenzo/commit/01420e94a683e221bca26963c9b1725c6fc5a3d7))
+* **api:** type the extraction receipt as either kind ([58bf41d](https://github.com/ramsesoriginal/lorenzo/commit/58bf41d99eb3949123348355a47b90148d4922b0))
+
+
+### Documentation
+
+* **api:** list game systems and relationships areas, name the campaign-access wiring ([21e128e](https://github.com/ramsesoriginal/lorenzo/commit/21e128e1bf24ab43ac3452d7b2b33aa4ff44635b))
+* correct the api comments that deny what is built ([68e99e3](https://github.com/ramsesoriginal/lorenzo/commit/68e99e330cd2394a83dee18e41fb1ff08bba1d39))
+* correct three comments in applied migrations ([f9cfd25](https://github.com/ramsesoriginal/lorenzo/commit/f9cfd2556fcf14e56388e3b10af37755fc232bc6))
+* stale ADR numbers and comments in code ([764e439](https://github.com/ramsesoriginal/lorenzo/commit/764e439f1492a07a2a8078942b4f5172acd4db33))
+
 ## [1.0.0](https://github.com/ramsesoriginal/lorenzo/compare/api-v0.7.0...api-v1.0.0) (2026-10-29)
 
 
