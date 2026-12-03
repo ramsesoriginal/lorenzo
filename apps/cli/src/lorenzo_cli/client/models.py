@@ -3848,6 +3848,7 @@ class SessionOut(BaseModel):
     campaign_id: UUID = Field(..., title="Campaign Id")
     real_date: date_aliased | None = Field(..., title="Real Date")
     start_period_id: UUID | None = Field(..., title="Start Period Id")
+    start_period_name: str | None = Field(None, title="Start Period Name")
     can_manage: bool = Field(..., title="Can Manage")
     gm_user_ids: list[UUID] = Field(..., title="Gm User Ids")
     players: list[Attendee] = Field(..., title="Players")

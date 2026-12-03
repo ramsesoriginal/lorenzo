@@ -827,6 +827,17 @@ test('the period picker chooses game time and a start, and writes nothing until 
       .toBe(saved.find((period) => period.day === 17)?.entity_id);
     // The status bar says the part the person has and the in-world date of this Session (CS1).
     await expect(page.locator('[data-shell-meta]')).toContainText('You are a GM · In-world: ');
+
+    // Home says where the Session starts from the Session itself, and reads no period for it (ADR 0534).
+    const startId = saved.find((period) => period.day === 17)?.entity_id ?? '';
+    const periodReads: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'GET' && request.url().includes(`/entities/${startId}`))
+        periodReads.push(request.url());
+    });
+    await page.goto('/');
+    await expect(page.getByText(/· starts /)).toBeVisible();
+    expect(periodReads).toEqual([]);
   } finally {
     await page.context().close();
     await w.gm.DELETE('/tenants/{tenant_id}', { params: { path: w.path } });

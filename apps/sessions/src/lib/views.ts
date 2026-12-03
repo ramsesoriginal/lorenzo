@@ -136,18 +136,9 @@ export async function mountHome() {
             when,
           );
           row.append(text);
-          // Where it starts in the world, read for the row and never held up on (screen 14).
-          if (session.start_period_id)
-            void client
-              .GET('/tenants/{tenant_id}/entities/{entity_id}', {
-                params: {
-                  path: { tenant_id: session.tenant_id, entity_id: session.start_period_id },
-                },
-              })
-              .then((r) => {
-                if (r.data?.name) when.textContent = `${when.textContent} · starts ${r.data.name}`;
-              })
-              .catch(() => {});
+          // Where it starts in the world (screen 14), from the Session itself (ADR 0534).
+          if (session.start_period_name)
+            when.textContent = `${when.textContent} · starts ${session.start_period_name}`;
           row.dataset.session = session.id;
           const state = stateOf(session, today, next);
           if (state) {
@@ -717,15 +708,7 @@ export async function mountSession() {
       // The status bar says the part the person has and the in-world date of this Session (CS1): the date
       // of the Session being looked at, and nothing on any other page.
       const showBar = async () => {
-        const startId = ctx.session.start_period_id;
-        const started = startId
-          ? await client
-              .GET('/tenants/{tenant_id}/entities/{entity_id}', {
-                params: { path: { tenant_id: tenant, entity_id: startId } },
-              })
-              .then((r) => r.data?.name ?? null)
-              .catch(() => null)
-          : null;
+        const started = ctx.session.start_period_name ?? null;
         if (!host.isConnected) return;
         currentShell()?.statusBar({
           meta: [
@@ -837,17 +820,8 @@ async function detailsEditor(ctx: PageState, refresh: () => Promise<void>) {
     status,
   );
   // What the Session is, read first (screen 15); the editor folds under it.
-  const [campaign, started] = await Promise.all([
-    campaignName(session.tenant_id, session.campaign_id),
-    session.start_period_id
-      ? client
-          .GET('/tenants/{tenant_id}/entities/{entity_id}', {
-            params: { path: { tenant_id: session.tenant_id, entity_id: session.start_period_id } },
-          })
-          .then((r) => r.data?.name ?? null)
-          .catch(() => null)
-      : Promise.resolve(null),
-  ]);
+  const campaign = await campaignName(session.tenant_id, session.campaign_id);
+  const started = session.start_period_name ?? null;
   const rows = el('dl', '', 'facts');
   for (const [term, value] of [
     ['Campaign', campaign ?? '…'],

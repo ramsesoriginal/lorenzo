@@ -18425,6 +18425,8 @@ export interface components {
             real_date: string | null;
             /** Start Period Id */
             start_period_id: string | null;
+            /** Start Period Name */
+            start_period_name?: string | null;
             /** Can Manage */
             can_manage: boolean;
             /** Gm User Ids */

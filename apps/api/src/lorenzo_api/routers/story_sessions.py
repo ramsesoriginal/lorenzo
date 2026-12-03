@@ -111,6 +111,8 @@ class SessionOut(BaseModel):
     campaign_id: uuid.UUID
     real_date: date | None
     start_period_id: uuid.UUID | None
+    #: ADR 0534: what the starting period is called, so a list of Sessions needs no read for each.
+    start_period_name: str | None = None
     can_manage: bool
     gm_user_ids: list[uuid.UUID]
     players: list[Attendee]
@@ -262,6 +264,9 @@ async def session_result(
         if row.start_period_id is None or vis.can_see_entry(row.start_period_id)
         else None
     )
+    start_name = (
+        await session.scalar(select(Entity.name).where(Entity.id == start)) if start else None
+    )
     return SessionOut(
         tenant_id=tenant_id,
         id=id,
@@ -270,6 +275,7 @@ async def session_result(
         campaign_id=row.campaign_id,
         real_date=row.real_date,
         start_period_id=start,
+        start_period_name=start_name,
         can_manage=manager,
         gm_user_ids=list(
             await session.scalars(
