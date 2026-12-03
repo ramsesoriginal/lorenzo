@@ -81,6 +81,14 @@ class Tenant(Base):
             ondelete="SET NULL",
             use_alter=True,
         ),
+        # ADR 0533: the stat that makes a type of relationship mean membership.
+        ForeignKeyConstraint(
+            ["relationship_membership_stat_id", "id"],
+            ["stat_definition.id", "stat_definition.tenant_id"],
+            name="tenant_relationship_membership_stat_id_fkey",
+            ondelete="SET NULL",
+            use_alter=True,
+        ),
         # ADR 0288: the release other tenants read, one of the repository's own.
         ForeignKeyConstraint(
             ["current_release_id", "id"],
@@ -176,6 +184,7 @@ class Tenant(Base):
     relationship_directed_stat_id: Mapped[uuid.UUID | None]
     relationship_reads_as_stat_id: Mapped[uuid.UUID | None]
     relationship_reads_as_back_stat_id: Mapped[uuid.UUID | None]
+    relationship_membership_stat_id: Mapped[uuid.UUID | None]
     # ADR 0029's attribution pair, landing here alongside created_at/
     # updated_at themselves (ADR 0033/RFC 0012) - unlike every other table
     # ADR 0018 covers, `tenant`'s original bootstrap (ADR 0013) predates

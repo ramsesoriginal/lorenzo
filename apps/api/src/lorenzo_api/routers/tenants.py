@@ -232,6 +232,7 @@ _RELATIONSHIP_TYPE_STATS = {
     "relationship_directed_stat_id": StatValueType.BOOL,
     "relationship_reads_as_stat_id": StatValueType.TEXT,
     "relationship_reads_as_back_stat_id": StatValueType.TEXT,
+    "relationship_membership_stat_id": StatValueType.BOOL,
 }
 
 

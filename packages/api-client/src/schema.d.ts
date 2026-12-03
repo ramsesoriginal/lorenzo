@@ -16868,6 +16868,8 @@ export interface components {
             relationship_reads_as_stat_id?: string | null;
             /** Relationship Reads As Back Stat Id */
             relationship_reads_as_back_stat_id?: string | null;
+            /** Relationship Membership Stat Id */
+            relationship_membership_stat_id?: string | null;
             /** Created By */
             created_by: string | null;
             /** Updated By */
@@ -17306,9 +17308,9 @@ export interface components {
         RelationshipProblem: {
             /**
              * Kind
-             * @constant
+             * @enum {string}
              */
-            kind: "through_ends_do_not_meet";
+            kind: "through_ends_do_not_meet" | "member_not_in_group";
             relationship: components["schemas"]["EntryStub"];
             /** Detail */
             detail: string;
@@ -19926,6 +19928,8 @@ export interface components {
             relationship_reads_as_stat_id?: string | null;
             /** Relationship Reads As Back Stat Id */
             relationship_reads_as_back_stat_id?: string | null;
+            /** Relationship Membership Stat Id */
+            relationship_membership_stat_id?: string | null;
             /** Created By */
             created_by: string | null;
             /** Updated By */
@@ -19990,6 +19994,8 @@ export interface components {
             relationship_reads_as_stat_id?: string | null;
             /** Relationship Reads As Back Stat Id */
             relationship_reads_as_back_stat_id?: string | null;
+            /** Relationship Membership Stat Id */
+            relationship_membership_stat_id?: string | null;
         };
         /**
          * TermsIn

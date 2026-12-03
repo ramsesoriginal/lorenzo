@@ -97,6 +97,7 @@ class TenantUpdate(BaseModel):
     relationship_directed_stat_id: uuid.UUID | None = None
     relationship_reads_as_stat_id: uuid.UUID | None = None
     relationship_reads_as_back_stat_id: uuid.UUID | None = None
+    relationship_membership_stat_id: uuid.UUID | None = None
 
 
 class TenantSummaryOut(BaseModel):
@@ -152,6 +153,7 @@ class TenantOut(BaseModel):
     relationship_directed_stat_id: uuid.UUID | None = None
     relationship_reads_as_stat_id: uuid.UUID | None = None
     relationship_reads_as_back_stat_id: uuid.UUID | None = None
+    relationship_membership_stat_id: uuid.UUID | None = None
     created_by: uuid.UUID | None
     updated_by: uuid.UUID | None
 
