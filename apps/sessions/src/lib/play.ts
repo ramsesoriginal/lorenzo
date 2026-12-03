@@ -5,6 +5,7 @@ import {
   card,
   el,
   empty,
+  emptyRegion,
   panel,
   say,
   sectionHead,
@@ -37,7 +38,11 @@ export async function playPanel(
   let played = [...saved.played_appearance_ids];
   const statuses = new Map(saved.appearances.map((a) => [a.id, a.status]));
   const summary = el('ol', '', 'list ordered');
-  const none = empty('No Scenes are recorded as played yet.');
+  const none = emptyRegion({
+    title: 'No Scenes played yet',
+    text: 'No Scenes are recorded as played yet.',
+    compact: true,
+  });
   const drawSummary = () => {
     summary.replaceChildren();
     none.hidden = played.length > 0;
@@ -419,7 +424,14 @@ export async function sequencePanel(
       list.append(row);
     }
     host.append(list);
-  } else host.append(empty('No Sessions are placed in the campaign order yet.'));
+  } else
+    host.append(
+      emptyRegion({
+        title: 'No Sessions in the order yet',
+        text: 'No Sessions are placed in the campaign order yet.',
+        compact: true,
+      }),
+    );
   host.append(
     el(
       'p',

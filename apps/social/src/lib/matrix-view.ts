@@ -5,7 +5,7 @@ import {
   button,
   card,
   el,
-  empty,
+  emptyRegion,
   errorPage,
   loading,
   message,
@@ -79,29 +79,43 @@ export async function renderMatrix(
     asSeenBy: null,
   },
 ) {
-  try {
-    host.replaceChildren(loading('Opening the matrix…'));
-    const [{ web }, graph, manage, stats] = await Promise.all([
-      readWeb(tenant, id),
-      readGraph(tenant, id),
-      canManage(tenant),
-      listStats(tenant),
-    ]);
-    const members: Member[] = graph.members.map((m) => ({ id: m.entry.id, name: m.entry.name }));
-    const view = el('div', '', 'stack view');
-    if (members.length < 2) {
-      view.append(empty('A matrix needs at least two entries: add them to the web first.'));
+  const load = async () => {
+    try {
+      host.replaceChildren(loading('Opening the matrix…'));
+      const [{ web }, graph, manage, stats] = await Promise.all([
+        readWeb(tenant, id),
+        readGraph(tenant, id),
+        canManage(tenant),
+        listStats(tenant),
+      ]);
+      const members: Member[] = graph.members.map((m) => ({ id: m.entry.id, name: m.entry.name }));
+      const view = el('div', '', 'stack view');
+      if (members.length < 2) {
+        view.append(
+          emptyRegion({
+            title: 'Not enough entries for a matrix',
+            text: 'A matrix needs at least two entries: add them to the web first.',
+          }),
+        );
+        host.replaceChildren(view);
+        return null;
+      }
+      const built = await matrix(
+        tenant,
+        members,
+        stats,
+        manage,
+        web.standing_stat_id ?? null,
+        lens,
+      );
+      view.append(built.root);
       host.replaceChildren(view);
-      return null;
+      return { carry: built.carry };
+    } catch (error) {
+      host.replaceChildren(errorPage(error, () => void load()));
     }
-    const built = await matrix(tenant, members, stats, manage, web.standing_stat_id ?? null, lens);
-    view.append(built.root);
-    host.replaceChildren(view);
-    return { carry: built.carry };
-  } catch (error) {
-    host.replaceChildren(errorPage(error));
-  }
-  return null;
+  };
+  return (await load()) ?? null;
 }
 
 async function matrix(

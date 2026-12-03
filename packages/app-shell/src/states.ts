@@ -25,6 +25,8 @@ export type RegionStateSpec = {
   /** A short code for support, e.g. "503 · request 4f2a91". */
   code?: string;
   actions?: StateAction[];
+  /** The state sits in a small region (a section of a card, a side panel): no tall box. */
+  compact?: boolean;
   /** For `loading`: it has gone on longer than usual. */
   slow?: boolean;
   /** For `partial`: how many were shown and how many were not. */
@@ -125,7 +127,7 @@ export function regionWords(spec: RegionStateSpec): { title: string; text: strin
 /** A state for a region: replaces nothing itself, so the caller puts it where the rows were. */
 export function regionState(sprite: string, spec: RegionStateSpec): HTMLElement {
   const words = regionWords(spec);
-  const block = el('div', 'state-block');
+  const block = el('div', spec.compact ? 'state-block state-block-compact' : 'state-block');
 
   block.dataset.kind = spec.kind;
 

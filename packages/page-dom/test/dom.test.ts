@@ -6,7 +6,6 @@ import {
   createDom,
   el,
   field,
-  loading,
   say,
   select,
   statusLine,
@@ -72,12 +71,6 @@ describe('the builders', () => {
     expect(actions(save).className).toBe('row');
   });
 
-  it('shows a loading state that announces itself', () => {
-    const host = loading('Loading maps');
-    expect(host.querySelector('[role="status"]')?.textContent).toBe('Loading maps');
-    expect(host.querySelectorAll('.skeleton')).toHaveLength(2);
-  });
-
   it('lets the first caller claim a host and nobody else', () => {
     const host = document.createElement('div');
     expect([claim(host), claim(host)]).toEqual([true, false]);
@@ -114,5 +107,46 @@ describe('the builders that draw an icon', () => {
 
   it('draws a failed page as an alert', () => {
     expect(dom.errorPage(new Error('Offline')).getAttribute('role')).toBe('alert');
+  });
+
+  it('shows a skeleton while loading, announced and named, never a spinner', () => {
+    const host = dom.loading('Opening maps');
+    expect(host.getAttribute('role')).toBe('status');
+    expect(host.getAttribute('aria-label')).toBe('Opening maps');
+    expect(host.querySelectorAll('.skeleton').length).toBeGreaterThan(0);
+    expect(host.querySelector('.spinner')).toBeNull();
+  });
+
+  it('says a failed read in its own words, with Try again as the one next step', () => {
+    const retry = vi.fn();
+    const state = dom.errorNotice(new Error('Offline'), { noun: 'the maps', retry });
+    expect(state.getAttribute('role')).toBe('alert');
+    expect(state.textContent).toContain('Couldn’t load the maps');
+    expect(state.textContent).toContain('Offline');
+    state.querySelector('button')?.click();
+    expect(retry).toHaveBeenCalledOnce();
+    expect(dom.errorNotice(new Error('x')).querySelector('button')).toBeNull();
+  });
+
+  it('draws an empty region with its words and no mascot, small when asked', () => {
+    const run = vi.fn();
+    const state = dom.emptyRegion({
+      title: 'No scenes yet',
+      text: 'None are recorded.',
+      compact: true,
+      action: { label: 'Add one', run },
+    });
+    expect(state.className).toContain('state-block-compact');
+    expect(state.textContent).toContain('No scenes yet');
+    expect(state.querySelector('img')).toBeNull();
+    state.querySelector('button')?.click();
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it('gives a failed page Try again when the page can read again', () => {
+    const retry = vi.fn();
+    dom.errorPage(new Error('Down'), retry).querySelector('button')?.click();
+    expect(retry).toHaveBeenCalledOnce();
+    expect(dom.errorPage(new Error('Down')).querySelector('button')).toBeNull();
   });
 });

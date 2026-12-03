@@ -264,7 +264,10 @@ export function notes(tenant: string, entry: string): HTMLElement {
       host.replaceChildren(head, ...items);
       if (!data.information.length) host.append(empty('No notes are available to you here.'));
     } catch (error) {
-      host.replaceChildren(sectionHead('Notes'), errorNotice(error));
+      host.replaceChildren(
+        sectionHead('Notes'),
+        errorNotice(error, { noun: 'the notes', compact: true, retry: () => void draw() }),
+      );
     }
   };
   void draw();

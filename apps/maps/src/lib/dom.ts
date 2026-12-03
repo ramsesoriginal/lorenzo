@@ -10,12 +10,10 @@ export {
   claim,
   el,
   empty,
-  errorNotice,
   field,
   groupTitle,
   link,
   linkButton,
-  loading,
   message,
   pageHead,
   say,
@@ -26,8 +24,18 @@ export {
   suspendControls,
 } from '@lorenzo/page-dom';
 
-export const { audienceBadge, backLink, button, icon, metaLine, panel } =
-  createDom(BRANDING_CSS_URL);
+export const {
+  audienceBadge,
+  backLink,
+  button,
+  icon,
+  metaLine,
+  panel,
+  emptyRegion,
+  errorNotice,
+  errorPage,
+  loading,
+} = createDom(BRANDING_CSS_URL);
 
 export function locationHref(tenant: string, id: string, slug?: string | null) {
   return `/location/?${new URLSearchParams({ tenant, ...(slug ? { slug } : { id }) })}`;

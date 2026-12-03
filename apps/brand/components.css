@@ -3111,6 +3111,12 @@ dialog.shell-sheet[data-docked] .more {
   text-align: start;
 }
 
+/* The same state inside a small region (a section of a card, a side panel): no tall box. */
+.state-block-compact {
+  min-height: 0;
+  padding: var(--space-3);
+}
+
 .state-block[data-kind="error"] > .icon,
 .state-block[data-kind="conflict"] > .icon {
   color: var(--danger);

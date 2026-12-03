@@ -1,4 +1,4 @@
-import { errorPageSpec, pageState } from '@lorenzo/app-shell';
+import { errorPageSpec, pageState, regionState } from '@lorenzo/app-shell';
 
 export type Variant = 'primary' | 'secondary' | 'danger';
 
@@ -71,30 +71,6 @@ export function say(node: HTMLElement, text: string, failed = false) {
   node.classList.toggle('error-text', failed);
   node.setAttribute('role', failed ? 'alert' : 'status');
 }
-/** An error in the page itself, for what could not be opened at all. */
-export function errorNotice(error: unknown) {
-  const node = el('p', message(error), 'error-text');
-  node.setAttribute('role', 'alert');
-  return node;
-}
-
-/** Something is being fetched: a spinner and words, then blocks where the content will be. */
-export function loading(text: string) {
-  const host = el('div', '', 'stack');
-  host.dataset.loading = '';
-  const line = el('p', '', 'status-text row-tight');
-  line.setAttribute('role', 'status');
-  const spinner = el('span', '', 'spinner');
-  spinner.setAttribute('aria-hidden', 'true');
-  line.append(spinner, el('span', text));
-  host.append(
-    line,
-    el('div', '', 'skeleton skeleton-block'),
-    el('div', '', 'skeleton skeleton-block'),
-  );
-  return host;
-}
-
 /** What a section says when it has nothing to list. */
 export const empty = (text: string) => el('p', text, 'status-text');
 
@@ -266,15 +242,80 @@ export function createDom(brandingUrl: string) {
     return line;
   }
 
+  const sprite = `${brandingUrl}/icons.svg`;
+
+  /**
+   * Something is being fetched (ADR 0413, D24): a skeleton where the content will be, never a spinner
+   * for more than a one-line wait. `text` names what is coming, for a screen reader.
+   */
+  function loading(text: string, options: { compact?: boolean } = {}) {
+    const state = regionState(sprite, { kind: 'loading', title: text, ...options });
+    state.dataset.loading = '';
+    return state;
+  }
+
+  /**
+   * A region that could not be read: the words of the failure stay in it, and when the page can read
+   * again, "Try again" is the one next step. A write is never retried by this.
+   */
+  function errorNotice(
+    error: unknown,
+    options: { noun?: string; retry?: () => void; compact?: boolean } = {},
+  ) {
+    const { noun, retry, compact } = options;
+    return regionState(sprite, {
+      kind: 'error',
+      title: noun ? `Couldn’t load ${noun}` : 'Couldn’t open this',
+      text: message(error),
+      ...(retry ? { actions: [{ label: 'Try again', run: retry }] } : {}),
+      ...(compact ? { compact } : {}),
+    });
+  }
+
+  /**
+   * A region with nothing in it yet: what is missing, and, for someone who can fix that, the one
+   * next step. No mascot in a working page's region (D24).
+   */
+  function emptyRegion(options: {
+    title: string;
+    text: string;
+    action?: { label: string; run(): void };
+    compact?: boolean;
+  }) {
+    const { title, text, action, compact } = options;
+    return regionState(sprite, {
+      kind: 'empty',
+      title,
+      text,
+      ...(action ? { actions: [{ ...action, primary: true }] } : {}),
+      ...(compact ? { compact } : {}),
+    });
+  }
+
   /**
    * A page that could not be shown, with the mascot for how it failed (ADR 0413): not for this
    * person or not there, offline, or a failure of ours. The words of the failure stay in it.
    */
-  function errorPage(error: unknown) {
-    const state = pageState(brandingUrl, errorPageSpec(error, message(error)));
+  function errorPage(error: unknown, retry?: () => void) {
+    const spec = errorPageSpec(error, message(error));
+    const state = pageState(
+      brandingUrl,
+      retry ? { ...spec, actions: [{ label: 'Try again', run: retry }] } : spec,
+    );
     state.setAttribute('role', 'alert');
     return state;
   }
 
-  return { icon, button, backLink, panel, audienceBadge, metaLine, errorPage };
+  return {
+    icon,
+    button,
+    backLink,
+    panel,
+    audienceBadge,
+    metaLine,
+    errorPage,
+    loading,
+    errorNotice,
+    emptyRegion,
+  };
 }

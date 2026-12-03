@@ -10,12 +10,10 @@ export {
   claim,
   el,
   empty,
-  errorNotice,
   field,
   groupTitle,
   link,
   linkButton,
-  loading,
   message,
   pageHead,
   say,
@@ -26,8 +24,18 @@ export {
   suspendControls,
 } from '@lorenzo/page-dom';
 
-export const { audienceBadge, backLink, button, errorPage, icon, metaLine, panel } =
-  createDom(BRANDING_CSS_URL);
+export const {
+  audienceBadge,
+  backLink,
+  button,
+  errorPage,
+  icon,
+  metaLine,
+  panel,
+  emptyRegion,
+  errorNotice,
+  loading,
+} = createDom(BRANDING_CSS_URL);
 
 export function relationshipHref(tenant: string, id: string) {
   return `/relationship/?${new URLSearchParams({ tenant, id })}`;

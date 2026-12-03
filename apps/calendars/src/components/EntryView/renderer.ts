@@ -10,7 +10,6 @@ import {
   disclosure,
   el,
   entryHref,
-  failure,
   feedback,
   field,
   iconLink,
@@ -18,6 +17,8 @@ import {
   linkButton,
   loading,
   message,
+  readFailure,
+  regionFailure,
 } from '../../lib/dom';
 import { eventOrder } from '../../lib/event-order';
 import { eventPresentations } from '../../lib/event-presentations';
@@ -135,7 +136,7 @@ export async function mount() {
         if (canWrite) grid.append(await participants(tenantId, id, session.canOrderEvents));
         if (session.canOrderEvents) grid.append(await eventLearning(tenantId, id));
       } catch (error) {
-        grid.append(failure(`Could not load Event ordering. ${message(error)}`));
+        grid.append(regionFailure('Couldn’t load Event ordering', error));
       }
     }
     if (entry.kinds.includes('being') && session.canOrderEvents) {
@@ -376,7 +377,7 @@ export async function mount() {
       grid.append(frame);
     }
   } catch (e) {
-    const problem = failure(message(e));
+    const problem = readFailure(e, () => location.reload());
     if (wait.isConnected) wait.replaceWith(problem);
     else host.append(problem);
   }

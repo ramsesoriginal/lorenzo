@@ -16,7 +16,6 @@ import {
   disclosure,
   el,
   entryHref,
-  failure,
   feedback,
   field,
   icon,
@@ -25,6 +24,7 @@ import {
   linkButton,
   loading,
   message,
+  readFailure,
 } from '../../lib/dom';
 import { eventIds } from '../../lib/event-ids';
 import { informationView, renderText } from '../../lib/information';
@@ -925,7 +925,7 @@ export async function mount() {
       });
       const localStatus = feedback();
       let materialized = saved;
-      const waiting = loading('Opening notes…');
+      const waiting = loading('Opening notes…', true);
       async function materialize() {
         if (!materialized)
           materialized = await unwrap(
@@ -1146,7 +1146,7 @@ export async function mount() {
     }
     await openYear(year);
   } catch (e) {
-    const problem = failure(message(e));
+    const problem = readFailure(e, () => location.reload());
     if (wait.isConnected) wait.replaceWith(problem);
     else host.append(problem);
   }
