@@ -1,4 +1,7 @@
-import { createFetchCache, type FetchCache, type Policy } from './fetchCache';
+import { createFetchCache, type FetchCache, type Policy, type ReadRetry } from './fetchCache';
+
+/** The window event a retried read announces, for a shell to say so. */
+export const READ_RETRY_EVENT = 'lorenzo:read-retry';
 
 /**
  * Who the person is and where they may go (`/me`, `/tenants`, `/app-links`): kept in the tab's
@@ -37,11 +40,22 @@ export function createAppReads(options: {
   /** Another `fetch` than the browser's (tests). */
   fetch?: typeof fetch;
 }): FetchCache {
+  // A read that fails in a way that may pass is tried again, and the page is told (the shell says
+  // "Trying again in a moment").
+  const retry: ReadRetry = {
+    onRetry(info) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(READ_RETRY_EVENT, { detail: info }));
+      }
+    },
+  };
+
   return createFetchCache({
     policy: options.policy,
     ...(options.isPureWrite ? { isPureWrite: options.isPureWrite } : {}),
     ...(options.fetch ? { fetch: options.fetch } : {}),
     storage: tabStorage(),
     storagePrefix: `lorenzo.${options.app}.reads.`,
+    retry,
   });
 }

@@ -142,7 +142,7 @@ Each extraction is its own pull request, so that a regression is one revert. Acc
 | A short note in a card ("This campaign has no GMs.") | Stays a line of quiet text (`empty`)                                                                                                                                   | A state is for a region, not for a sentence                                          |
 | A Map the person may not open (Maps)                 | The no-access page, which says nothing of whether it exists                                                                                                            | D24: "no access" does not say whether the page exists                                |
 
-A write is still never retried by any of this. Reads do not yet retry by themselves with a backoff (`retryRead` in `@lorenzo/app-shell` exists and nothing calls it): that is its own step.
+A write is still never retried by any of this. Reads do retry by themselves: the fetch cache in `@lorenzo/read-cache` (so every app on `createAppReads`: Calendars, Maps, Sessions, Social) tries a GET again, up to three tries with a doubling wait from one second, on a network failure or a 502/503/504, and announces the first retry on the window (`lorenzo:read-retry`); the shell shows a short "Trying again in a moment" notice, and the region's or page's "Try again" button stays for when the tries run out.
 
 ## Open points in the earlier UI ADRs
 

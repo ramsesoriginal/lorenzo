@@ -43,7 +43,54 @@ export type FetchCacheOptions = {
   /** Treat this page as a reload (tests); by default it is read from the navigation entry. */
   reloaded?: boolean;
   storagePrefix?: string;
+  /**
+   * A failed read tries again by itself (ADR 0413, D24): on a network failure or a 502, 503 or 504,
+   * after a wait that doubles. A write is never retried. Off unless given.
+   */
+  retry?: ReadRetry;
 };
+
+export type ReadRetry = {
+  /** How many tries in all, the first included (default 3). */
+  tries?: number;
+  /** The wait before the first retry, in ms (default 1000). */
+  baseMs?: number;
+  /** Called before each wait, so the page can say it is trying again. */
+  onRetry?(info: { attempt: number; tries: number; waitMs: number }): void;
+};
+
+const RETRIED_STATUSES = new Set([502, 503, 504]);
+
+/** `fetcher`, run again for a GET that failed in a way that may pass (never for any other method). */
+function withReadRetry(fetcher: typeof fetch, retry: ReadRetry | undefined): typeof fetch {
+  if (!retry) return fetcher;
+
+  const tries = retry.tries ?? 3;
+  const base = retry.baseMs ?? 1000;
+
+  return async (input, init) => {
+    const request = new Request(input as RequestInfo, init);
+
+    if (request.method !== 'GET') return fetcher(request);
+
+    for (let attempt = 1; ; attempt++) {
+      const last = attempt >= tries;
+
+      try {
+        const response = await fetcher(request.clone());
+
+        if (last || !RETRIED_STATUSES.has(response.status)) return response;
+      } catch (error) {
+        if (last || request.signal.aborted) throw error;
+      }
+
+      const waitMs = base * 2 ** (attempt - 1);
+
+      retry.onRetry?.({ attempt, tries, waitMs });
+      await new Promise<void>((resolve) => setTimeout(resolve, waitMs));
+    }
+  };
+}
 
 export type FetchCache = {
   /** A drop-in for `fetch`, for `createLorenzoClient({ fetch })`. */
@@ -91,7 +138,10 @@ function isReload(): boolean {
 }
 
 export function createFetchCache(options: FetchCacheOptions): FetchCache {
-  const fetcher = options.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
+  const fetcher = withReadRetry(
+    options.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args)),
+    options.retry,
+  );
   const now = options.now ?? Date.now;
   const limits: Limits = { ...DEFAULT_LIMITS, ...options.limits };
   const storage = options.storage ?? null;

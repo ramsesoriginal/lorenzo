@@ -1143,3 +1143,24 @@ test('the header carries the bell and the library switcher', async ({ browser })
   await expect(page).toHaveURL(new RegExp(`tenant=${other.id}`));
   await page.context().close();
 });
+
+test('a read that fails once is tried again by itself, and the shell says so', async ({
+  browser,
+}) => {
+  const w = await world();
+  const gm = await signedIn(browser, w.subject);
+  try {
+    let failed = false;
+    await gm.route('**/me/sessions*', async (route) => {
+      if (failed) return route.continue();
+      failed = true;
+      return route.fulfill({ status: 503, json: { detail: 'Down for a moment.' } });
+    });
+    await gm.goto('/');
+    await expect(gm.getByText('Trying again in a moment')).toBeVisible();
+    await expect(gm.getByRole('button', { name: 'New Session', exact: true })).toBeVisible();
+    expect(failed).toBe(true);
+  } finally {
+    await gm.context().close();
+  }
+});

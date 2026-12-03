@@ -222,6 +222,9 @@ function sameOrigin(url: string): boolean {
 // warning, the clock). An app that swaps its page without a reload (a client router) binds the shell
 // again on every page, and the ones of the page that went must not stay: they would answer for a
 // header that is no longer there.
+/** What the app's read cache announces when it tries a failed read again (packages/read-cache). */
+const READ_RETRY_EVENT = 'lorenzo:read-retry';
+
 let released: Array<() => void> = [];
 
 function onDocument<K extends keyof DocumentEventMap>(
@@ -266,6 +269,17 @@ export function bindShell(options: ShellOptions): Shell | null {
   find(root, '[data-logout]')?.addEventListener('click', () => options.onLogout());
 
   const toasts = toastsFor(root);
+
+  // A read that failed and is being tried again says so once (ADR 0413, D24); the app's read cache
+  // announces it with this event, so the shell needs no import of it.
+  const onReadRetry = (event: Event) => {
+    const attempt = (event as CustomEvent<{ attempt?: number }>).detail?.attempt;
+
+    if (attempt === 1) toasts?.show({ kind: 'ok', title: 'Trying again in a moment', ms: 3000 });
+  };
+
+  window.addEventListener(READ_RETRY_EVENT, onReadRetry);
+  released.push(() => window.removeEventListener(READ_RETRY_EVENT, onReadRetry));
   // The shell's links are also in the phone's tab bar and the sheet, outside the header.
   const links = [...document.querySelectorAll<HTMLAnchorElement>('a[data-path]')];
 
