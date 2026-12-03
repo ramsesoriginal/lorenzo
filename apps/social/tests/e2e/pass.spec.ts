@@ -97,7 +97,13 @@ for (const theme of ['light', 'dark'] as const) {
     expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([]);
     await page.getByRole('button', { name: 'Connect' }).click();
     await expect(page.getByRole('form', { name: 'Connect two entries' })).toBeVisible();
-    expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([]);
+    // What is wrong is named with where it is, so a failure says which element.
+    expect(
+      (await new AxeBuilder({ page }).analyze()).violations.map(
+        (v) =>
+          `${v.id}: ${v.nodes.map((n) => `${n.target} ${n.any[0]?.message ?? ''}`).join(' | ')}`,
+      ),
+    ).toEqual([]);
   });
 }
 
