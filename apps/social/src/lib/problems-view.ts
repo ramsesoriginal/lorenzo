@@ -81,9 +81,11 @@ export async function mountProblems() {
         }),
         doubled(tenant),
       ]);
-      const chains = (await unwrap(read)).items;
+      const found = (await unwrap(read)).items;
+      const chains = found.filter((p) => p.kind === 'through_ends_do_not_meet');
+      const groups = found.filter((p) => p.kind === 'member_not_in_group');
 
-      if (chains.length === 0 && twice.length === 0) {
+      if (found.length === 0 && twice.length === 0) {
         const none = el('div');
         none.append(
           pageState(BRANDING_CSS_URL, {
@@ -98,26 +100,29 @@ export async function mountProblems() {
         return;
       }
 
-      if (chains.length) {
+      const problemList = (title: string, items: typeof found) => {
         const section = el('section', '', 'stack');
-        section.append(sectionHead('Chains whose ends do not meet', { count: chains.length }));
+        section.append(sectionHead(title, { count: items.length }));
         const list = el('ul', '', 'list');
-        list.setAttribute('aria-label', 'Chains whose ends do not meet');
-        for (const item of chains) {
+        list.setAttribute('aria-label', title);
+        for (const item of items) {
           const row = el('li');
           const text = el('div', '', 'stack-tight grow');
-          const title = el('div', '', 'row-tight');
-          title.append(
+          const head = el('div', '', 'row-tight');
+          head.append(
             icon('warning'),
             link(item.relationship.name, relationshipHref(tenant, item.relationship.id)),
           );
-          text.append(title, el('span', item.detail, 'status-text'));
+          text.append(head, el('span', item.detail, 'status-text'));
           row.append(text);
           list.append(row);
         }
         section.append(list);
         view.append(section);
-      }
+      };
+
+      if (chains.length) problemList('Chains whose ends do not meet', chains);
+      if (groups.length) problemList('Groups that disagree', groups);
 
       if (twice.length) {
         const section = el('section', '', 'stack');

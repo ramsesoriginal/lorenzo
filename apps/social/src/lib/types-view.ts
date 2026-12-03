@@ -73,7 +73,8 @@ export async function mountTypes() {
         const settingsSet = Boolean(
           library.relationship_reads_as_stat_id ||
             library.relationship_directed_stat_id ||
-            library.relationship_reads_as_back_stat_id,
+            library.relationship_reads_as_back_stat_id ||
+            library.relationship_membership_stat_id,
         );
 
         if (manage && admin && types.length === 0 && !settingsSet) {
@@ -111,8 +112,20 @@ export async function mountTypes() {
           options(texts),
           library.relationship_reads_as_back_stat_id ?? '',
         );
+        const membership = select(
+          'Means membership (a tag)',
+          options(bools),
+          library.relationship_membership_stat_id ?? '',
+        );
         const howStatus = statusLine();
-        how.body.append(directed.label, reads.label, back.label);
+        how.body.append(directed.label, reads.label, back.label, membership.label);
+        how.body.append(
+          el(
+            'p',
+            'A type that holds the membership tag as true (or inherits it) says a being is in a group. Problems then lists the ones the group does not hold. It changes no one’s access.',
+            'status-text',
+          ),
+        );
         if (admin) {
           how.body.append(
             actions(
@@ -121,13 +134,15 @@ export async function mountTypes() {
                   relationship_directed_stat_id: directed.input.value || null,
                   relationship_reads_as_stat_id: reads.input.value || null,
                   relationship_reads_as_back_stat_id: back.input.value || null,
+                  relationship_membership_stat_id: membership.input.value || null,
                 });
                 say(howStatus, 'Saved how types read.');
               }),
             ),
           );
         } else {
-          for (const control of [directed.input, reads.input, back.input]) control.disabled = true;
+          for (const control of [directed.input, reads.input, back.input, membership.input])
+            control.disabled = true;
           how.body.append(el('p', 'An Owner or Organizer sets these.', 'status-text'));
         }
         how.body.append(howStatus);

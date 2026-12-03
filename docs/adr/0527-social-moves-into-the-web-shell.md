@@ -121,7 +121,7 @@ After G10 the built app was checked item by item against [the design](../design/
 
 ### In the design, still not built
 
-- "Groups that disagree" in Problems: the design's example is a relationship that says an entry is a member of a group the group does not hold, which depends on what a library's types mean (no type is built in), so nothing defines it yet. Doubled relationships are worked out in the page, not reported by the API.
+- "Groups that disagree" in Problems: the design's example is a relationship that says an entry is a member of a group the group does not hold, which depends on what a library's types mean (no type is built in), so nothing defined it then; [ADR 0533](0533-a-library-says-which-relationship-type-means-membership.md) lets a library name the tag that means membership. Doubled relationships are worked out in the page, not reported by the API.
 - Links to an entry's page from other apps: none asks for one yet.
 
 ## Consequences
