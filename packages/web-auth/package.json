@@ -2,7 +2,7 @@
   "name": "@lorenzo/web-auth",
   "private": true,
   "type": "module",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Sign-in, sign-out and the access token for a Lorenzo web app, on Authgear's refresh-token session.",
   "exports": {
     ".": "./src/index.ts",

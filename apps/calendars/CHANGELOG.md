@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.1.0](https://github.com/ramsesoriginal/lorenzo/compare/calendars-v1.0.0...calendars-v1.1.0) (2026-12-03)
+
+
+### Features
+
+* **account-hub:** a campaign's Players and Links are real tables ([c2638d0](https://github.com/ramsesoriginal/lorenzo/commit/c2638d0368a657fae189f4061c9cb293b591b40e))
+* **app-shell,social,calendars:** saved views of a list, kept in the account (UI-H H4d) ([86e7711](https://github.com/ramsesoriginal/lorenzo/commit/86e771188be2953768a326224ba36e8f594ad49f))
+* **app-shell:** appearance follows the person through their account (UI-H H4b) ([253b7b5](https://github.com/ramsesoriginal/lorenzo/commit/253b7b55721c9de5bdc91ff4157d5a451d9b7fdb))
+* **calendars,social:** a calendar's today, This month, and the strip's ticks in one read (UI-H H4c) ([95019f6](https://github.com/ramsesoriginal/lorenzo/commit/95019f67b8e27755fd327cfe0cf7f5983bd982ee))
+* **page-dom:** empty, loading and failed states follow ADR 0413 and D24 (UI-H H8) ([58bba45](https://github.com/ramsesoriginal/lorenzo/commit/58bba4575ef95a49cfdcefbe51244ab5c62177ab))
+* **social:** the date lens chooses its Event with the shared time filter and the story-ordered Events ([389784f](https://github.com/ramsesoriginal/lorenzo/commit/389784fc7be13b0eedcf25e31d886883ca000a95))
+* **social:** the rest of the audit (renderer fit, pinch and keys, edge types, palette, matrix selection, standing filter, webs that name a relationship) ([0e9fd0e](https://github.com/ramsesoriginal/lorenzo/commit/0e9fd0e1ca05ab46f3c15a4fc7f13f4ddd78990f))
+
+
+### Bug Fixes
+
+* **calendars:** today is marked with an outline, as surfaces are ([853ebff](https://github.com/ramsesoriginal/lorenzo/commit/853ebffe5bee491c622d22319866b2b4c2c7cb7c))
+* **web-auth:** the remembered library can be imported without the sign-in SDK ([f0884db](https://github.com/ramsesoriginal/lorenzo/commit/f0884db5155741e4f00a808c248d214efeea627b))
+* **web-auth:** the remembered library has its own entry, without the sign-in SDK ([0ac91eb](https://github.com/ramsesoriginal/lorenzo/commit/0ac91eb22a2f0e4030040ac5aa919bb46dc697bc))
+
 ## 1.0.0 (2026-10-29)
 
 

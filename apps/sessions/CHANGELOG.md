@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.0](https://github.com/ramsesoriginal/lorenzo/compare/sessions-v1.0.0...sessions-v1.1.0) (2026-12-03)
+
+
+### Features
+
+* **account-hub:** a campaign's Players and Links are real tables ([c2638d0](https://github.com/ramsesoriginal/lorenzo/commit/c2638d0368a657fae189f4061c9cb293b591b40e))
+* **api-client:** the bell and the library switcher in every app (UI-H H7) ([ec27db1](https://github.com/ramsesoriginal/lorenzo/commit/ec27db1cbecef8bcecbdb73f49256afeda75fde3))
+* **api:** a Session names its starting period, so Home reads none per row (ADR 0534) ([e7b76da](https://github.com/ramsesoriginal/lorenzo/commit/e7b76dafee4bd35651c1a9757cc4f401025e3e6d))
+* **app-shell:** appearance follows the person through their account (UI-H H4b) ([253b7b5](https://github.com/ramsesoriginal/lorenzo/commit/253b7b55721c9de5bdc91ff4157d5a451d9b7fdb))
+* **page-dom:** empty, loading and failed states follow ADR 0413 and D24 (UI-H H8) ([58bba45](https://github.com/ramsesoriginal/lorenzo/commit/58bba4575ef95a49cfdcefbe51244ab5c62177ab))
+* **read-cache:** retry failed reads by themselves and say so ([a700924](https://github.com/ramsesoriginal/lorenzo/commit/a700924ebc227f8a5a1cffb2346126d04ad5637f))
+
 ## 1.0.0 (2026-10-29)
 
 

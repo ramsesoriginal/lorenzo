@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.1](https://github.com/ramsesoriginal/lorenzo/compare/lorenzo-map-v0.1.0...lorenzo-map-v0.1.1) (2026-12-03)
+
+
+### Documentation
+
+* cite ADR 0479 in the collapse golden file ([eadb261](https://github.com/ramsesoriginal/lorenzo/commit/eadb261bd3905e35b6fca9d845ba0aa74faabbc9))
+* **map-engine:** its exports, golden files and how it is run ([7ac80cc](https://github.com/ramsesoriginal/lorenzo/commit/7ac80ccfa08f600bc9bc94f03b17b7cfe663bcdc))
+* stale ADR numbers and comments in code ([764e439](https://github.com/ramsesoriginal/lorenzo/commit/764e439f1492a07a2a8078942b4f5172acd4db33))
+
 ## 0.1.0 (2026-10-29)
 
 

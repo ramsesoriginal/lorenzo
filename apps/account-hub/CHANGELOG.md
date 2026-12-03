@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.3.0](https://github.com/ramsesoriginal/lorenzo/compare/account-hub-v1.2.0...account-hub-v1.3.0) (2026-12-03)
+
+
+### Features
+
+* **account-hub:** a campaign's Players and Links are real tables ([c2638d0](https://github.com/ramsesoriginal/lorenzo/commit/c2638d0368a657fae189f4061c9cb293b591b40e))
+* **account-hub:** a campaign's Players and Links are real tables ([4c51ee4](https://github.com/ramsesoriginal/lorenzo/commit/4c51ee404586855c8c98665ce74a475bb43be1dc))
+* **account-hub:** library cards count people, campaigns, repositories and updates ([8015caf](https://github.com/ramsesoriginal/lorenzo/commit/8015caf1e3d685d9160940e62b1afd07deff53a0))
+* **account-hub:** New campaign is a dialog, and a campaign's parts are one scroll (UI-H H6b) ([2d05937](https://github.com/ramsesoriginal/lorenzo/commit/2d059373012ac0930b38398edecc29702204d7f7))
+* **app-shell:** appearance follows the person through their account (UI-H H4b) ([253b7b5](https://github.com/ramsesoriginal/lorenzo/commit/253b7b55721c9de5bdc91ff4157d5a451d9b7fdb))
+* **brand:** the mascots, as web exports, and where the apps draw them (UI-H H5) ([b9da377](https://github.com/ramsesoriginal/lorenzo/commit/b9da3775d801dfa299d31b8ed437f6077cba2422))
+
+
+### Bug Fixes
+
+* **account-hub:** the copy wizard says a library can hold several game systems ([ba28a1a](https://github.com/ramsesoriginal/lorenzo/commit/ba28a1a149b013d0660fbf95ce5bbe7409df990d))
+* **api:** the platform operator role key defaults to platform_operator ([01420e9](https://github.com/ramsesoriginal/lorenzo/commit/01420e94a683e221bca26963c9b1725c6fc5a3d7))
+
 ## [1.2.0](https://github.com/ramsesoriginal/lorenzo/compare/account-hub-v1.1.0...account-hub-v1.2.0) (2026-10-29)
 
 

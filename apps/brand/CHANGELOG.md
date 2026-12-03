@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.3.0](https://github.com/ramsesoriginal/lorenzo/compare/brand-v1.2.0...brand-v1.3.0) (2026-12-03)
+
+
+### Features
+
+* **account-hub:** a campaign's Players and Links are real tables ([c2638d0](https://github.com/ramsesoriginal/lorenzo/commit/c2638d0368a657fae189f4061c9cb293b591b40e))
+* **brand:** the mascots, as web exports, and where the apps draw them (UI-H H5) ([b9da377](https://github.com/ramsesoriginal/lorenzo/commit/b9da3775d801dfa299d31b8ed437f6077cba2422))
+* **calendars,social:** a calendar's today, This month, and the strip's ticks in one read (UI-H H4c) ([95019f6](https://github.com/ramsesoriginal/lorenzo/commit/95019f67b8e27755fd327cfe0cf7f5983bd982ee))
+* **page-dom:** empty, loading and failed states follow ADR 0413 and D24 (UI-H H8) ([58bba45](https://github.com/ramsesoriginal/lorenzo/commit/58bba4575ef95a49cfdcefbe51244ab5c62177ab))
+
+
+### Bug Fixes
+
+* **beings,brand:** a being's avatar is not the brand's .avatar, and the inventory-web contexts are listed ([524c6ee](https://github.com/ramsesoriginal/lorenzo/commit/524c6ee8913f583b93de6740a32737eae4fc35fd))
+* **brand:** no app defines a brand class; the shell frame can fit the window ([0dbd5d7](https://github.com/ramsesoriginal/lorenzo/commit/0dbd5d7b8fb11de0e1d9a1ee71f8d52fee370763))
+
 ## [1.2.0](https://github.com/ramsesoriginal/lorenzo/compare/brand-v1.1.0...brand-v1.2.0) (2026-10-29)
 
 

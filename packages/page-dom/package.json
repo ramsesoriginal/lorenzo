@@ -2,7 +2,7 @@
   "name": "@lorenzo/page-dom",
   "private": true,
   "type": "module",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "The small DOM builders the Maps, Sessions and Social pages draw with: elements, fields, buttons, headings, cards, status lines and page states.",
   "exports": {
     ".": "./src/index.ts"
