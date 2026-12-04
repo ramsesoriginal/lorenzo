@@ -140,6 +140,44 @@ Verdicts: **Proto** is a prototype bug to fix (the design already says otherwise
 2. **Newspaper layout (F10).** (a) The look decides the layout, as now. (b) Each piece gets a slot (Lead, Column, Box, Full width), and pieces flow in outline order. (c) Free placement on a page. Recommended: **(b)**; (c) is a layout tool, which the RFC cut.
 3. **The issue's date (F11).** (a) An Edition gets its own in-world date (and number), and the newspaper look prints it under the shared masthead. (b) Each issue keeps its own copy of the masthead. (c) Placeholders in shared text that each edition fills (new syntax). Recommended: **(a)**; it fits L2 (a frozen in-world date) and needs no new syntax, though it adds a field to an Edition, so it needs its own ADR.
 
-## Next
+## Answers
 
-Fix every **Proto** and **Design** item in the prototype, then run the six personas again on the same tasks, and record the outcome here before the ADRs are written.
+The maintainer answered on 2026-12-04:
+
+1. **(b)**, as long as it stays minimal, responsive, accessible, fast and smooth; otherwise (a). It can, so (b) is built.
+   - The field keeps the source string and draws it formatted.
+   - Every source character stays in the page, and markup is hidden unless the cursor touches its mark, so nothing typed is ever changed or lost.
+   - The real editor needs one new export from `@lorenzo/lorenzoscript`: inline marks with their source positions.
+   - (a) stays as a preference: ⋯ then "Show markup in the paragraph you write in".
+2. **(b)**: each piece has a slot (Lead, Column, Box, Full width), and pieces flow in outline order.
+3. **(a)**: an Edition has its own number and in-world date, which the newspaper look prints under the shared masthead.
+
+## Round 1: what changed
+
+Every **Proto** and **Design** item above is now in the prototype, together with the three answers. The prototype was rewritten around three rules:
+
+- **Blocks keep their identity.** Each block has an id, so a change made in one place cannot hit another block (D1).
+- **One page history.** Undo covers text and structure together, and every step checks that it still applies (D1).
+- **A focus contract.** Every key, menu, dialog and place returns focus to where it was (B1).
+
+In five places, the prototype deliberately does something other than the verdict above:
+
+| #   | The verdict said                             | The prototype does                                                                                                                                                                                     | Why                                                                                                 |
+| --- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| A1  | A grip at 430                                | A "Paragraph" button at the start of the phone bar opens the block menu                                                                                                                                | A grip is for dragging; on a phone, the bar is already where the thumb is                           |
+| C6  | The bar flips below when it would cover text | The bar goes on whichever side covers fewer lines of text, and never under the head                                                                                                                    | Above and below often both cover a line; this picks the lesser                                      |
+| E4  | "Compare with…" asks which text              | The block menu has "History of this text…", which opens History for that text                                                                                                                          | Comparing copies already lives on the copy note; the block menu needed only this text's own history |
+| F2  | A reader picker in the Read head             | As decided. Share keeps saying who can read the work, while the Read line follows the chosen reader. At 1099 and below, Share moves into ⋯ while "Reading as" is shown, so Write and Read stay visible | Two different questions: who may read it, and how it looks to one of them                           |
+| C1  | Decide                                       | Answer 1(b), with (a) as a preference                                                                                                                                                                  | See the answers                                                                                     |
+
+The visual pass at every width and theme then found and fixed:
+
+- In the tome look, sidenotes did not show.
+- In Read, the focus mark drew a heavy box round the paragraph. It is now a bar in the margin.
+- On a phone, the "Shared with you" rows on Home squeezed their titles into one word per line.
+- On a tablet or phone, the Read head pushed the Write/Read switch out of view.
+- Two axe findings: button names that did not start with their visible words.
+
+## Round 2
+
+The six personas run again on the same tasks. Their outcome is recorded here before the ADRs are written.
