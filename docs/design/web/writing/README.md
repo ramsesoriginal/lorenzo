@@ -4,6 +4,10 @@ A fresh design of Lorenzo Writing, from the jobs people do there. The system it 
 
 Status: the brief is answered (WR1 to WR10), a direction is chosen, and the prototype is built, with the later slices of RFC 0047 drawn into it. Those slices are now built in the app, as the old one-page interface; [WR11](#wr11-what-the-built-features-changed-proposed) records where what was built differs from what was drawn, and what the design now says. The prototype and its screens are the drawing as it was before that and are not redrawn; WR11 wins where they differ.
 
+## The rework (RFC 0058)
+
+[RFC 0058](../../../rfcs/0058-the-writing-app-reworked.md) reworks this app's own interface. Its prototype, direction C ("the margin"), is in [`rework/`](rework/README.md); where it and the older drawing below differ, the rework is the current proposal.
+
 ## What the app is for
 
 Writing is a quiet place to write stories, books and game lore, starting with prose, pictures or an outline and adding structure only when it helps. The writing is the page; everything else is asked for. Sources: [the app's README](../../../../apps/writing/README.md), [RFC 0047](../../../rfcs/0047-lorenzo-writing.md), ADRs [0327](../../../adr/0327-lorenzo-writing.md) to [0329](../../../adr/0329-writing-screen-and-local-recovery.md), 0341 to 0348, 0374, 0378 to 0383, 0393 to 0398, 0429 to 0438 and 0478, and [v1.0.md](../../../../v1.0.md).
