@@ -273,7 +273,7 @@ function readLS(s, ctx) {
         const body = walk(n.kids);
         ctx.fn.push(body);
         const id = `fn-${ctx.key}-${k}`;
-        return `<button type="button" class="rw-fn" aria-expanded="false" aria-controls="${id}" aria-label="Note ${k}">${k}</button><span class="rw-fnote" id="${id}">${body}</span>`;
+        return `<button type="button" class="rw-fn" aria-expanded="false" aria-controls="${id}" aria-label="Note ${k}">${k}</button><span class="rw-fnote" id="${id}" data-n="${k}">${body}</span>`;
       })
       .join("");
   return walk(lsParse(s));
@@ -286,7 +286,19 @@ function liveHTML(s, sel, all, fnBase = 0) {
     nodes
       .map((n) => {
         if (n.k === "text") return esc(s.slice(n.from, n.to));
-        const open = all || (c !== null && c >= n.from && c <= n.to);
+        // A link clicked with the pointer stays formatted while its card is open; a key opens its markup.
+        const open =
+          all ||
+          (c !== null &&
+            c >= n.from &&
+            c <= n.to &&
+            !(n.k === "link" && RS.quietLink === n.from)) ||
+          // A selection inside a footnote's text opens the note, or the selected words could not show (N11).
+          (n.k === "fn" &&
+            sel &&
+            sel[0] !== sel[1] &&
+            sel[0] < n.close[0] &&
+            sel[1] > n.open[1]);
         const mk = (r) => `<span class="mk">${esc(s.slice(r[0], r[1]))}</span>`;
         const a = `data-m${open ? " data-open" : ""}`;
         const kids = walk(n.kids);
@@ -329,6 +341,9 @@ function plainMap(s) {
 }
 const plain = (s) => plainMap(s).text;
 const rwWords = (s) => (plain(String(s || "")).match(/\S+/g) || []).length;
+// A page counts its own words; a book or issue page, which has none of its own, counts everything in it (P3).
+const pageWords = () =>
+  RN(RS.node).blocks.length ? ownWords(RS.node) : allWords(RS.node);
 const ownWords = (id) =>
   RN(id).blocks.reduce(
     (n, b) => n + (b.t === "pic" ? 0 : rwWords(readSrc(b))),
@@ -764,6 +779,7 @@ function rwStrip() {
 /* ---------------------------------------------------------------- the shelf (Home) */
 const MASCOT = "../../../../../apps/brand/mascots/ui_empty-manuscript.png";
 function pShelfRW() {
+  clearErrors();
   if (RS.acct === "new") {
     return `<div class="rw-shelf"><div class="rw-new"><img src="${MASCOT}" alt="" width="200" height="150" class="rw-mascot">
       <h1 style="margin-bottom:0">Begin with a sentence</h1><p>A book opens at its first chapter, ready to type. You can add chapters, scenes and pictures as you go.</p>
@@ -868,6 +884,7 @@ function newBook() {
   openWork(id, id + "-1", true);
 }
 function openWork(id, node, focusText) {
+  clearErrors();
   RS.work = id;
   RS.node = node || firstLeaf(RWK().root);
   RS.mode = "write";
@@ -932,6 +949,7 @@ function rwMain() {
   $("#app").toggleAttribute("data-rw-focus", RS.focus);
   focusBar();
   sheets();
+  S.meta = metaRW(); // never stale after an undo or a change in place (P2, P6)
   updateStatus();
   rwStrip();
   phoneBar();
@@ -964,7 +982,7 @@ function writeHTML() {
   const isRoot = RS.node === w.root;
   const sub = [];
   if (nums[RS.node]) sub.push(esc(numLabel(RS.node, nums)));
-  sub.push(`<span class="num">${fmtN(ownWords(RS.node))} words</span>`);
+  sub.push(`<span class="num">${fmtN(pageWords())} words</span>`);
   if (w.id === "crier" && n.kind === "scene" && laterOn()) {
     if (n.byline !== undefined || n.slot)
       sub.push(
@@ -998,7 +1016,17 @@ function writeHTML() {
     : "";
   const issue =
     isRoot && n.kind === "edition" && w.id === "crier"
-      ? `<div class="rw-issue"><div class="row"><span class="lab">Number</span><b>${n.number || "—"}</b></div><div class="row"><span class="lab">In-world date</span><b>${esc(n.date || "Not set")}</b><button type="button" class="btn" data-rw="issue-date" data-fk="issue-date">${ic("kind-calendar")}${n.date ? "Change" : "Set the date"}</button></div><p class="t-meta muted">The newspaper look prints them under the shared masthead. Changing them changes only this issue.</p></div>`
+      ? `<div class="rw-issue"><div class="row"><span class="lab">Number</span><b>${n.number || "—"}</b></div><div class="row"><span class="lab">In-world date</span><b>${esc(n.date || "Not set")}</b><button type="button" class="btn" data-rw="issue-date" data-fk="issue-date">${ic("kind-calendar")}${n.date ? "Change" : "Set the date"}</button></div><p class="t-meta muted">The newspaper look prints them under the shared masthead. Changing them changes only this issue.</p>${
+          RWK().editions && RWK().editions.length > 1
+            ? `<div class="row"><span class="lab">Other issues</span>${RWK()
+                .editions.filter((e) => e !== RWK().root)
+                .map(
+                  (e) =>
+                    `<button type="button" class="btn btn--quiet" data-rw="open-issue" data-id="${e}">${esc(RN(e).title)}</button>`,
+                )
+                .join("")}</div>`
+            : ""
+        }</div>`
       : "";
   const titleOf = isRoot
     ? n.kind === "edition" && w.id !== "crier"
@@ -1059,7 +1087,7 @@ function altHead(b, read) {
     a = b.alts[v];
   return `<div class="rw-alt-h">${ic("fork")}<span class="lab">${esc(b.label)}</span><span class="grow"></span>
     <span class="rw-slot" role="group" aria-label="${esc(b.label)}: ${esc(a.name)}, ${v + 1} of ${b.alts.length}${v === b.chosen ? ", chosen" : ""}"><button type="button" data-rw="alt" data-d="-1" data-bid="${b.id}" data-fk="altp-${b.id}" aria-label="Previous alternative (${modKey} [)">${ic("previous")}</button><span class="nm">${esc(a.name)}</span><span class="cnt">${v + 1} of ${b.alts.length}</span><button type="button" data-rw="alt" data-d="1" data-bid="${b.id}" data-fk="altn-${b.id}" aria-label="Next alternative (${modKey} ])">${ic("next")}</button></span>
-    ${v === b.chosen ? `<span class="rw-chosen">${ic("select-item")}Chosen</span>` : `<button type="button" class="btn rw-use" data-rw="alt-use" data-bid="${b.id}" data-fk="altu-${b.id}">Use this one</button>`}
+    ${v === b.chosen ? `<span class="rw-chosen">${ic("select-item")}Chosen</span>` : `<span class="t-meta muted rw-chosenis">Chosen: ${esc(b.alts[b.chosen].name)}</span><button type="button" class="btn rw-use" data-rw="alt-use" data-bid="${b.id}" data-fk="altu-${b.id}">Use this one</button>`}
     ${read ? "" : `<button type="button" class="icon-btn" data-rw="alt-more" data-bid="${b.id}" data-fk="altm-${b.id}" aria-label="More for “${esc(b.label)}”" aria-haspopup="menu" data-keep-open>${ic("more")}</button>`}</div>`;
 }
 
@@ -1133,6 +1161,20 @@ function phoneBar() {
       "--kb",
       Math.max(0, innerHeight - vv.height - vv.offsetTop) + "px",
     );
+  // Toasts and Focus's way out sit above the bar, never under it (N4, N5).
+  const app = $("#app"),
+    rw = $("#rw");
+  if (!pb.hidden && rw) {
+    const top = pb.getBoundingClientRect().top;
+    app.style.setProperty(
+      "--pb-app",
+      Math.round(app.getBoundingClientRect().bottom - top) + "px",
+    );
+    app.style.setProperty(
+      "--pb-rw",
+      Math.round(rw.getBoundingClientRect().bottom - top) + "px",
+    );
+  }
 }
 function showFloat(force) {
   if (
@@ -1515,9 +1557,18 @@ document.addEventListener("pointerup", (e) => {
   if (!s) return;
   RS.caret[t.dataset.bid] = s;
   if (s[0] === s[1]) {
-    paintField(t, s);
     const l = e.target.closest && e.target.closest(".rw-link");
-    if (l && t.contains(l)) entryCard(l.dataset.entry, l, false);
+    const name = l && t.contains(l) ? l.dataset.entry : null;
+    const m = name
+      ? lsParse(srcOf(findBlock(t.dataset.bid).b)).find(
+          (x) => x.k === "link" && s[0] >= x.from && s[0] <= x.to,
+        )
+      : null;
+    RS.quietLink = m ? m.from : null;
+    paintField(t, s);
+    // The paint replaced the link's element: find the new one to place the card by.
+    const now = name && $$(".rw-link", t).find((x) => x.dataset.entry === name);
+    if (now) entryCard(name, now, false);
   }
 });
 function setCurrent(bid) {
@@ -1724,6 +1775,7 @@ function backAtStart(f) {
   });
 }
 function fieldKeys(e) {
+  RS.quietLink = null;
   if (e.target.matches("[data-rw-title]")) {
     if (e.key === "Enter") {
       e.preventDefault();
@@ -1743,13 +1795,26 @@ function fieldKeys(e) {
   const sel = selIn(t) || [0, 0];
   const mod = e.ctrlKey || e.metaKey;
   const k = e.key.toLowerCase();
+  // End goes past markup the browser cannot reach because it is hidden: a closing footnote, `**` or `]]`.
+  if (e.key === "End" && !mod && !e.shiftKey) {
+    setTimeout(() => {
+      const now = selIn(t);
+      if (!now || now[0] !== now[1]) return;
+      if (
+        /^(?:\*{1,3}|\]\]|\|[^\]]*\]\]|\^\[[\s\S]*\])+$/.test(s.slice(now[0]))
+      ) {
+        RS.caret[t.dataset.bid] = [s.length, s.length];
+        paintField(t, [s.length, s.length]);
+      }
+    }, 0);
+  }
   if (RS.comp) return;
   if (mod && !e.altKey && !e.shiftKey && (k === "b" || k === "i")) {
     e.preventDefault();
     wrapMark(t, k === "b" ? "**" : "*", sel);
     return;
   }
-  if (mod && !e.altKey && k === "k") {
+  if (mod && !e.altKey && !e.shiftKey && k === "k") {
     e.preventDefault();
     e.stopPropagation();
     thisIs(t, sel);
@@ -1863,7 +1928,7 @@ function countsSoon() {
     S.meta = metaRW();
     updateStatus();
     const sub = $(".rw-sub .num");
-    if (sub) sub.textContent = `${fmtN(ownWords(RS.node))} words`;
+    if (sub) sub.textContent = `${fmtN(pageWords())} words`;
     rwRail(true);
     if (RS.insp) rwInsp(true);
   }, 250);
@@ -1871,8 +1936,16 @@ function countsSoon() {
 
 /* ---- structural changes: in place, animated, pending where the server decides, one step each (M1, M7, D1) */
 function flip(update) {
-  const els = () => $$(".rw-row[data-id], .rw-block[data-bid], .rw-childrow");
-  const key = (el) => el.dataset.id || el.dataset.bid || el.textContent;
+  // A block is `display: contents`, so its children move, keyed by the block and their place in it (N6).
+  const els = () =>
+    $$(".rw-row[data-id], .rw-block[data-bid] > *, .rw-childrow");
+  const key = (el) => {
+    const b =
+      el.parentElement && el.parentElement.closest(".rw-block[data-bid]");
+    if (b && el.parentElement === b)
+      return b.dataset.bid + ":" + [...b.children].indexOf(el);
+    return el.dataset.id || el.dataset.bid || el.textContent;
+  };
   const first = new Map(
     els().map((el) => [key(el), el.getBoundingClientRect()]),
   );
@@ -1986,7 +2059,7 @@ function makeChapter(bid) {
       delete RW.nodes[id];
     },
     ok: () => RW.nodes[id] && !RN(id).children.length && parentOfN(id),
-    text: "Its text, notes and history go with it. Rename it in the outline.",
+    text: `Its text, notes and history go with it. It sits after “${RN(host.p).children[host.i] ? RN(RN(host.p).children[host.i]).title : RN(host.p).title}” in the outline, where you can move or rename it.`,
     focus: () => ({ k: "row", id }),
     undoFocus: () => ({ k: "b", id: bid }),
   });
@@ -2255,7 +2328,12 @@ function whoCanSee(target) {
         r.members && r.members.length
           ? r.members.map((m) => RD(m).name).join(", ") +
             (r.note ? ` (${r.note})` : "")
-          : r.note || (k === "gm" ? "Only you" : ""),
+          : r.note ||
+            (k === "gm"
+              ? RWK().mine
+                ? "Only you, as the GM"
+                : "The table’s GM, and you"
+              : ""),
       ]),
   ];
   const curA = (obj.aud || [])[0] || "";
@@ -2464,7 +2542,11 @@ function headClick(a) {
   } else if (k === "focus-contents") contentsMenu(a);
   else if (k === "rev-name") nameVersion();
   else if (k === "restore") restoreWords();
-  else if (k === "replace") replaceAll();
+  else if (k === "open-issue") {
+    RWK().root = a.dataset.id;
+    rwRail();
+    openNode(a.dataset.id, true);
+  } else if (k === "replace") replaceAll();
   else if (k === "hist-view") {
     RS.histView = a.dataset.v;
     rwMain();
@@ -2834,6 +2916,7 @@ function nodeMove(title, id, put, o = {}) {
   const from = parentOfN(id);
   let to = null;
   op(title, {
+    text: "Only its place changed: its words are as they were.",
     ...o,
     run: () => {
       const p = parentOfN(id);
@@ -2922,9 +3005,10 @@ function rwRowMenu(anchor, id) {
                 icon: "copy",
                 fn: () => newIssue(),
               },
-              ...(w.editions.length > 1
+              ...(w.editions.length
                 ? [
                     { sep: true },
+                    { label: "Issues", heading: true },
                     ...w.editions.map((e) => ({
                       label: RN(e).title,
                       check: e === w.root,
@@ -3007,7 +3091,7 @@ function rwRowMenu(anchor, id) {
         : []),
       { sep: true },
       {
-        label: "Remove from the outline",
+        label: "Take out of the outline (keeps the text)",
         icon: "unassign",
         danger: true,
         fn: () => {
@@ -3073,7 +3157,9 @@ function addChapter(parent, at) {
       !RN(id).children.length &&
       RN(id).blocks.every((b) => !srcOf(b)) &&
       RN(id).title === `Untitled ${ch}`,
-    text: "Type its title.",
+    text: sheet
+      ? "Its row is selected: Enter opens it to type its title."
+      : "Type its title.",
     focus: () => (sheet ? { k: "row", id } : { k: "title" }),
   });
   if (!sheet)
@@ -3129,7 +3215,7 @@ function newIssue() {
       RS.node = oldRoot;
     },
     ok: () => !!RW.nodes[id],
-    text: `Shared with Issue ${from.number}: the masthead. Copied: ${from.children.filter((c) => !RN(c).shared).length} pieces, which you can change without touching Issue ${from.number}. It starts private. Set its date here.`,
+    text: `Shared with Issue ${from.number}: the masthead. Copied: ${from.children.filter((c) => !RN(c).shared).length} pieces, which you can change without touching Issue ${from.number}. It starts private. Set its date here. Issue ${from.number} stays as it was: the issue’s ⋯ in the outline lists every issue.`,
     focus: () => ({ k: "fk", key: "issue-date" }),
   });
 }
@@ -3171,7 +3257,11 @@ function railJoin(id) {
   const p = parentOfN(id);
   const ch = childWord();
   if (p.i === 0) {
-    oneToast({ title: "Nothing above to join with" });
+    oneToast({
+      kind: "error",
+      title: "Not joined",
+      text: `“${RN(id).title}” is the first in its level: there is nothing above it to join with.`,
+    });
     return;
   }
   const above = RN(p.p).children[p.i - 1];
@@ -3199,7 +3289,7 @@ function railJoin(id) {
             nb = RN(above).blocks.length,
             nc = RN(above).children.length;
           const node = RN(id);
-          op(`Joined two ${ch}s`, {
+          op(`Joined “${RN(id).title}” into “${RN(above).title}”`, {
             pending: null,
             run: () => {
               RN(above).blocks.push(...node.blocks);
@@ -3284,6 +3374,7 @@ function railKeys(e) {
   }
 }
 function openNode(id, focusText) {
+  clearErrors();
   RS.node = id;
   RS.place = null;
   RS.cur = null;
@@ -3442,18 +3533,26 @@ const defaultReader = () =>
 function printDialog() {
   openDialog({
     title: "Print",
-    body: `<p class="t-meta muted" style="margin-top:0">As Read shows it, with its look, for the reader you choose. Passages for other people are left out, and nothing shows they are missing.</p><div class="rw-form"><label>For${readersSelect("rw-pfor", defaultReader())}</label><label>Paper<select class="input"><option>A4</option><option>US Letter</option><option>A5</option></select></label><label>Margins<select class="input"><option>Normal</option><option>Narrow</option><option>Wide</option></select></label><label class="rw-opt"><input type="checkbox" checked> Page numbers and running heads</label></div>`,
+    body: `<p class="t-meta muted" style="margin-top:0">As Read shows it, with its look, for the reader you choose. Passages for other people are left out, and nothing shows they are missing.</p><div class="rw-form"><label>For${readersSelect("rw-pfor", defaultReader())}</label><label>Paper<select class="input"><option>A4</option><option>US Letter</option><option>A5</option></select></label><label>Margins<select class="input"><option>Normal</option><option>Narrow</option><option>Wide</option></select></label><label class="rw-opt"><input type="checkbox" ${RWK().look === "front" ? "" : "checked"}> Page numbers and running heads</label></div>`,
     actions: [
       { label: "Cancel" },
       {
         label: "Print…",
         kind: "primary",
         fn: (d) => {
+          // Print what Read shows, for that reader: switch to Read, then the browser prints it.
           const r = $("#rw-pfor", d).value;
-          oneToast({
-            title: "The browser’s print dialog opens",
-            text: `For ${RD(r).name}.`,
-          });
+          const back = { mode: RS.mode, readAs: RS.readAs };
+          RS.mode = "read";
+          RS.readAs = r;
+          RS.place = null;
+          rwMain();
+          setTimeout(() => {
+            window.print();
+            RS.mode = back.mode;
+            RS.readAs = back.readAs;
+            rwMain();
+          }, 50);
         },
       },
     ],
@@ -3693,6 +3792,7 @@ function toggleSource() {
   say(RS.source ? "Source: every paragraph as you wrote it" : "Formatted");
 }
 function openPlace(p) {
+  RS.lastPi = null;
   const d = focusDesc();
   if (d && d.k === "b") RS.caret[d.id] = d.sel;
   RS.place = p;
@@ -3723,7 +3823,7 @@ function rwInsp(keep) {
   el.hidden = !RS.insp;
   if (!RS.insp) return;
   const n = RN(RS.node);
-  const own = ownWords(RS.node);
+  const own = pageWords();
   const goal = 1500;
   const f = keep ? focusDesc() : null;
   const linked = Object.keys(RW.entries).filter((k) =>
@@ -3994,7 +4094,12 @@ function bindReadOrPlace() {
         !s.isCollapsed &&
         $("#rw-old") &&
         $("#rw-old").contains(s.anchorNode);
-      if (btn) setDisabled(btn, !ok, "Select words in the older version first");
+      if (btn)
+        setDisabled(
+          btn,
+          !ok && typeof RS.lastPi !== "number",
+          "Select words in the older version first",
+        );
     };
     RS.selWatch = upd;
     upd();
@@ -4112,7 +4217,7 @@ function placeHTML() {
       `<select class="input" data-pick="${side}" data-fk="sel-${side}" aria-label="${side === "histA" ? "Older version" : "Newer version"}">${vs.map((v, i) => `<option value="${i}" ${i === val ? "selected" : ""}>${esc(v.name ? `${v.name} (${v.at})` : v.at)}${v.who !== "You" ? ` · ${esc(v.who)}` : ""}</option>`).join("")}</select>`;
     const view = RS.histView;
     const panes = wide
-      ? `<div class="rw-two"><div><h2>${esc(lab(A))}</h2><div class="rw-diff" id="rw-old">${d.left}</div></div><div><h2>${esc(lab(B))}</h2><div class="rw-diff">${d.right}</div></div></div>`
+      ? `<div class="rw-two"><div><h2>${esc(lab(A))}</h2><div class="rw-diff" id="rw-old">${oldCol(d.left)}</div></div><div><h2>${esc(lab(B))}</h2><div class="rw-diff">${d.right}</div></div></div>`
       : `<div class="seg" role="group" aria-label="Show">${[
           ["changes", "Changes"],
           ["old", "Older"],
@@ -4124,10 +4229,10 @@ function placeHTML() {
           )
           .join(
             "",
-          )}</div><div class="rw-diff" ${view === "old" ? 'id="rw-old"' : ""}>${view === "old" ? d.left : view === "new" ? d.right : d.one}</div>`;
+          )}</div><div class="rw-diff" ${view === "old" ? 'id="rw-old"' : ""}>${view === "old" ? oldCol(d.left) : view === "new" ? d.right : d.one}</div>`;
     return `${headHTML()}<div class="rw-place"><h1 ${first}>History of “${esc(RN(RS.node).title)}”</h1><p class="sub">Every saved version, as written: markup and footnotes included. Removed words are struck through, added words underlined.</p>
       <div class="rw-cmp"><label>Compare ${sel("histA", A)}</label><label>with ${sel("histB", B)}</label></div>
-      <div class="rw-acts">${RS.naming ? `<label class="rw-namefield">Name<input class="input" id="rw-revname" value="${esc(vs[A].name)}" data-fk="revname" placeholder="Before the ledger scene"></label>` : `<button type="button" class="btn btn--quiet" data-rw="rev-name" data-fk="rev-name" ${vs[A].src === null ? "disabled" : ""}>${ic("edit")}${vs[A].name ? "Rename this version" : "Name this version"}</button>`}<button type="button" class="btn" data-rw="restore" data-fk="restore">${ic("history")}Restore the selected words</button><span class="t-meta muted">Select words in the older version to restore the paragraphs they are in.</span></div>
+      <div class="rw-acts">${RS.naming ? `<label class="rw-namefield">Name<input class="input" id="rw-revname" value="${esc(vs[A].name)}" data-fk="revname" placeholder="Before the ledger scene"></label>` : `<button type="button" class="btn btn--quiet" data-rw="rev-name" data-fk="rev-name" ${vs[A].src === null ? "disabled" : ""}>${ic("edit")}${vs[A].name ? "Rename this version" : "Name this version"}</button>`}<button type="button" class="btn" data-rw="restore" data-fk="restore">${ic("history")}Restore the selected words</button><span class="t-meta muted">Select words in the older version, or Tab to one of its paragraphs, to restore the paragraphs they are in.</span></div>
       ${panes}</div>`;
   }
   if (RS.place === "compare") {
@@ -4162,7 +4267,7 @@ function placeHTML() {
     <div class="form"><div class="form-sec"><div><h2 class="t-heading">Numbering</h2><p class="t-meta muted">Each level, its style and the words before the number. Numbers restart inside each level above.</p></div><div class="rw-numtable" role="table" aria-label="Numbering">${lv
       .map(
         (l, i) =>
-          `<div role="row" class="rw-numrow"><span role="cell">${l}</span><label role="cell">Style<select class="input" data-num="${i}" data-k="style">${[
+          `<div role="row" class="rw-numrow"><span role="cell">${l}</span><label role="cell">Style<select class="input" data-num="${i}" data-k="style" data-fk="num-${i}-style">${[
             ["1", "1, 2, 3"],
             ["I", "I, II, III"],
             ["A", "A, B, C"],
@@ -4176,11 +4281,11 @@ function placeHTML() {
             )
             .join(
               "",
-            )}</select></label><label role="cell">Before it<input class="input" data-num="${i}" data-k="prefix" value="${esc(RS.num[i].prefix)}" placeholder="Chapter "></label></div>`,
+            )}</select></label><label role="cell">Before it<input class="input" data-num="${i}" data-k="prefix" data-fk="num-${i}-prefix" value="${esc(RS.num[i].prefix)}" placeholder="none"></label></div>`,
       )
       .join(
         "",
-      )}<p class="t-meta muted">Example: ${esc((RS.num[0].prefix || "") + numFmt(2, RS.num[0].style))}${RS.num[1].style !== "none" ? esc(`, ${RS.num[1].prefix || ""}${numFmt(2, RS.num[0].style)}.${numFmt(1, RS.num[1].style)}`) : ""}</p></div></div>
+      )}<p class="t-meta muted rw-numexample" aria-live="polite">${esc(numExample())}</p></div></div>
     <div class="form-sec"><div><h2 class="t-heading">Contents</h2><p class="t-meta muted">A list made from the outline, at the start.</p></div><div><label class="rw-opt"><input type="checkbox" checked> Show a contents list, two levels deep</label></div></div>
     <div class="form-sec"><div><h2 class="t-heading">Editions</h2><p class="t-meta muted">Another edition is an independent copy with its own words, outline and in-world date. It starts private.</p></div><div><button type="button" class="btn">${ic("copy")}Make another edition</button></div></div></div></div>`;
 }
@@ -4188,10 +4293,14 @@ document.addEventListener("change", (e) => {
   const n = e.target.closest && e.target.closest("[data-num]");
   if (!n || RS.place !== "settings") return;
   RS.num[+n.dataset.num][n.dataset.k] = n.value;
+  // Only the rail and the example change; the control keeps focus, so arrows keep choosing (P2).
   rwRail();
-  rwMain();
-  restoreFocus({ k: "fk", key: "place-first" });
+  const ex = $(".rw-numexample");
+  if (ex) ex.textContent = numExample();
 });
+function numExample() {
+  return `Example: ${(RS.num[0].prefix || "") + numFmt(2, RS.num[0].style)}${RS.num[1].style !== "none" ? `, ${RS.num[1].prefix || ""}${numFmt(2, RS.num[0].style)}.${numFmt(1, RS.num[1].style)}` : ""}`;
+}
 function nameVersion() {
   RS.naming = true;
   rwMain();
@@ -4210,10 +4319,41 @@ function saveVersionName(v) {
   oneToast({ title: v.trim() ? `Named “${v.trim()}”` : "Name removed" });
   restoreFocus({ k: "fk", key: "rev-name" });
 }
-function restoreWords() {
+/* the older version: each paragraph can be reached by Tab, and Enter restores it (keyboard path, P2) */
+const oldCol = (h) =>
+  h.replace(
+    /<p data-pi="(\d+)">/g,
+    (m, k) =>
+      `<p data-pi="${k}" tabindex="0" aria-label="Paragraph ${+k + 1} of the older version. Enter restores it.">`,
+  );
+document.addEventListener("keydown", (e) => {
+  const p = e.target.closest && e.target.closest("#rw-old [data-pi]");
+  if (p && e.key === "Enter") {
+    e.preventDefault();
+    restoreWords(+p.dataset.pi);
+  }
+});
+document.addEventListener("focusin", (e) => {
+  const p = e.target.closest && e.target.closest("#rw-old [data-pi]");
+  if (!p) return;
+  RS.lastPi = +p.dataset.pi;
+  const b = $('[data-rw="restore"]');
+  if (b) setDisabled(b, false);
+});
+function restoreWords(only) {
   const s = getSelection();
   const old = $("#rw-old");
-  if (!s.rangeCount || s.isCollapsed || !old || !old.contains(s.anchorNode)) {
+  if (
+    typeof only !== "number" &&
+    (!s.rangeCount || s.isCollapsed || !old || !old.contains(s.anchorNode)) &&
+    old &&
+    typeof RS.lastPi === "number"
+  )
+    only = RS.lastPi;
+  if (
+    typeof only !== "number" &&
+    (!s.rangeCount || s.isCollapsed || !old || !old.contains(s.anchorNode))
+  ) {
     oneToast({
       kind: "error",
       title: "Nothing selected",
@@ -4227,8 +4367,14 @@ function restoreWords() {
         dataset: { pi: 0 },
       }
     ).dataset.pi;
-  const a = Math.min(pi(s.anchorNode), pi(s.focusNode)),
-    z = Math.max(pi(s.anchorNode), pi(s.focusNode));
+  const a =
+      typeof only === "number"
+        ? only
+        : Math.min(pi(s.anchorNode), pi(s.focusNode)),
+    z =
+      typeof only === "number"
+        ? only
+        : Math.max(pi(s.anchorNode), pi(s.focusNode));
   const vs = versions(RS.node);
   const oldParas = (
     vs[Math.min(RS.histA, vs.length - 1)].src || nodeSrc(RS.node)
@@ -4347,24 +4493,42 @@ function replaceAll() {
       });
     return [b, before, s, b.t === "alt" ? viewIdx(b) : null];
   });
+  // A named version is saved first, for every text changed (M15), so History can always bring it back.
+  const nodes = [...new Set(Object.keys(by).map((bid) => findBlock(bid).node))];
+  const saved = nodes.map((id) => [
+    id,
+    {
+      at: "Just now",
+      who: "You",
+      name: `Before replacing “${RS.findQ}”`,
+      src: nodeSrc(id),
+    },
+  ]);
   op(
     `Replaced “${RS.findQ}” ${hits.length} ${hits.length === 1 ? "time" : "times"}`,
     {
-      run: () =>
+      run: () => {
+        saved.forEach(([id, v]) => versions(id).splice(1, 0, v));
         changes.forEach(([b, , s, v]) => {
           if (v !== null) RS.view[b.id] = v;
           setSrc(b, s);
-        }),
-      undo: () =>
+        });
+      },
+      undo: () => {
+        saved.forEach(([id, v]) => {
+          const vs = versions(id);
+          if (vs.includes(v)) vs.splice(vs.indexOf(v), 1);
+        });
         changes.forEach(([b, o, , v]) => {
           if (v !== null) RS.view[b.id] = v;
           setSrc(b, o);
-        }),
+        });
+      },
       ok: () =>
         changes.every(
           ([b, , s, v]) => (v !== null ? b.alts[v].src : b.src) === s,
         ),
-      text: "One step: Undo puts every one back.",
+      text: "One step: Undo puts every one back, and History keeps the text from before.",
       focus: () => ({ k: "fk", key: "replace" }),
     },
   );
@@ -4404,7 +4568,17 @@ function resolveConflict(v) {
 
 /* ---------------------------------------------------------------- the status bar: the count opens Count (Q3), links here */
 function metaRW() {
-  return `${fmtN(ownWords(RS.node))} words`;
+  // In Read as another reader, the count is what that reader reads (P6).
+  if (RS.mode === "read" && RS.readAs !== "you" && laterOn()) {
+    const n = RN(RS.node).blocks.reduce(
+      (t, b) =>
+        t +
+        (b.t === "pic" || !canSee(b.aud, RS.readAs) ? 0 : rwWords(readSrc(b))),
+      0,
+    );
+    return `${fmtN(n)} words as ${RD(RS.readAs).name} reads it`;
+  }
+  return `${fmtN(pageWords())} words`;
 }
 function decorateStatus() {
   if (cur().name !== "w") return;
@@ -4445,7 +4619,19 @@ function decorateStatus() {
 /* ---------------------------------------------------------------- menus fit the window and scroll inside themselves (C12) */
 const _openMenu = openMenu;
 openMenu = function (anchor, items, o) {
+  // The shell gives focus back to the opener when a menu closes. When that is a paragraph, the
+  // browser puts the caret at its start; put it back where it was before the chosen entry runs.
+  const d = focusDesc();
   _openMenu(anchor, items, o);
+  if (d && d.k === "b" && d.sel) {
+    const prev = OV.onClose;
+    OV.onClose = () => {
+      RS.caret[d.id] = d.sel;
+      const t = $(`.rw-text[data-bid="${d.id}"]`);
+      if (t && document.activeElement === t) paintField(t, d.sel);
+      if (prev) prev();
+    };
+  }
   const m = $("#menu");
   if (m.classList.contains("as-sheet")) return;
   m.style.maxHeight = "";
@@ -4486,7 +4672,10 @@ document.addEventListener(
         $$(".rw-float").forEach((x) => x.remove());
         return;
       }
-      if (RS.insp && W() <= 1199) {
+      if (
+        RS.insp &&
+        (W() <= 1199 || $(".rw-insp").contains(document.activeElement))
+      ) {
         e.preventDefault();
         toggleInsp();
         return;
@@ -4643,6 +4832,66 @@ palActions = function () {
             icon: "undo",
             kbd: `${modKey} Z`,
             run: () => undoLast(),
+          },
+        ]
+      : []),
+    // The paragraph being written and the chapter being shown: the block menu's and the row menu's actions (P2)
+    ...(RS.mode === "write" && !RS.place && RS.cur && findBlock(RS.cur)
+      ? [
+          ...[1, 2, 3].map((lv) => ({
+            name: `Make it a heading, level ${lv}`,
+            icon: "heading",
+            kbd: `${modKey} Alt ${lv}`,
+            run: () => setBlockType(RS.cur, "h", lv),
+          })),
+          {
+            name: "Make it a paragraph",
+            icon: "heading",
+            kbd: `${modKey} Alt 0`,
+            run: () => setBlockType(RS.cur, "p"),
+          },
+          {
+            name: "Move this paragraph up",
+            icon: "up",
+            kbd: "Alt ↑",
+            run: () =>
+              moveBlock(
+                RS.cur,
+                Math.max(0, findBlock(RS.cur).i - 1),
+                RS.caret[RS.cur],
+              ),
+          },
+          {
+            name: "Move this paragraph down",
+            icon: "down",
+            kbd: "Alt ↓",
+            run: () =>
+              moveBlock(RS.cur, findBlock(RS.cur).i + 1, RS.caret[RS.cur]),
+          },
+          {
+            name: "Split the paragraph at the cursor",
+            icon: "split",
+            run: () => splitHere(RS.cur),
+          },
+        ]
+      : []),
+    ...(RS.node !== w.root
+      ? [
+          {
+            name: `Move “${RN(RS.node).title}” up in the outline`,
+            icon: "up",
+            run: () => railMove(RS.node, -1),
+          },
+          {
+            name: `Move “${RN(RS.node).title}” down in the outline`,
+            icon: "down",
+            run: () => railMove(RS.node, 1),
+          },
+          {
+            name: `Join “${RN(RS.node).title}” with the one above`,
+            icon: "merge",
+            kbd: `${modKey} J`,
+            run: () => railJoin(RS.node),
           },
         ]
       : []),
@@ -4828,3 +5077,8 @@ window.PROTO_CLICK = (k, v) => {
   }
   return false;
 };
+
+/* An error message belongs to the place it happened: leaving that place clears it (N8). */
+function clearErrors() {
+  $$('.toast[data-kind="error"]').forEach((t) => dismiss(t, true));
+}

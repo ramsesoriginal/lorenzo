@@ -180,4 +180,75 @@ The visual pass at every width and theme then found and fixed:
 
 ## Round 2
 
-The six personas run again on the same tasks. Their outcome is recorded here before the ADRs are written.
+The six personas ran again on the same tasks, on the prototype as described in Round 1. Their reports are in [persona-check/](persona-check/), as `P1-round-2.md` to `P6-round-2.md`.
+
+### Verdicts
+
+All six would switch.
+
+| Persona   | Round 1 findings, rechecked       | Would switch         | What still stopped them                                                                                               |
+| --------- | --------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| P1 Maren  | 11 fixed, 2 partly, 2 still there | Yes                  | A click on a name opened no card                                                                                      |
+| P2 Ilse   | 10 fixed, 7 partly, 1 still there | Yes                  | Ctrl+Shift+K in text; History needed a mouse; the numbering select lost focus                                         |
+| P3 Tobi   | 11 fixed, 3 partly                | Yes                  | Books have no picture, map or page numbers (S4)                                                                       |
+| P4 Sanne  | 11 fixed, 2 partly                | Yes                  | Issue 14 could not be reached after "New issue"; no print stylesheet                                                  |
+| P5 Kai    | 15 fixed, 6 partly, 3 still there | Yes, at 1440 and 834 | On the phone: Details 32px wide, Leave focus and toasts under the phone bar. Everywhere: Split from the keyboard menu |
+| P6 Rafael | 9 fixed, 8 partly                 | Yes                  | Leave focus under the phone bar; Split from the keyboard menu                                                         |
+
+### New findings, with what happened to each
+
+**Fixed in the prototype:**
+
+| Finding                                                                    | Who    | Fix                                                                                                                                                             |
+| -------------------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Details was 32px wide at 430                                               | P5     | It is a full-width bottom sheet                                                                                                                                 |
+| Leave focus and toasts sat under the phone bar                             | P5, P6 | Both sit above the bar. While a sheet or Focus is open, toasts move to the top                                                                                  |
+| Split from the keyboard menu always refused                                | P5, P6 | Closing a menu puts the caret back where it was                                                                                                                 |
+| A click on a linked name opened no card                                    | P1, P5 | A click opens the card, and the name stays formatted until you type                                                                                             |
+| Ctrl+Shift+K in text opened the link picker                                | P2     | It opens the palette everywhere                                                                                                                                 |
+| History's older version needed a mouse                                     | P2     | Its paragraphs take focus; Enter restores one                                                                                                                   |
+| The numbering select threw focus to the title                              | P2     | Changing a setting no longer re-draws the dialog; an example line shows the result                                                                              |
+| Esc did not close Details at 1440                                          | P2, P5 | Esc closes it at every width                                                                                                                                    |
+| End stopped before a hidden footnote                                       | P2, P5 | End goes past closing markup                                                                                                                                    |
+| Issue 14 was hidden after "New issue"                                      | P4     | The issue's ⋯ lists every issue, and an issue's page lists the others                                                                                           |
+| No print stylesheet                                                        | P4     | Print shows only the page, in Read, for the chosen reader; each chapter starts a page and a newspaper piece never breaks. "Page numbers" is off for a newspaper |
+| End-of-chapter notes had no numbers                                        | P2, P3 | Numbered, in Read and in the margin                                                                                                                             |
+| Replace all saved no version                                               | P2     | It saves a named version of each text it changed                                                                                                                |
+| The count went stale after Ctrl+Z, and counted hidden passages             | P6     | The count follows undo; Reading as counts what that reader sees                                                                                                 |
+| A refused join showed a success tick                                       | P6     | It is an error message saying why                                                                                                                               |
+| Error messages stayed across pages                                         | P5     | They close when you open another page                                                                                                                           |
+| A Find hit inside a footnote selected nothing                              | P5     | The words are selected                                                                                                                                          |
+| Block moves jumped                                                         | P5     | They animate as rail moves do, unless reduced motion is set                                                                                                     |
+| Touch targets under 44px; keycaps on a phone; every grip shown on a tablet | P3, P5 | 44px under a coarse pointer; keycaps hidden; only the current block's grip                                                                                      |
+| The palette lacked structure actions                                       | P2     | Headings, paragraph moves, split, and outline moves and joins are in it                                                                                         |
+| "GM only: Only you" for a player                                           | P3     | "The table’s GM, and you"                                                                                                                                       |
+| No cue for the chosen alternative while browsing                           | P6     | "Chosen: Pleading" beside "Use this one"                                                                                                                        |
+| "Make a Chapter" moved the paragraph without saying where                  | P6     | Its message says where the chapter sits                                                                                                                         |
+| The phone said "Type its title" with nothing focused                       | P3     | The message says the row is selected and Enter opens it                                                                                                         |
+| The book page counted "0 words"                                            | P6     | A page with no text of its own counts its chapters                                                                                                              |
+
+**Not reproduced:** P1 saw `****` left in a word after Ctrl+B with nothing selected, then Ctrl+Z. The same steps undo cleanly in the prototype. It is kept as a test case for the editor.
+
+**Known, and left for later:**
+
+| Finding                                                     | Who    | Where it goes                                                   |
+| ----------------------------------------------------------- | ------ | --------------------------------------------------------------- |
+| Pictures, maps, page numbers and running heads in the looks | P3, P4 | S4                                                              |
+| Several readers per passage, and characters as readers      | P6     | S3                                                              |
+| Cross-references to chapters                                | P2     | S9                                                              |
+| Part, unnumbered rows and contents depth in numbering       | P2     | A follow-up to M16                                              |
+| Compare in three or four columns; a new copy from Compare   | P6     | A follow-up to M14                                              |
+| A list of recent undo steps                                 | P6     | S2                                                              |
+| Find in titles                                              | P2     | A follow-up to M15                                              |
+| Swipe to turn a page in Focus                               | P6     | A follow-up to M18                                              |
+| Balanced newspaper columns; a day picker for the issue date | P4     | S4; the period picker of ADR 0323                               |
+| A footnote icon other than x²                               | P3     | No clearer icon was found; the label and tooltip say "Footnote" |
+| The entry card covers the line below                        | P1     | M11, in the implementation                                      |
+| Toasts over the text at 1440; axe `region` on menus         | P2, P5 | The shell (D4)                                                  |
+| Words: Look, Style, Edition, Scene, Nest, Lift              | P1, P3 | M20, in the implementation's copy pass                          |
+
+### Checked again after the fixes
+
+- The 34 scripted checks pass, with no console errors.
+- Scripted checks of the fixes: split from the keyboard menu, the card on click, Find in a footnote, the phone bar with toasts, Focus and Details.
+- axe-core at 1440, 834 and 430 finds only the accepted `page-has-heading-one` behind a sheet at 834.

@@ -65,4 +65,4 @@ The ⋯ menu's "Show markup in the paragraph you write in" turns on the other wa
 - None has axe-core violations (WCAG 2.1 AA rules), apart from one moderate best-practice item. While the outline or Details is open as a sheet at 834, the page behind it is inert, so axe finds no level-one heading. This is deliberate: the sheet is modal.
 - A scripted run of 34 checks passes. It covers the keyboard path, focus after every action, undo and Find.
 
-**Persona checks:** the six personas used the prototype hands-on. Their findings, what happened to each, and the second round are in the [persona check](persona-check.md).
+**Persona checks:** the six personas used the prototype hands-on. Their findings, what happened to each, and the second round are in the [persona check](persona-check.md). After round 2 all six would switch; the blockers they still found are fixed, and what is left for later is listed there with where it goes.

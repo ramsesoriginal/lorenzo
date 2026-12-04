@@ -70,7 +70,8 @@ The head's back arrow leaves the place, not the work, and a place's title takes 
 
 - The looks are Plain, Book, Tome, Scroll and Newspaper. Tome puts its notes in the margin from 1100px.
 - Footnotes open in place, and each chapter ends with its notes.
-- Focus (Ctrl+Shift+F) hides the chrome, turns pages with the arrows, Space and swipe, and keeps a "Leave focus" button that fades in on any pointer or touch.
+- Focus (Ctrl+Shift+F) hides the chrome, turns pages with the arrows and Space, and keeps a "Leave focus" button that fades in on any pointer or touch. On a phone it sits above the docked bar. Swipe to turn a page comes later.
+- Print (Ctrl+P) prints Read for a chosen reader and nothing else of the screen: each chapter starts a page, and a newspaper piece is never split across pages.
 
 **Home** shows the person's own works first, then "Shared with you" below. Continue is its first row. A new account sees the empty-manuscript mascot and "Write a book".
 

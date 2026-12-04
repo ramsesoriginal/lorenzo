@@ -1833,6 +1833,8 @@
     width: min(320px, 86%);
   }
   .rw-insp:not([hidden]) {
+    /* An absolute grid child is placed in its own grid area: span the whole page, not the empty third column (N1). */
+    grid-column: 1 / -1;
     top: auto;
     left: 0;
     width: auto;
@@ -1946,7 +1948,32 @@
   }
 }
 .app[data-rw-bar] .toasts {
-  bottom: 128px;
+  bottom: calc(var(--pb-app, 128px) + 8px);
+}
+.app[data-rw-bar] .rw-focusbar {
+  bottom: calc(var(--pb-rw, 72px) + 8px);
+}
+/* A toast never covers a sheet's buttons: while a dialog or sheet is open on a phone, toasts go to the top. */
+@container shell (max-width: 720px) {
+  .app:has(
+      .dialog[data-open],
+      .menu.as-sheet[data-open],
+      .rw-insp:not([hidden])
+    )
+    .toasts,
+  .app[data-rw-focus] .toasts {
+    top: 56px;
+    bottom: auto;
+  }
+  /* Focus on a phone: room below the last line for the way out */
+  .app[data-rw-focus] .rw-sheet,
+  .app[data-rw-focus] .rw-read {
+    padding-bottom: 160px;
+  }
+}
+/* Focus: its two buttons are full touch targets */
+.rw-focusbar .btn {
+  min-height: var(--tap);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2008,4 +2035,114 @@
   .rw-readas .icon:last-child {
     display: none;
   }
+}
+
+/* Print: the page as Read shows it, and nothing of the app around it (P4). Print switches to Read first. */
+@media print {
+  .proto-bar,
+  .hdr,
+  .strip,
+  .status,
+  .tabbar,
+  .savebar,
+  .toasts,
+  .scrim,
+  .ov,
+  .rw-rail,
+  .rw-head,
+  .rw-insp,
+  .rw-phonebar,
+  .rw-focusbar,
+  .rw-scrim,
+  .rw-lg,
+  .reading-as,
+  .rw-ralt .rw-alt-h {
+    display: none !important;
+  }
+  html,
+  body,
+  .frame,
+  .app,
+  #shell-inert,
+  .main,
+  .rw,
+  #rw-scroll {
+    display: block !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    position: static !important;
+    background: #fff !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    width: auto !important;
+  }
+  .rw-paper,
+  .rw-read {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  .rw-read .rw-chapter {
+    break-before: page;
+  }
+  .rw-read .rw-chapter:first-child,
+  .rw-paper .rw-chapter {
+    break-before: auto;
+  }
+  .np .piece {
+    break-inside: avoid;
+  }
+}
+
+/* Touch: every remaining target reaches 44px, and keys are not printed where there is no keyboard (N10, P3) */
+@media (pointer: coarse) {
+  .rw-plus,
+  .rw-opt,
+  .rw-insp .row .btn,
+  .rw-shelf .seg button,
+  .rw-focusbar .btn {
+    min-height: 44px;
+  }
+  .rw-insp .row .btn {
+    min-width: 44px;
+  }
+  .rw-fn {
+    position: relative;
+  }
+  .rw-fn::after {
+    content: "";
+    position: absolute;
+    inset: -16px -14px;
+  }
+  .menu-item kbd {
+    display: none;
+  }
+  /* one grip, on the block being worked in (N12) */
+  .rw-block:not([data-current]) .rw-grip {
+    visibility: hidden;
+  }
+}
+
+/* While another alternative is browsed, the slot says which one readers see (P6) */
+.rw-chosenis {
+  white-space: nowrap;
+}
+@container shell (max-width: 720px) {
+  .rw-chosenis {
+    display: none;
+  }
+}
+
+/* Notes carry their numbers: in place, in the margin and at the chapter's end (P2, P3) */
+.rw-fnote[data-n]::before {
+  content: attr(data-n) "  ";
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.rw-notes {
+  list-style: decimal;
+}
+.rw-notes li::marker {
+  color: var(--text-primary);
+  font-weight: 600;
 }
