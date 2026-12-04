@@ -40,3 +40,4 @@ One page per work. Write and Read are two states of that page (Ctrl+E); nothing 
 ## Checked
 
 Every screen at 1440, 834 and 430, light and dark, runs with no console errors and no axe-core violations (WCAG 2.1 AA rules).
+- [Persona check](persona-check.md): the six personas' findings on this prototype and what happens to each.
