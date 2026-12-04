@@ -18,17 +18,17 @@ One page per work. Write and Read are two states of that page (Ctrl+E); nothing 
 
 ## What to try
 
-| Screen | How |
-| --- | --- |
-| Writing, Live | Continue on Home opens Chapter 2. Click a paragraph: only that one shows its markup. Select words for the bar. |
-| Outline | Focus a row in the rail, then Alt+Up/Down/Left/Right or Ctrl+J. Or drag a row. Each change offers Undo. |
-| An entry card | Click an underlined name in a paragraph you are not writing in. |
-| A context helper | Ctrl+Alt+I opens Details: this text, who is on this page, count and goals. The word count in the status bar opens Count; "3 links here" lists the links to this chapter. |
-| Comparing | ⋯ then History and compare. In Session prep, the copy note on "The East Gate" compares two independent copies. |
-| A GM-only passage | Work: Player's book. The passage stays in its chapter with a mark in the margin; Read shows it to you and drops it for "Mira's player" (Reading as). |
-| The newspaper | Work: Newspaper, then Read (Ctrl+E). Ctrl+Shift+F is Focus, for reading at the table. |
-| Alternatives | Work: Session prep. Ctrl+[ and Ctrl+] switch the chosen one. |
-| Phone | Width 430: the bar docks above the keyboard, marks sit above their passage, the outline and details open as sheets. |
+| Screen            | How                                                                                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Writing, Live     | Continue on Home opens Chapter 2. Click a paragraph: only that one shows its markup. Select words for the bar.                                                           |
+| Outline           | Focus a row in the rail, then Alt+Up/Down/Left/Right or Ctrl+J. Or drag a row. Each change offers Undo.                                                                  |
+| An entry card     | Click an underlined name in a paragraph you are not writing in.                                                                                                          |
+| A context helper  | Ctrl+Alt+I opens Details: this text, who is on this page, count and goals. The word count in the status bar opens Count; "3 links here" lists the links to this chapter. |
+| Comparing         | ⋯ then History and compare. In Session prep, the copy note on "The East Gate" compares two independent copies.                                                           |
+| A GM-only passage | Work: Player's book. The passage stays in its chapter with a mark in the margin; Read shows it to you and drops it for "Mira's player" (Reading as).                     |
+| The newspaper     | Work: Newspaper, then Read (Ctrl+E). Ctrl+Shift+F is Focus, for reading at the table.                                                                                    |
+| Alternatives      | Work: Session prep. Ctrl+[ and Ctrl+] switch the chosen one.                                                                                                             |
+| Phone             | Width 430: the bar docks above the keyboard, marks sit above their passage, the outline and details open as sheets.                                                      |
 
 ## What it fakes
 
@@ -39,5 +39,4 @@ One page per work. Write and Read are two states of that page (Ctrl+E); nothing 
 
 ## Checked
 
-Every screen at 1440, 834 and 430, light and dark, runs with no console errors and no axe-core violations (WCAG 2.1 AA rules).
-- [Persona check](persona-check.md): the six personas' findings on this prototype and what happens to each.
+Every screen at 1440, 834 and 430, light and dark, runs with no console errors and no axe-core violations (WCAG 2.1 AA rules). The six personas then used it hands-on: see the [persona check](persona-check.md) for their findings and what happens to each.
