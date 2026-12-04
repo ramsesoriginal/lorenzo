@@ -420,3 +420,294 @@ Kai also wants the audience badge beside the title. That is one badge for one wo
 - If an exact Read-as can't ship, I'll take Sanne's at-a-glance audience labels on every part instead. They're honest and they're cheap.
 - Live as the default layout, and Kai's chroma budget. Grey works for me.
 - At the table I don't need a special mode. Read in big type, with the slot switchable by a tap, is enough.
+
+## Round 3: Rework
+
+Each agent received the attacks aimed at it in Round 2 and reworked its proposal: what changed, what it still refuses to give up and why.
+
+### P1 Maren (amateur author)
+
+**What changed**
+
+I was too absolute. The rest of you showed me my fears can be met without removing things from people who need them.
+
+- Live is the default, not the only layout. Source stays, but I never meet it. It isn't in a menu on my page. Ilse can reach it with one key or a setting.
+- I dropped my always-on right panel. Kai is right that it's a lot of shifting chrome, and it can't exist on a phone. Tapping Taren's name opens a small card with his eyes and what I wrote about him. That is all I wanted.
+- I accept the "Only you" / "Who can see this" label. I was wrong to want it hidden. Rafael and Sanne are right that hiding it is how leaks happen. A label that says nothing scary is fine.
+- I accept the alternatives and mismatch marks, Ilse's keys, and Tobi's Share button, as long as I never have to turn on or off anything I didn't ask for.
+
+**What I still refuse to give up**
+
+- **The first screen.** If my first minute is "Scene, Chapter, Carrier", I close the tab. This is my one non-negotiable.
+- **No new words on my page unasked.** "Edition", "Telling", "1 of 3" and "intentional" show up only when I've done something that needs them.
+- **Dragging and right-click must work.** A key-only feature doesn't exist for me.
+- **Undo, and plain words about my text being safe.**
+- **One look for my whole book.** Plain white, black text. No per-paragraph style choices.
+
+**Reworked proposal**
+
+1. **First screen.** One big button, "Write a book". It makes a book called "My novel" with Chapter 1 open and the cursor in it, and my title at the top. If I've written before, I land on the last page I wrote, cursor where I stopped, and the shelf is a quiet "All my writing" link. The words Scene, Carrier, Edition and Telling don't show up until I ask for something that needs them.
+2. **The writing page.** A white page with my title edited in place. On the left, a quiet list of my chapters, like Word's Navigation pane, that opens and closes. Select words and I get Bold, Italic and "This is a person or place". Only one grip, beside the paragraph I'm in. The word count is at the bottom, and I click it for goal and timer. Ctrl+S works, because I press it anyway. Save is silent unless something is wrong, and then it says so in plain words. Ctrl+E flips between writing and reading, and there is one visible Table of Contents button.
+3. **Finding facts about characters.** I type a name and the app offers him, like autocomplete in Word. The button says "This is Taren". A tap on his name opens a small card. There is no "On this page" list unless I ask for it. If I write "green eyes" and his sheet says grey, I get a quiet nudge I can dismiss, never an error. It appears only if I turn on "Check my facts".
+4. **Reorganising.** Drag a chapter in the list, or right-click for Move, Split and Delete. Ctrl+Z undoes it, and a message says "Your text is safe." The page does not reload. Extract, Join and Numbering sit in the right-click menu in plain words. For the keyboard people, Alt+arrows do the same.
+5. **Sharing.** One Share button beside the title. It says "Only you" until I share, then names who can read it, for example "The table". Choosing people is a few ticked names, not a "review process". A GM-only paragraph gets a small label on the paragraph itself. Export to Word is one visible button.
+6. **What I never see.** Source or Split layouts, Markdown, "Edition", "Carrier", "Telling", "Audience", "Composition updates", conflict messages in technical words, BibTeX or citations, regex, page styles per block, or "1 of 3" marks. They are there for Ilse, Rafael and Sanne to switch on. None are on my page until I do.
+
+### P2 Dr. Ilse Brandt (expert author)
+
+**What changed**
+
+- **Citations leave this rework entirely.** Kai is right that `[@key]` is syntax, and Rafael is right that it is a niche. What remains is a promise in a syntax ADR that the text survives untouched. There will be no button, no menu item, and none of the words BibTeX, CSL or Pandoc anywhere in the interface. Maren and Tobi will never see it.
+- **No "named revision" step before a replace.** Tobi is right about this. Replace all saves a revision automatically and silently, names it itself ("Before replacing 'Aldric' with 'Aldric Venn'"), and offers Undo in a toast. A person can name a revision afterwards, in the history view, if they want to.
+- **Regex goes under "More options"**, next to match case and whole words. By default find and replace is one box. Kai's full-page view with every hit listed replaces my own idea of a preview step.
+- **Keys are never the only way.** Maren's rule is fair. Every key I ask for sits next to a drag, a right-click entry and a palette entry, and the menus show the key beside each entry, so the keys can be learned there.
+- **Source never shows to a beginner.** It is not in the page head and has no Layout menu. It is a setting, a palette action and a keystroke.
+- **Styles from a reference .docx are dropped.** Sanne is right that print and screen are the main targets. Each named style maps first to CSS for Read and print. The Word style of the same name comes for free in `.docx`; a reference file does not.
+- **Tracked-changes import goes to its own ADR**, as an extension of the Word import.
+
+**What I still refuse to give up, and why**
+
+- **Source stays reachable with one key, and Live never normalises what I typed.** When a table mis-renders, the source is the only truth I have. A test checks that the stored text is byte-for-byte what I typed.
+- **A keyboard-driven outline, with no reloads and more than one undo.** Reordering five chapters at 1 a.m. must not mean five reloads with one undo.
+- **Ctrl+S, Ctrl+E, Ctrl+Alt+1 to 3 and Ctrl+P.** They cost nothing, and a writing app without Ctrl+S is not a writing app.
+- **Round-trip import of my own export.** If I cannot import my own export, the export is a door painted on a wall.
+- **Cross-references by stable identity.** Rafael needs them too. Numbering that nothing can refer to is only decoration.
+- **One mechanism for named styles.** Tobi's look for a whole work and Sanne's style for each piece are two levels of the same thing: a class, not three features.
+
+**Reworked proposal**
+
+*This interface rework, in priority order:*
+
+1. **Structural actions without reloads.** The outline rail takes keyboard focus. Alt+Up/Down reorders, Alt+Left/Right promotes and demotes, and a key joins after the same confirmation as today. Drag and the row menu do the same things. Undo is a toast stack that goes back several steps.
+2. **Build the keys that WR12 names but nobody built**, each shown beside its menu entry: Ctrl+S, Ctrl+E, Ctrl+Alt+1 to 3, Ctrl+P.
+3. **Live by default, Source as a setting, a palette action and a key.** Split goes. The byte-preservation test ships with it.
+4. **Find and replace over a whole work as a full-page view.** One box, hits listed with their context, Replace all, an automatic revision and an Undo toast. Regex sits under More options.
+5. **Revision history as a full-page place.** Revisions get optional names. Any two revisions can be compared word by word, inline or side by side, and a single passage can be restored. The same compare view takes two Editions or two independent tellings, which meets Rafael's need to see them side by side without a new kind of telling. It works on the client, from reads the API already serves.
+6. **Export never refuses a 120,000-word novel.** The limit gets checked, and raised if needed.
+
+*Each needs its own syntax, import or API ADR first, in priority order:*
+
+- **A. Named block styles:** a class on a block. It renders as CSS in Read and print, as a Word paragraph style in `.docx`, and as a fenced div in Markdown. A look for the whole work is a preset of these styles. In the editor a styled block shows a quiet label, and the style is chosen from the block menu.
+- **B. Cross-references** `[[#…]]`: stored by ID, shown with the current number from Numbering, offered by the existing completion. Sanne's in-world date could later reuse the same resolution, frozen when the issue is made, as Rafael asks.
+- **C. Import:** my LorenzoScript ZIP read back in, nested folders as nested Chapters, and YAML front matter as the description and notes.
+- **D. A Word file returned with changes:** imported with the changes accepted, compared with the Edition I sent, and shown on the existing keep-or-take screen.
+- **E. Citations pass through untouched.** No interface at all, and last in line.
+
+### P3 Tobi (player)
+
+**What changed**
+
+- Kai is right about the parchment. A texture behind the words fails contrast, and old-style lettering is hard to read at 18px. A look is now only a plain-ink-on-paper preset for reading and printing, meaning serif type, a drop cap, a title page, margins and a contents list. It uses no texture and no blackletter.
+- "Old tome" will be an off-white page that I'm told passes the contrast check. I'll take that.
+- Ilse is right that a look must not live in my text. It is applied when the book is read or exported, and nothing is stored in my words. I'll also take her "one mechanism". Looks, Sanne's newspaper styles and Ilse's Word styles are all "named styles", so I'm happy to share her list.
+- The default is plain, as Maren wants, and it stays a choice on screen.
+- "Who has read it" is dropped. Kai and Rafael are right that at a game table it turns into "Mira read the diary, so she knows". I can ask my table out loud.
+- Sanne is right that one look for the whole book isn't enough for her. I'll accept one control that can set the look for a whole book or for a single piece. I only ever use the whole-book setting.
+- I will not memorise keys. Every key has to be a tap or a click as well.
+
+**What I still refuse to give up**
+
+1. **A way to look like a book.** Without a title page, a drop cap and a contents list, it's a Word document, and I stay in Google Docs.
+2. **The "GM only" label on the paragraph itself.** My secret is one paragraph, not the whole book. A badge beside the title isn't enough, and a side panel is the thing I'd forget to open. I'm afraid of sharing the wrong thing, so this one stays.
+3. **A margin comment from the GM.** It shows up only when someone writes one. I tap it, fix the line and resolve it. I don't want a "review process" or reviewer roles for this.
+4. **A first screen that says "Write a book".** No "Scene" or "Edition" on the first screen.
+
+**Reworked proposal**
+
+- **The first time.** I follow the GM's link and my book is there as pages, or there's one big button, "Write a book". I click anywhere and type. No "Scene", "Chapter" or "Edition" is shown.
+- **On the phone.** There is no "Saving…". It stays silent when all is well and speaks only when something is wrong. One bar sits above the keyboard with big tap targets for bold, italic, a link and "GM only". It follows my cursor, so there aren't twenty toolbars. Typing a god's name offers to make it a link, and one tap does it.
+- **The book's look.**
+  - A single "Look" control offers plain, old tome and scroll, in monochrome and legible, with plain as the default.
+  - It applies when I read or print, and shows the change at once.
+  - The editing screen stays calm and near-grey.
+  - The title page and contents list come with the look, so I don't build them.
+- **The GM-only part.**
+  - I select a paragraph or footnote and tap "Who can see this".
+  - A small "GM only" label sits on that paragraph, and in the book's list of parts.
+  - "See it as the table sees it" is one button, so I can check nothing leaks.
+  - If the app can't say exactly what a reader gets, I'd rather have the labels than a wrong preview.
+- **Sharing.** There is one Share button, which says in words "Who can see: the table" or "only the GM". That is Kai's badge turned into the button. There is no receipt of who has read it. Taking my book out as a file stays available in the background.
+- **The GM's comments.** A margin comment appears only once the GM writes one. I tap it, fix the text and mark it done. Nothing else shows until then.
+
+### P4 Sanne (newspaper DM)
+
+**What changed**
+
+- **Columns in the editor.** Kai is right: a caret jumping between columns while I type is a broken editor. My pieces stay in one column while I write. Each piece gets one quiet label, such as "Notice box". Columns exist only in the front-page view and in print. That also covers 430px, where they collapse to one column anyway.
+- **A style menu per block.** Maren and Tobi are right that nobody opens it. I drop the per-block menu. A piece gets its style once, when I create it (lead, short piece, notice, gossip), and I never touch it again. The style is a name on the piece. Ilse's one mechanism, named styles, serves Tobi's "old tome", my "notice box" and her "Epigraph". I'll share that one mechanism and not build my own.
+- **The date.** I accept Ilse's rule and Rafael's rule together. A date is a stable reference to the calendar entry, and I don't want a second templating language. It is frozen when the issue is created. An explicit "Update date" action refreshes it. Issue 13 stays 13 in the players' hands, so the archive doesn't lie about itself. The stored text is the resolved date, because a text that depends on the live campaign clock is not a historical source.
+- **"Issue" as a second kind of Book.** I drop that word as a concept. An issue is an Edition of "The Harbour Crier", made by "New from the last one", which already exists as an independent copy. I want no new type.
+
+**What I still refuse to give up**
+
+1. **Labels on each piece, always visible.** The smuggler article is the one piece that must not reach the table. A badge by the title says nothing about it. Each piece shows a byline label and a "Who can see" label, in words, in neutral grey. Maren may keep her empty page, because on a new book with nothing shared these labels say "Only you" and take no attention. Tobi wants the same thing for his GM-only paragraph. Kai already agrees, with his badge on the rail rows.
+2. **A front-page view that is not a manuscript.** It is the same document, switched by key, with no chapter numbers or contents. It is full screen, shows the pieces in their columns, and goes to page 2 with one tap. Print must match it exactly. If the view and the print differ, I rebuild the paper by hand every week.
+3. **Bylines as data.** Typed text cannot be filtered or restyled. I'll use the `author:` line fallback only if the field has to wait.
+
+**Reworked proposal**
+
+- **Starting issue 14.** "New from the last one" copies issue 13 as an Edition. The masthead stays a shared Scene and the column slots stay in place. The date is frozen at creation, with the "Update date" action.
+- **Bylines.** One optional field on a piece, linked to a world entry such as Orlea Vint. It shows as a quiet label, and I can filter and restyle by it. It never becomes a Carrier.
+- **The date.** A stable reference to the calendar entry, resolved and frozen at creation. Exports contain the resolved text.
+- **Layout while writing.** One column per piece, with one quiet style label. Writing stays in the one caret-following bar, and I want no toolbar per block.
+- **Layout on the table and in print.** The named style decides the columns, the headline size and the notice box. The front-page view and Print use the same CSS. A piece with no style gets "plain", which I accept as the default for everyone else.
+- **Limited pieces.** The audience label shows on each piece and on its rail row. A "Read as…" preview comes after bylines and styles. If the API can't answer "what can this account read", there is no preview, and the labels alone must do the job. A client-side guess is worse than nothing.
+- **At the table.** Ctrl+E switches to the front-page view, which is chrome-free and full screen. I move between pages by tap or arrow key. Nothing reloads, and no controls show.
+
+**Order I'd build in:** bylines, then styles and the front-page view, then the frozen date. I'd put "Read as…" last. I'd drop the gossip-column contradiction idea, because Orlea is meant to lie.
+
+### P5 Kai (designer)
+
+**What changed**
+
+- **Tobi:** I split the chroma budget in two. The chrome stays zero-hue. The book gets a *Look*, and the Look shows in the editor as well as in Read. Every key now has a click or tap path, either in the page head or behind its "⋯" menu.
+- **Sanne:** the column width belongs to the Look and to block styles, not to me. Read gets states, one of them Pages, which is her front page. Audience marks go on every piece.
+- **Rafael:** alternatives and comments sit in the margin, not in the inspector. Compare gives the page two columns.
+- **Ilse:** rail actions run on the focused row by key and from the palette. The row menu stays only because touch needs one. The formatting bar can be switched off, and Source is one key away.
+- **Maren:** the audience badge is now the **Share** button. On a new book it reads "Only you · Share". Those are words she knows.
+
+**What I still refuse**
+
+- Raster parchment and blackletter body text. Both fail AA.
+- Columns while typing, because the caret jumps between them.
+- Read receipts. That is a privacy change needing an ADR.
+- Contradiction detection that is always on.
+- A permanent cast panel.
+- A floating bubble on a phone.
+- An inspector that opens by default on a tablet or phone.
+
+**Regions**
+
+- **1440:**
+  - Outline rail, 260px, Compact rows.
+  - A left gutter of 56px for the grip.
+  - The page, with a 720px default measure; the Look may set 640 to 820px.
+  - A right gutter of 56px for marks.
+  - The inspector, 340px, on demand.
+  - Compare collapses the rail to a 48px strip, closes the inspector and shows two 600px tellings.
+- **834:**
+  - The page fills the width.
+  - The rail is a left sheet (Outline button or Ctrl+\).
+  - The inspector is a right sheet.
+  - Compare shows one telling with a segmented switch.
+- **430:**
+  - The head holds title, Share and "⋯".
+  - Formatting is docked above the keyboard with 44px targets.
+  - Marks become chips at the start of each block.
+  - The rail is a left sheet and the inspector a bottom sheet.
+
+**Always visible:**
+- The title, edited in place.
+- Share, with the audience in words.
+- A Write/Read switch.
+- The text.
+- The focused block's grip.
+- Marks, but only where they exist.
+- The shell's status bar.
+
+**On demand:**
+- The rail. It is pinned by default from 1100px for structured works, remembered per browser.
+- The inspector.
+- Whole-Book find, as a full page.
+- Revisions, as a full page.
+- Numbering, Contents and coverage, as D21 settings pages.
+
+**Chroma.** The chrome uses Archive Blue only on the caret, the selection (D11), the focus ring and the one primary action. Conflict and access go to the state strip with icon, word and pattern.
+
+The Look owns the page surface:
+- typefaces, drop cap, title page and measure,
+- one flat paper tone and one ink tone, at least 4.5:1, checked when the Look is built.
+
+There are four Looks: Plain (the default), Book, Tome and Scroll. Sanne's styles (front page, two columns, notice box, pull-quote) are the same mechanism as Ilse's named styles. The editor shows them as a quiet label in the margin.
+
+**Formatting bar.** One bar, with a setting in "⋯" and the palette: *on selection* (the default), *docked under the head*, or *off*. It holds Bold, Italic, Heading, List, "This is…", Comment and Style. On a phone it is always docked.
+
+**Grip.** Only the focused block shows one. Right-click, long press, Shift+F10 and the palette open the same menu.
+
+**Audience marks.** Share states the work's audience. A block or rail row carries a neutral badge with icon and words ("GM only") only where it differs from its parent, so a new book shows none. A shared telling gets a hatched left rule with an icon and a word. The alternatives counter ("1 of 3") appears only where a slot exists.
+
+**Inspector.** It opens with Ctrl+Alt+I, from "⋯ › Details", or by tapping a mark. Its sections are This text, On this page, Count and goals, and Copies.
+
+**Read.** It is the same page with editing off, in under 100ms. It has three states:
+- **Continuous:** the numbered manuscript with contents.
+- **Pages:** the Look applied, with title page and drop caps. Sanne's front page shows columns from 834px.
+- **At the table:** big type, no controls, swipe or arrows to turn pages, and the slot switch.
+
+"Read as…" ships only if the API answers it.
+
+**Keys.** Each one is also in the palette.
+
+| Key | Does |
+| --- | --- |
+| Ctrl+S | Save now |
+| Ctrl+E | Write / Read |
+| Ctrl+Alt+1 to 3 | Headings |
+| Ctrl+/ | Source, remembered per browser |
+| Ctrl+\ | Rail |
+| Ctrl+Alt+I | Inspector |
+| Ctrl+Shift+F | Focus |
+| Ctrl+K | Link |
+| Ctrl+Shift+K | Palette |
+| Ctrl+[ and Ctrl+] | Switch alternative |
+
+On rail rows:
+- the arrows move between rows,
+- Alt+Up/Down reorders,
+- Alt+Right nests and Alt+Left promotes,
+- Ctrl+J joins, after a confirmation.
+
+Ctrl+Z undoes several structural steps back.
+
+**Motion.**
+- 150 to 220ms for small changes, 220 to 320ms for sheets and rails.
+- Structural moves animate into place (FLIP).
+- Anything the server must approve shows as pending in place within 100ms and is never reloaded.
+- With reduced motion on, nothing moves.
+
+**Budgets.**
+
+| Moment | Budget |
+| --- | --- |
+| Keystroke to paint | p95 under 50ms on a 100k-word Edition; only visible blocks rendered |
+| Open a work | Under 300ms from the cache; under 1s from the network, reads in parallel |
+| Switching view or Read state | Under 100ms |
+| Outline word counts | One batched read (the one API change I ask for) |
+
+### P6 Rafael (power-user DM)
+
+Sunday again, same coffee. I've read the attacks, and most of them land.
+
+**What changed**
+
+- **Sibling tellings are gone as a third state.** Ilse is right that a new state is something everyone who meets "shared or independent" would have to learn. What I want is to *see* the three nights next to each other, and her compare tool for any two texts does that. Siblings become an entry point into it ("Compare with another copy of this Scene"), not a new kind of telling.
+- **Contradiction marks are gone from the margin.** Kai calls them uninvited helpers, and that's fair. Comparing happens when I ask for it, in "Compare tellings". My "on purpose: the court backdated it" goes into the Scene's notes, which already exist. That needs no new mark, no detection and no form.
+- **Layout follows Kai.** Two columns at 1440px, one with a swipe below that. I scroll each column myself.
+- **"1 of 3" never shows up unasked.** I'm not adding a setting, because a setting is a mode. The counter appears only on a slot that someone created with "Add an alternative". Maren and Tobi will never see it unless they make one.
+- **Sanne goes first.** Her bylines and audience labels are cheaper and are used every week, so they don't wait on my slot. Her "three headlines, pick one" is exactly my slot, because a headline is a Scene.
+
+**What I still refuse to give up, and why**
+
+- **"Chosen" is a fact the server holds, not something the interface hides.** I could fake it today: three Scenes in the session Chapter, with the two unused ones set to "Only me". But then switching at the table means two audience saves while the players watch. If one save fails, the lieutenant's gloating speech goes out to the table. The API decides every permission, and that includes which alternative counts.
+- **Who can read each part is shown on the page, all the time.** That means a neutral badge on every part whose readers differ from its parent's.
+- **Read-as comes from the API or doesn't exist.** A wrong guess made in the browser is worse than having no preview.
+- **Switching the slot at the table takes one tap**, with no reload and no menu.
+
+**Reworked proposal, in priority order**
+
+*The interface on today's model:*
+
+1. **Audience badges** on outline rows and on each part, in words ("Only Mira's player"), shared with Sanne, Kai and Tobi. No colour.
+2. **Compare** (Ilse's tool). It compares any two texts: revisions, Editions, or copies of the same Scene. You open it from a part's menu and the palette, and it lists other copies made from the same original first, because Make independent already remembers the original. It reads only and is never on unless opened.
+3. **"Intentional, because…"** is just the Scene's existing notes.
+4. **No reloads.** Kai's optimistic and in-place structure work also covers the table moment: open the session, tap, read in big type.
+5. **Stable references to Scenes by identity** (Ilse's `[[#`). Compare and the slot both need them.
+
+*Needs an ADR (in order):*
+
+A. **Alternatives slot, kept as small as possible.** Chapters already have kinds, so add one more, "Alternatives", plus one `chosen` reference to one of its child Scenes. The server makes sure Read, export, review and every audience other than the author get only the chosen child. The others stay where they are, and the author sees them as "not used". Picking a different one is a single write, so nothing can half-fail. There are no branches, no merge and no new history, since Saved revisions already covers that. In the interface it's a segmented "1 of 3" (44px on a tablet), Alt+[ and Alt+] to switch, and "Add an alternative" in a block's menu.
+
+B. **Read-as.** The API answers "what would this account read in this Edition", following the precedent already set for reviewers. It comes after the badges. If it never ships, the badges are honest enough.
+
+C. **Listing the copies of one original.** This is only needed if the API can't already list them. It's a read, not a change to the model.
+
+That's my whole ask: one kind of Chapter, one reference, and one read. Everything else is the interface getting out of the way.
