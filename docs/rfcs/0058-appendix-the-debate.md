@@ -711,3 +711,220 @@ B. **Read-as.** The API answers "what would this account read in this Edition", 
 C. **Listing the copies of one original.** This is only needed if the API can't already list them. It's a read, not a change to the model.
 
 That's my whole ask: one kind of Chapter, one reference, and one read. Everything else is the interface getting out of the way.
+
+## Round 4: Second discussion
+
+The moderator listed the conflicts that remained after Round 3 (reproduced below); each agent attacked and defended once more on those, and ended with what it can live with.
+
+> 1. **The first screen.** "Write a book" (a Book with Chapter 1, returning people straight to their last page) against today's "Start writing" (an untitled Scene, the shelf as Home, WR12 A1).
+> 2. **Read as one state or three** (Kai's Continuous, Pages, At the table).
+> 3. **The Look in the editor**: chroma creep, or WYSIWYG for Tobi?
+> 4. **Invisible versus discoverable**: will Maren find "This is Taren", dragging, the goals?
+> 5. **Audience marks** everywhere or only where a part differs; is a paragraph-level "GM only" a model change?
+> 6. **What enters this rework versus its own ADR**: named styles, cross-references, round-trip import, the Word-with-changes diff, the alternatives slot, Read-as, bylines, a frozen date, margin comments, "Check my facts", batched word counts.
+> 7. **Undo**: several structural steps back, against the server's one-time undo that refuses when anything changed, and the editor's own Ctrl+Z.
+
+### P1 Maren (amateur author)
+
+**1. First screen.** My position is that nothing else is allowed to come first. The big button says "Write a book". It makes the book, Chapter 1, and the cursor in it. If I've written before, I land on my last page. Rafael and Sanne are wrong to say "Start writing" must open an untitled Scene. A Scene is a word I never chose. They would hand me an unnamed piece that belongs to nothing. The first Tuesday I can't tell where it went, and I close the tab. A Scene is still exactly what a Chapter is to me. The shelf is already one quiet link, "All my writing", so they lose nothing. I would accept a small "More…" beside the button with Scene, Carrier and Biography, plus a setting where Rafael chooses "Start writing makes a Scene". The default is for the person who has never been here. Rafael is the expert who can change it.
+
+**2. Read.** Kai, three states are three modes with nicer names. I want one Read. I would accept one Read page with a quiet "Layout" choice inside it. It would offer "Scroll" and "Pages", and Sanne's columns and Rafael's at-the-table view would sit as extras there, shown only if I open the choice. I never get asked, and nothing blocks me from reading. Ctrl+E flips and I'm in Read looking at my page. Rafael's slot switch only appears when there are slots, and I have none.
+
+**3. Look in the editor.** Kai, a paper tone while I type is the one place I say no. It's chroma creep dressed up as WYSIWYG. I would accept the typeface, the drop cap and the measure, all very much "Book". The page behind my text stays plain white. A tone could be shown only in Read, or in Tobi's view if he turns it on. Ilse and I want calm while typing. Tobi can see his look in Read, one Ctrl+E away.
+
+**4. Invisible versus discoverable.** This is the one where I'm afraid you win by hiding things. I will never find "This is Taren" by selecting words if I don't know I should select words. Nothing in Word hides its toolbar. I want these things visible from the first second:
+- a faint bar with Bold, Italic and "This is a person or place" on the page itself while the cursor is in the text, not only on selection (it can fade after I've typed a while);
+- the chapter list open on my first book;
+- the word count at the bottom, with its goal showing as a hint, "Click for a goal";
+- a plain-words "Move" in the right-click menu, because I can't guess a grip.
+Kai, "closed by default" is fine for the inspector. It is wrong for the three things I do every day. After I've used something, hide it.
+
+**7. Undo.** One Ctrl+Z, always the last thing I did, in the order I did it. That includes a chapter I moved, even if it was five steps ago. The server's "refuses if anything changed" is a technical excuse. It would say "I can't undo that" at the worst moment. If a split can't be fully undone, the message must say what it can do ("Chapter 3 is back, your edits are kept"), not a refusal. Typing inside a block and moving chapters can be separate lists under the hood, but I should never see two. I would accept Ilse's "Undo structure" menu entry beside Ctrl+Z, as long as plain Ctrl+Z works first.
+
+I can live with: "Write a book" as the first button and the first screen (Scene and the rest behind "More…"), one Read with a quiet Layout choice, a plain white editor with Book typefaces, a bar that stays visible until I've used it, and one Ctrl+Z that never says "refused".
+
+### P2 Dr. Ilse Brandt (expert author)
+
+**3. The Look in the editor**
+
+My position: the editor stays uniform. The Look belongs to Read and print, and Read is Ctrl+E away in under 100ms. Kai's case for showing it while writing fails on his own design. In Live, the paragraph I click turns into source. So the drop cap, the Tome typeface and the paper tone disappear on exactly the line where my caret is. WYSIWYG everywhere except the sentence you are writing is not WYSIWYG. It is a flicker. The paper tone also costs us his own chroma rule: the selection, the focus ring and the conflict strip were all checked against one surface, and now they need checking against four. What I'd accept: the editor may take the Look's measure and body typeface, which is harmless and gives Tobi a book-shaped column. The paper tone, the drop cap and the title page show only in Read and print. One "Show the look while writing" setting, off by default, if Tobi insists.
+
+**4. Invisible versus discoverable**
+
+Maren is right, and Kai has hidden too much. From the first second Maren must see four things: the title, the text, Share, and the word count in the status bar, which is clickable and opens goals and the timer. For anything with chapters, the rail must be pinned. I'd lower Kai's threshold from "structured works from 1100px" to "any Book, at any width where it fits". The rows are where she drags, so they must be on screen. "This is Taren" belongs in the on-selection bar, and `[[` completion offers it while she types. Experts are found in a different way: every menu entry prints its key. That is how I learned Word, and it costs Maren nothing.
+
+Kai's key table also moves the palette to Ctrl+Shift+K. The shell's keyboard model is out of scope. Ctrl+K stays the palette, and Link takes another key.
+
+**6. My cut line**
+
+*Ships with the rework:*
+- No reloads.
+- The keyboard outline with multi-step undo.
+- Ctrl+S, Ctrl+E, Ctrl+Alt+1 to 3 and Ctrl+P.
+- Live by default, Source on a key, and the byte-preservation test.
+- Whole-work find and replace.
+- Revisions as a page.
+- Compare for any two texts (client-side).
+- The export limit checked and raised.
+- **Batched word counts for the outline.** This is the one API change that must come with it. The timer-driven counts are part of the sluggishness we were asked to remove.
+
+*Follows, each with its own ADR, in this order:*
+1. Round-trip import of the ZIP and nested folders. Small, and it is the no-lock-in guarantee. Give it a dated milestone, not a someday.
+2. Named block styles, with Looks as presets of them. Looks ship *with* styles and are never stored some other way first. Otherwise we build it twice.
+3. Cross-references by identity.
+4. Bylines as data.
+5. Margin comments (C2).
+6. The Word-with-changes diff, which reuses Compare.
+7. The alternatives slot.
+8. The frozen date, which reuses the cross-reference resolution.
+9. Read-as.
+10. "Check my facts".
+
+**7. Undo**
+
+Kai's "Ctrl+Z undoes several structural steps back" leaves the real question open: which stack? One mixed stack is wrong, because Ctrl+Z in chapter 30 would quietly undo a reorder in chapter 4. My rule: **Ctrl+Z undoes the last thing done where focus is.**
+- Inside a block, it is the text editor's own undo.
+- On the rail, or right after a structural action before any typing, it is the structure stack.
+- Moves, reorders and promotions reverse by issuing the opposite move. They stack freely and need no server undo.
+- Split, extract and join use the server's one-time undo. When the server refuses because something changed, the toast says so in words and offers "Restore 'Before join'". That revision exists already, because restructuring always leaves one.
+
+So undo stays honest and goes several steps back.
+
+**Simple against powerful**
+
+Power lives in keys, the palette and menus that print their keys, never in modes or panels. If an expert feature costs Maren a pixel she didn't ask for, it is badly designed. If it costs me a reload, it is badly built.
+
+I can live with: a uniform editor with the Look in Read, undo that follows focus, and the import round-trip as the first ADR after the rework rather than inside it.
+
+### P3 Tobi (player)
+
+**1. The first screen**
+- **Position:** The first button says "Write a book". It makes a Book with Chapter 1 and the cursor in it. I follow the GM's link on a Friday evening and I want to type, not pick a noun.
+- **Who I think is wrong:** Sanne and Rafael, who want "Start writing" to open an untitled Scene. A Scene is a floating piece that belongs to no book. I'd write a page, look for my book, and find nothing. "Decided in November" is a reason to check the decision again, not to keep it.
+- **What they have right:** Scenes matter to people who reuse text. They don't matter to someone who has never seen the word.
+- **I would accept:** "Write a book" is the one filled button. A small "Something else…" beside it lists Scene, Chapter, Carrier and Biography for those who know the words. Returning people land on the last page they wrote, and the shelf is a quiet "All my writing" link. A Scene started inside a book is a section of it, and I never have to call it a Scene.
+
+**3. The Look in the editor**
+- **Position:** Yes, the Look shows in the editor. If what I see isn't what I get, I'm in a text box again. That is the whole reason I'd stay out of Google Docs.
+- **Who I think is wrong:** Ilse and Maren, if they argue the editor must be uniform. They set Plain and see exactly what they see today. Plain is white and black, so a calm editor stays the default for them and costs them nothing.
+- **Is a paper tone chroma creep?** I don't think so, and I've already given up the beige. It is one flat off-white and one ink, checked at 4.5:1. It is a page, not decoration.
+- **I would accept:** Plain is the default and has no paper tone. Choosing Book, Tome or Scroll changes typeface, measure, drop cap and one flat tone in the editor. The chrome stays grey. The drop cap and title page can look plain in the editor and be fully dressed in Read, if that is the price.
+
+**5. Audience marks**
+- **Position:** A "GM only" label on the paragraph itself is non-negotiable.
+- **Who I think is wrong:** Maren and Sanne, but from opposite sides. A mark on every paragraph, which Sanne would give me, is noise and I'd stop reading it. Maren's "nothing on a new book" is right, and so is Kai's "only where it differs from its parent". Sanne's label on every piece is fine for a paper of short pieces. It is wrong for a book.
+- **Is a paragraph-level audience a model change?** I don't know and I don't care, as long as I never see the seam. If the model only knows parts, then selecting a paragraph and tapping "Who can see this" can quietly make that paragraph its own part. The result on screen is the same: a label on the paragraph and a row in the book's list. If it truly can't be done, I'd rather hear "a paragraph can't be secret, a footnote or a page can" than get a fake label that doesn't protect anything.
+- **I would accept:** a neutral badge only where a part differs from its parent. The Share button covers the whole book ("Only you" on a new one). "See it as the table sees it" is one button, or no preview at all. The labels must be true.
+
+**2. Read as one state or three**
+- **Position:** Three states is three modes with better names. I asked for no modes.
+- **Who I think is wrong:** Kai's Continuous, Pages and At the table switch.
+- **The smallest thing that serves everyone:** Read is one place. What it looks like comes from the Look, and the Look is already a choice I make once.
+  - Plain is the continuous manuscript.
+  - Book and Tome are pages with a title page.
+  - Sanne's "front page" is a style her pieces carry, so the columns come from the Look and style, not from a Read switch.
+  - Rafael's "at the table" is a Full screen button plus the slot switch. It is a button on the page, not a state.
+- **I would accept:** Ctrl+E flips Write and Read, and there is one Full screen button. No third picker.
+
+**4. Visible from the first second**
+- Share, in words, and the formatting bar with "This is…" and "GM only" on a selection. I can find those. The rest can wait.
+
+**I can live with:** "Write a book" as the first button, with a quiet "Something else…" beside it; a Look that shows in the editor with Plain as the white default; "GM only" labels on the paragraph where it differs; and Read as one place with a Look and a Full screen button.
+
+### P4 Sanne (newspaper DM)
+
+**1. First screen.**
+Position: I live in Scenes and Editions, so "Write a book" as the only first move is wrong for me. Every Tuesday I open issue 14 from issue 13, not a blank Book.
+Against Maren and Tobi: skipping the shelf for returning people is fine, but "last page you wrote" breaks on production night. I write the lead, then jump to the notice box, then fix the byline on page 2. "Last page" is a guess, and a wrong guess is a flash of the wrong piece at the table.
+Accept: "Start writing" opens an untitled Scene (as decided in November) and the menu beside it lists Book, Chapter, Carrier, Biography. A person who has a work open lands in it, at the caret where they stopped, with the rail showing the other pieces. "New from the last one" sits on the shelf card and in the palette. A first-time visitor sees exactly one button, so Maren is served.
+
+**2. Read: one state or three.**
+Position: three named states are three modes in disguise, because Tobi will have to pick one. I need exactly one thing: a Read where the **Look decides the layout**. Columns, headline size and notice box come from the named style on each piece, and they show up when it is wide enough.
+Against Kai: "Continuous, Pages, At the table" is a menu of nouns. Drop the menu. Read is one state. Pages is just Read at 834px or wider with a Look that has columns. "At the table" is Read plus a full-screen key (F), which hides the controls. Rafael's slot switch shows when a slot exists. That is one state plus one fullscreen toggle.
+Accept: Print and Read use the same CSS, so I never rebuild the paper by hand. Contents and chapter numbers show only for works that have chapters, which keeps Maren's and Tobi's view free of newspaper machinery.
+
+**5. Audience marks.**
+Position: I'll move partway. Kai and Rafael's rule, a badge wherever a part differs from its parent, keeps a new book clean.
+Against that rule: it fails on the one piece I am afraid of. If the smuggler article differs, it gets a badge. If all six pieces inherit "the table", none of them says so, and I can't tell at a glance that the whole issue is open to everyone. That is how things leak.
+Accept: differs-only badges on pieces and rail rows, plus one standing line at the top of Read and the front page: "Everyone at the table can read this issue", in words, from Share. Where an issue is shared wider than the author expects, that line is the warning. Nothing shows on a new book, since it reads "Only you".
+Tobi's paragraph-level "GM only": this is a model change. Part-level audience is the model. I'd say no for this rework. Tobi can split the paragraph into a Scene, which is the same thing today. A paragraph mark is its own ADR.
+
+**6. What enters now.**
+Must ship, because the rework feels wrong without them:
+- named styles, including front page and notice box,
+- bylines as an optional field linked to a world entry (with the `author:` line as fallback),
+- Print matching Read.
+
+Can follow: the frozen date (the stored value is the resolved text, and it is cheap once cross-references exist), the alternatives slot (my "three headlines" use is real but not weekly), Read-as (only from the API), "Check my facts", ZIP round-trip, the Word diff, and the batched word counts.
+Against Ilse and Rafael: round-trip import and the alternatives slot are good but each needs its own ADR. They shouldn't hold up bylines and styles.
+
+**7. Undo.**
+Position: one Ctrl+Z. Inside a focused block it is the text's own. With focus on a rail row or a grip it undoes structure, several steps back.
+Against the server's one-shot "refuse if anything changed" undo: it fails the moment I fix a headline between a join and the undo. It refuses and says nothing. If the server can't undo, the toast must say why and offer "Open revisions".
+Accept: the toast carries the Undo button, and the refusal is in words.
+
+I can live with: "Start writing" opens a Scene, Read is one state with a full-screen key, differs-only badges plus one audience line at the top of Read, and named styles and bylines shipping first.
+
+### P5 Kai (designer)
+
+The others are right about two things in my Round 3 system: Read with three states, and the Look in the editor. I'm taking both back.
+
+**2. Read: one state, not three.** Maren is right that it was three modes with a single key. My revision: **Read is one state.** The Look decides how it is laid out. Plain is the numbered manuscript with its contents. Book adds pages, a title page and drop caps. Sanne's "front page" is a Look she sets once on the Harbour Crier, and its columns come from that Look, not from a separate view. "At the table" is Read plus Focus (Ctrl+Shift+F, or "⋯ › Focus"), with the type one step larger. The slot switch shows wherever a slot exists. Sanne is wrong to want "a front-page view switched by key". That is a second Read with a second print path. One Read and one stylesheet is how her print matches what the table sees. *Final:* Ctrl+E goes between Write and Read, and nothing else is a view.
+
+**3. The Look in the editor: I was wrong.** A paper tone in the editor is chroma creep. Every state colour would also have to pass on four surfaces: the 12% Archive Blue selection, the focus ring, the hatched rule and the badges. That is four contrast audits for every state, forever. Tobi is wrong that what-you-see-is-what-you-get means a tinted desk. Read is under 100 ms away, and picking a Look shows it in Read straight away. *Final:* the editor is always ink on white. It takes the Look's typeface and measure, because that is type, not colour. Paper tone, drop cap and title page appear only in Read and print.
+
+**4. Invisible against discoverable.** Ilse wants the formatting bar off and Maren wants everything hidden. Both get it wrong in the same way: Principle 1 needs one clear next step on screen. These are visible from the first second:
+- the title,
+- Share ("Only you · Share"),
+- Write/Read,
+- an **Outline** button in the page head, even when the rail is closed,
+- the focused block's grip,
+- the status bar count.
+
+An empty Chapter 1 says in its empty state: "Start typing. Select words to format them." There are no coach marks. Rail rows drag from anywhere on the row, so they need no extra grip. "This is Taren" comes first in the selection bar whenever the selected words match an entry. It is offered where it applies and never pops up. *Final:* the formatting bar is on selection on desktop and docked on phones. Maren's "Write a book" makes a structured work, so it gets a pinned rail from 1100px.
+
+**7. Undo: one Ctrl+Z, one timeline, as in Word.** Whatever happened last comes back first:
+- **Text edits** are undone by the editor inside the block.
+- **Reorders and nesting** are undone in the browser, as many steps as you like. A move is its own inverse.
+- **Split, extract and join** call the server's undo.
+
+Ilse is half wrong to expect unlimited structural undo for free. The server undoes once and refuses after *any* save since, so the stack is a lie once you type a word. I'm asking for one small API ADR: the server refuses only when the *content* now differs. When it does refuse, a toast says so in words ("The Chapter has changed since the split. Your text from before it is in History") and links to the revision. It never fails silently.
+
+**1. First screen.** A shelf with nothing on it shows one filled button. It makes a Book with Chapter 1, and the menu beside it still offers a Scene, a Chapter, a Carrier or a Biography, for Rafael and Sanne. I'd keep the shelf as Home. Skipping it would break `/`. Instead, "Continue with…" becomes the top row, opens on Enter and paints from the cache in under 300 ms. That gets Maren to her page with no friction.
+
+**5. Audience marks.** Tobi's "GM only" on a paragraph changes the model. He gets the same thing without that change: "Who can see this" on a selection turns those words into their own part, shown as pending in place within 100 ms and then badged. There is no paragraph-level audience.
+
+**6. Ship with the rework:** no reloads, the keys, Compare, Looks for a whole work, batched counts and the undo ADR. **Follow later:** block styles, cross-references, round-trip import, the Word diff, the slot, Read-as, bylines, the frozen date, margin comments and "Check my facts".
+
+I can live with: one Read shaped by the Look, a white editor, a short list of things always visible, and one Ctrl+Z that says plainly when it can't go further.
+
+### P6 Rafael (power-user DM)
+
+Wednesday, prep night. The rework is close. Here is where I still push.
+
+**1. The first screen.** Maren is right about the button, and I'll give it to her: "Write a book" makes a Book, its first Edition and Chapter 1, with the cursor in it. The word "Edition" never appears. Her "skip the shelf" is wrong for anyone with forty works, though. The last thing I wrote on Sunday was the canon fix. On Wednesday I need the session Chapter. *Final answer:* a first visit with no works shows the empty state, which is that one button. A returning person lands on the last page they wrote, with "Your writing" always in the page head, one click or Escape away. The menu beside the button keeps the other kinds, each in plain words: "a single scene", "an in-world document", "a character's account".
+
+**2. Read.** Kai's three states are three modes in disguise. Continuous versus Pages is just the Look: Plain reads continuously, and Book or Sanne's front-page style lays out pages and columns. "At the table" is Read plus the Focus we already have, with Ctrl+plus for big type. *Smallest thing:* one Read. The Look decides the layout, Focus makes it full screen, and arrows or a swipe turn the page in full screen. My slot switch shows wherever a slot exists, in Write and in Read alike, and only for the author. Hiding it inside a third state means I'd have to enter a mode at the table while the players wait.
+
+**5. Audience marks.** Sanne and Tobi are wrong to want a label on every piece. If six pieces all say "The table", the eye learns to skip that label, and then it skips the smuggler piece too. The difference from the parent is the signal, so that badge has to stand alone. Sanne's smuggler article differs from the issue, so it gets its badge, and so does its rail row. Tobi's "GM only" paragraph doesn't need a model change if the interface does what Make a Scene already does: "Who can see this" on a selection makes that paragraph its own part with its own audience, as one server operation. A footnote-level audience *is* a model change. It gets its own ADR, or it doesn't happen.
+
+**6. My cut line.** If a change only reads data or rearranges what exists, it ships with the rework. If it changes stored syntax or the model, it follows with its own ADR. The rework still reserves the right gutter, so later marks drop in without anyone redesigning the page.
+- *Ships:* no reloads, the badges, Compare (client-side), multi-step undo, and batched word counts (one read, and the outline feels slow without it).
+- *Follows, in this order:* named styles and bylines (Sanne uses them weekly, and Tobi's Look rides on named styles), then my alternatives slot, then margin comments (C2), cross-references, Read-as, ZIP and nested-folder import, the frozen date, and the Word-with-changes diff.
+- *Out of this RFC:* "Check my facts". We all rejected guessing over prose. Calling the guess opt-in doesn't change that.
+
+**7. Undo.** Ilse and Maren are right about several steps back. They'd be wrong if that means the client fakes undo by replaying inverse moves past the server's checks. That refusal exists because someone else edited, or because the move would widen who can read. *Final answer:* one timeline per page, in the order I did things, the way Word does it. If my last act was typing, Ctrl+Z undoes the typing. If it was a split, Ctrl+Z undoes the split, wherever the caret is. Each structural step keeps its server undo, and when the server refuses, it says so in words: "Can't undo the split: Chapter 3 changed since. Your text is safe; the version from before is in history", with an Open button. One caveat: if undoing step N changes the version stamp and that makes step N−1 refuse, the API needs a small fix, and that fix goes through an ADR. Switching my slot back isn't an undo. It's another single write.
+
+I can live with: "Write a book" first, one Read shaped by the Look, badges only where a part differs, and my slot coming right after styles and bylines, as long as "chosen" lives on the server and switching at the table is one tap.
+
+## The brief every agent received
+
+> You are one of six personas in a moderated design debate about reworking **Lorenzo Writing** (`apps/writing`), a web app for writing stories, books and game lore inside Lorenzo, a tabletop/worldbuilding campaign manager.
+>
+> **The goal.** Writing works, but it feels like a sluggish 2000s web application. The application itself is redone: its pages, regions, editor chrome, navigation inside the app, and interactions. The web shell (header, tab bar, status bar, palette, keyboard model, toasts, dialogs, page templates, states) stays. Target feeling: Word with a few upgrades, or Obsidian with nice plugins; minimal to no chroma; an invisible, smart interface; context-dependent views and helpers with no mode switches; fast, with no spinner-first screens, no full-page reloads, no modal chains, and writing that never waits for the network.
+>
+> **Constraints.** The text is LorenzoScript, a Markdown dialect with `[[Name]]` links, footnotes, tables and TeX maths, edited in a text area with a Live layout; no code-editor engine. The data model and API stay unless a feature truly needs a change. No live co-editing.
+>
+> **What exists today:** the Phase 0 inventory in RFC 0058. Stay in character, be specific (named features, named moments in a writing session), under 600 words.
+
+Each persona's description, and the per-round instructions, were added to this brief in each agent's prompt.
