@@ -577,6 +577,20 @@ export function createEditor(options: Options): Editor {
       if (active) active.field.focus();
       else addBlockAtEnd();
     },
+    select(start) {
+      // The text may have been set from outside: the caret goes in the block that holds `start`,
+      // or at the end of the one before it.
+      source = textarea.value;
+      active = null;
+      segments = segmentsOf(source);
+      const at = Math.min(start, source.length);
+      let index = -1;
+      for (const [i, seg] of segments.entries())
+        if (seg.type !== 'definition' && seg.from <= at) index = i;
+      const seg = segments[index];
+      if (!seg) return addBlockAtEnd();
+      open(index, Math.min(at, seg.to) - seg.from);
+    },
     apply(action) {
       if (!active) addBlockAtEnd();
       if (active) apply(action(active.field.read()));
