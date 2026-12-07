@@ -109,7 +109,7 @@ export async function splitAtCaret(
   entry: string,
   payload: string,
   caret: number,
-): Promise<string> {
+): Promise<{ operation: string; second: string }> {
   const available = await unwrap(
     await client.GET(
       '/tenants/{tenant_id}/writing/entries/{id}/payloads/{payload_id}/split-points',
@@ -128,16 +128,17 @@ export async function splitAtCaret(
       'Put the cursor in the section that should start the second block. A split falls between whole sections, after a blank line, never inside a list, a quotation or a footnote.',
     );
   const operation = crypto.randomUUID();
+  const second = crypto.randomUUID();
   await unwrap(
     await client.POST('/tenants/{tenant_id}/writing/entries/{id}/splits/{operation_id}', {
       params: {
         path: { tenant_id: tenant, id: entry, operation_id: operation },
         header: { 'if-match': available.version },
       },
-      body: { payload_id: payload, second_payload_id: crypto.randomUUID(), offset },
+      body: { payload_id: payload, second_payload_id: second, offset },
     }),
   );
-  return operation;
+  return { operation, second };
 }
 
 const SPLIT = 'lorenzo:writing:split';

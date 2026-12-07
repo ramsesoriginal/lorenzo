@@ -20,9 +20,7 @@ import {
   askTitle,
   extractParts,
   moveBlock,
-  rememberSplit,
   splitAtCaret,
-  takeSplit,
   undoSplit,
 } from './blocks';
 import { compositionScreen, outlineOf, writingAddress } from './composition';
@@ -36,14 +34,15 @@ import {
   selectDraft,
   writeDraft,
 } from './drafts';
+import { describeFocus, type FocusPlace } from './focus-place';
 import { linkReview } from './link-review';
 import { countSources } from './manuscript-count';
 import { exportControls } from './manuscript-export';
-import { outlineTree } from './outline-tree';
 import { reviewAddress, reviewScreen } from './review';
 import { shelf } from './shelf';
 import { LAYOUTS, rememberLayout, rememberWork, savedLayout } from './shelf-list';
 import { draftCount } from './word-count';
+import { type Mounted, type PageHooks, readAddress, workPage } from './work-page';
 import { writingDetails } from './writing-details';
 import { writingSession } from './writing-session';
 import { writingTimer } from './writing-timer';
@@ -163,52 +162,24 @@ export async function start() {
 
     if (entry) {
       rememberWork(tenant, entry);
-      // The outline of the work stands beside every page of it (ADR 0494, W4).
-      const frame = element('div', '', 'outline-frame');
-      const rail = element('div', '', 'stack-tight');
-      const panel = element('aside', '', 'outline-panel');
-      panel.setAttribute('aria-label', 'Outline');
-      panel.id = 'outline-panel';
-      panel.dataset.open = 'false';
-      const wide = window.matchMedia('(min-width: 1100px)');
-      const toggle = button('Outline', () => {
-        const open = panel.dataset.open !== 'true';
-        panel.dataset.open = String(open);
-        toggle.setAttribute('aria-expanded', String(open));
+      // One page per work: Write, Read and the outline's settings are its states (ADR 0536).
+      const at = readAddress(location);
+      await workPage(host, {
+        tenant,
+        entry,
+        mode: at.mode,
+        outline: at.outline,
+        shell,
+        mount: async (body, id, page) => {
+          try {
+            return await manuscript(body, me.id, tenant, id, shell, page);
+          } catch (error) {
+            if (error instanceof LorenzoApiError && [401, 403, 404].includes(error.status))
+              await forgetDrafts(draftKey(API_BASE_URL, me.id, tenant, id)).catch(() => {});
+            throw error;
+          }
+        },
       });
-      toggle.setAttribute('aria-controls', 'outline-panel');
-      toggle.setAttribute('aria-expanded', 'false');
-      toggle.hidden = true;
-      const dock = () => {
-        panel.dataset.docked = String(wide.matches);
-        toggle.hidden = wide.matches || !panel.firstChild;
-      };
-      wide.addEventListener('change', dock);
-      dock();
-      rail.append(toggle, panel);
-      rail.hidden = true;
-      const page = element('div', '', 'stack');
-      frame.append(rail, page);
-      host.replaceChildren(frame);
-      void outlineTree(tenant, entry)
-        .then((tree) => {
-          if (!tree) return;
-          panel.append(tree);
-          rail.hidden = false;
-          frame.dataset.outline = 'true';
-          dock();
-        })
-        .catch(() => {});
-      try {
-        const view = params.get('view') ?? (location.pathname.startsWith('/read') ? 'read' : null);
-        if (view === 'outline' || view === 'read')
-          await compositionScreen(page, tenant, entry, view === 'read');
-        else await manuscript(page, me.id, tenant, entry, shell);
-      } catch (error) {
-        if (error instanceof LorenzoApiError && [401, 403, 404].includes(error.status))
-          await forgetDrafts(draftKey(API_BASE_URL, me.id, tenant, entry)).catch(() => {});
-        throw error;
-      }
       return;
     }
 
@@ -225,16 +196,18 @@ async function manuscript(
   tenant: string,
   entry: string,
   shell: ReturnType<typeof bindShell>,
-) {
+  page: PageHooks,
+): Promise<Mounted | null> {
   const path = { tenant_id: tenant, entity_id: entry };
 
-  const entityResult = await client.GET('/tenants/{tenant_id}/entities/{entity_id}', {
-    params: { path },
-  });
+  // Read together: each is a round trip before the text can show.
+  const [entityResult, writingEntry] = await Promise.all([
+    client.GET('/tenants/{tenant_id}/entities/{entity_id}', { params: { path } }),
+    outlineOf(tenant, entry),
+  ]);
   const entity = await unwrap(entityResult);
-  const writingEntry = await outlineOf(tenant, entry);
   if (writingEntry.joined) {
-    await compositionScreen(host, tenant, entry, true);
+    await compositionScreen(host, tenant, entry, true, { embedded: true });
     const drafts = await readDrafts(draftKey(API_BASE_URL, account, tenant, entry)).catch(() => []);
     for (const saved of drafts) {
       const details = element('details');
@@ -256,11 +229,10 @@ async function manuscript(
       }
       host.append(details);
     }
-    return;
+    return null;
   }
-  const structured = ['book', 'edition', 'chapter', 'carrier'].includes(writingEntry.kind);
   if (writingEntry.uses_scene_manuscript) {
-    await compositionScreen(host, tenant, entry, true);
+    await compositionScreen(host, tenant, entry, true, { embedded: true });
     const explanation = element('p', "This telling uses the Scene's shared manuscript.");
     const action = button('Make independent', () => {
       action.disabled = true;
@@ -274,7 +246,7 @@ async function manuscript(
               },
             }),
           );
-          location.reload();
+          await page.refresh();
         } catch (error) {
           explanation.textContent = message(error);
           action.disabled = false;
@@ -300,14 +272,14 @@ async function manuscript(
         });
     });
     host.append(details);
-    return;
+    return null;
   }
   if (entity.kinds.includes('book')) {
     const book = await outlineOf(tenant, entry);
     const first = book.editions[0];
     if (!first) throw new Error('This Book has no Edition to open.');
-    location.replace(address(tenant, first.id));
-    return;
+    page.open(first.id);
+    return null;
   }
   if (writingEntry.kind === 'scene') {
     const scene = await unwrap(
@@ -389,10 +361,9 @@ async function manuscript(
       'Browser recovery is unavailable. Keep this tab open until your changes are saved.';
   }
 
-  const back = element('a', 'Your writing');
-  back.href = address(tenant);
-
-  const heading = element('h1', scene.name);
+  const heading = element('h1', scene.name, 'work-title');
+  heading.dataset.pageTitle = '';
+  heading.tabIndex = -1;
 
   const status = element(
     'p',
@@ -409,6 +380,9 @@ async function manuscript(
   const conflicts = element('div', '', 'stack-tight');
 
   const area = element('div', '', 'stack');
+
+  // The listeners of this part, which go with it when the page opens another (ADR 0536).
+  const off = new AbortController();
 
   const exports = exportControls(tenant, entry);
   const details = element('details');
@@ -459,6 +433,7 @@ async function manuscript(
       sceneVersion = result.response.headers.get('etag') ?? '';
       heading.textContent = saved.name;
       title.value = saved.name;
+      page.renamed(saved.name);
     } catch (error) {
       warning.textContent = message(error);
     }
@@ -486,53 +461,6 @@ async function manuscript(
   const historyBody = element('div', '', 'stack-tight');
   history.append(historyBody);
 
-  const focus = button('Focus', () => {
-    const active = focus.getAttribute('aria-pressed') !== 'true';
-    focus.setAttribute('aria-pressed', String(active));
-
-    for (const node of document.querySelectorAll<HTMLElement>('[data-site-header], footer'))
-      node.hidden = active;
-
-    back.hidden = active;
-    drawer.hidden = active;
-    sideToggle.hidden = active;
-    renameHead.hidden = active;
-    details.hidden = active;
-    history.hidden = active;
-    exports.hidden = active;
-    focus.textContent = active ? 'Leave focus' : 'Focus';
-  });
-  focus.setAttribute('aria-pressed', 'false');
-
-  const actions = element('div', '', 'row');
-
-  const saveButton = button('Save now', () => {
-    void save();
-  });
-  actions.append(focus, saveButton);
-  // Write and Read are the two modes of every work; a structured one also has its outline.
-  for (const [label, view] of structured
-    ? [
-        ['Outline', 'outline'],
-        ['Read', 'read'],
-      ]
-    : [['Read', 'read']]) {
-    const link = element('a', label);
-    link.href = writingAddress(tenant, entry, view);
-    link.addEventListener('click', (event) => {
-      event.preventDefault();
-      void (async () => {
-        if (saving) {
-          warning.textContent = 'Wait for this save before changing views.';
-          return;
-        }
-        if (dirty) await save();
-        if (!dirty) location.assign(link.href);
-      })();
-    });
-    actions.append(link);
-  }
-
   const count = draftCount(
     () => editor.read().flatMap((p) => (p.kind === 'description' ? [p.content] : [])),
     { tenant, id: entry, scope: 'direct' },
@@ -542,64 +470,52 @@ async function manuscript(
   );
   count.element.append(sessionGoal.element);
   count.element.append(writingTimer(API_BASE_URL, account, tenant));
-  // The page head: the way back, the title, the mode and the actions (ADR 0494, W2). The side
-  // views are one drawer, docked from 1100px and a sheet below it, in place of closed panels.
-  const head = element('header', '', 'page-head');
-  const headTitle = element('div', '', 'stack-tight');
-  headTitle.append(back, heading);
-  const renameHead = button('Rename', () => {
-    void askTitle('Rename this writing', 'Rename', heading.textContent ?? '').then((name) => {
-      if (name) return saveTitle(name);
-    });
-  });
+  // Details: a context helper, a right pane from 1200px and a sheet below it (ADR 0536). It is
+  // closed until asked for (Ctrl+Alt+I, ⋯, or the word count in the status bar).
   const drawer = element('aside', '', 'side-drawer');
   drawer.id = 'side-views';
-  drawer.setAttribute('aria-label', 'Side views');
-  const sideToggle = button('Side views', () => {
-    const open = drawer.dataset.open !== 'true';
-    drawer.dataset.open = String(open);
-    sideToggle.setAttribute('aria-expanded', String(open));
-  });
-  sideToggle.classList.add('side-toggle');
-  sideToggle.setAttribute('aria-controls', 'side-views');
-  sideToggle.setAttribute('aria-expanded', 'false');
-  const sideClose = button('Close side views', () => {
-    drawer.dataset.open = 'false';
-    sideToggle.setAttribute('aria-expanded', 'false');
-  });
-  sideClose.classList.add('side-close');
+  drawer.setAttribute('aria-label', 'Details');
   drawer.dataset.open = 'false';
+  let openedFrom: HTMLElement | null = null;
+  const showDetails = (open: boolean, focus?: HTMLElement | null) => {
+    drawer.dataset.open = String(open);
+    if (open) {
+      openedFrom = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      (focus ?? drawer.querySelector<HTMLElement>('summary, button, a[href], input'))?.focus();
+    } else if (openedFrom?.isConnected) openedFrom.focus();
+  };
+  const sideClose = button('Close Details', () => showDetails(false));
+  sideClose.classList.add('side-close');
   drawer.append(sideClose, count.element, details, exports, history);
-  const wide = window.matchMedia('(min-width: 1100px)');
+  drawer.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      showDetails(false);
+    }
+  });
+  const wide = window.matchMedia('(min-width: 1200px)');
   const dock = () => {
     drawer.dataset.docked = String(wide.matches);
   };
   dock();
-  wide.addEventListener('change', dock);
-  // The writing layout: Source, Split or Live (ADR 0494, W3a). A choice of this browser.
-  const layoutButton = button('Layout', () =>
-    openMenu(
-      layoutButton,
-      LAYOUTS.map(([id, label]) => ({
-        label,
-        checked: layout === id,
-        run: () => {
-          layout = id;
-          rememberLayout(id);
-          mount(editor.read());
-        },
-      })),
-      { label: 'Layout', sprite: `${BRANDING_CSS_URL}/icons.svg` },
-    ),
-  );
-  layoutButton.setAttribute('aria-haspopup', 'menu');
-  actions.append(renameHead, layoutButton, sideToggle);
-  head.append(headTitle, actions);
-  const main = element('div', '', 'stack');
-  main.append(status, warning, conflicts, area);
+  wide.addEventListener('change', dock, { signal: off.signal });
+  /** Hide everything but the text, or show it again. */
+  const focusMode = () => {
+    const active = !drawer.hidden;
+    drawer.hidden = active;
+    if (active) showDetails(false);
+  };
+  const main = element('div', '', 'stack work-text');
+  // Save now is a context helper: it is there only while something waits to be saved (ADR 0536).
+  const saveNow = button('Save now', () => void save());
+  saveNow.className = 'btn btn-text';
+  saveNow.hidden = true;
+  const saveLine = element('div', '', 'work-save');
+  saveLine.append(status, saveNow);
+  main.append(heading, saveLine, warning, conflicts, area);
   const frame = element('div', '', 'work-frame');
   frame.append(main, drawer);
-  host.replaceChildren(head, frame);
+  host.replaceChildren(frame);
 
   // What the status bar says of the save and of the length.
   const syncOf = (text: string) =>
@@ -610,12 +526,18 @@ async function manuscript(
         : text === 'Saved' || text.startsWith('Recovered')
           ? 'synced'
           : 'waiting';
-  const tell = () =>
+  const waits = (text: string) =>
+    text.includes('Save now') || text.includes('ready to save') || text.startsWith('Recovered');
+  const tell = () => {
+    const text = status.textContent ?? '';
+    saveNow.hidden = !waits(text);
     shell?.statusBar({
-      sync: syncOf(status.textContent ?? ''),
-      ...(syncOf(status.textContent ?? '') === 'synced' ? { syncedAt: new Date() } : {}),
+      sync: syncOf(text),
+      ...(syncOf(text) === 'synced' ? { syncedAt: new Date() } : {}),
     });
-  new MutationObserver(tell).observe(status, {
+  };
+  const watcher = new MutationObserver(tell);
+  watcher.observe(status, {
     childList: true,
     characterData: true,
     subtree: true,
@@ -629,7 +551,21 @@ async function manuscript(
       const n = countSources(
         editor.read().flatMap((p) => (p.kind === 'description' ? [p.content] : [])),
       );
-      shell?.statusBar({ meta: `${n} ${n === 1 ? 'word' : 'words'}` });
+      const words = `${n.toLocaleString()} ${n === 1 ? 'word' : 'words'}`;
+      page.counted(n);
+      // The count is a part of the status bar that opens Count (ADR 0541).
+      shell?.statusBar({
+        parts: [
+          {
+            id: 'words',
+            text: words,
+            label: `${words}, open Count`,
+            phone: true,
+            onActivate: () =>
+              showDetails(true, count.element.querySelector<HTMLElement>('button, summary, input')),
+          },
+        ],
+      });
     }, 400);
   };
 
@@ -650,6 +586,16 @@ async function manuscript(
     if (dirty || blocked || saving)
       throw new Error('Save your changes first, and settle any conflict, then try again.');
   };
+  /** Where the text block `payload` is, with its neighbours, as the focus contract keeps it. */
+  const placeOf = (payload: string | undefined): FocusPlace | null =>
+    payload
+      ? (describeFocus(host.querySelector(`[data-payload="${CSS.escape(payload)}"] textarea`)) ?? {
+          kind: 'text',
+          payload,
+          start: 0,
+          end: 0,
+        })
+      : null;
   const makeFrom = (ids: string[], kind: 'Chapter' | 'Scene') =>
     job(async () => {
       const title = await askTitle(`Name the new ${kind}`, `Make a ${kind}`);
@@ -663,8 +609,17 @@ async function manuscript(
         kind,
         title,
       );
-      rememberSplit(entry, operation, 'extractions', kind);
-      location.reload();
+      // The writing is now in the new part: focus goes to what is left around it (ADR 0539).
+      await page.refresh(placeOf(ids[0]));
+      page.done(`${kind} “${title}” made`, async () => {
+        await undoSplit(
+          tenant,
+          entry,
+          operation,
+          (await outlineOf(tenant, entry)).version,
+          'extractions',
+        );
+      });
     });
   const selection = element('div', '', 'row');
   selection.setAttribute('role', 'region');
@@ -678,30 +633,6 @@ async function manuscript(
     button('Clear selection', () => editor.clearSelection()),
   );
   main.prepend(selection);
-  // After a split, this tab can undo it once (ADR 0513).
-  const splitMade = takeSplit(entry);
-  if (splitMade) {
-    const line = element('p');
-    line.setAttribute('role', 'status');
-    const chapter = splitMade.kind === 'extractions';
-    line.append(chapter ? `${splitMade.part} made. ` : 'Text split. ');
-    line.append(
-      button(chapter ? `Undo ${splitMade.part}` : 'Undo split', () =>
-        job(async () => {
-          await settle();
-          await undoSplit(
-            tenant,
-            entry,
-            splitMade.operation,
-            (await outlineOf(tenant, entry)).version,
-            splitMade.kind,
-          );
-          location.reload();
-        }),
-      ),
-    );
-    main.prepend(line);
-  }
 
   let editor: ReturnType<typeof renderBundleEditor>;
 
@@ -758,11 +689,21 @@ async function manuscript(
                   run: () =>
                     job(async () => {
                       await settle();
-                      rememberSplit(
-                        entry,
-                        await splitAtCaret(tenant, entry, payload.id, caret ?? 0),
+                      const made = await splitAtCaret(tenant, entry, payload.id, caret ?? 0);
+                      // The caret goes to the start of the second text (ADR 0539).
+                      await page.refresh({ kind: 'text', payload: made.second, start: 0, end: 0 });
+                      page.done(
+                        'Text split',
+                        async () => {
+                          await undoSplit(
+                            tenant,
+                            entry,
+                            made.operation,
+                            (await outlineOf(tenant, entry)).version,
+                          );
+                        },
+                        { kind: 'text', payload: payload.id, start: caret ?? 0, end: caret ?? 0 },
                       );
-                      location.reload();
                     }),
                 },
               ]
@@ -778,8 +719,10 @@ async function manuscript(
                   outlineOf(tenant, entry),
                   outlineOf(tenant, target.id),
                 ]);
+                const at = placeOf(payload.id);
                 await moveBlock(tenant, entry, payload.id, from.version, target.id, to.version);
-                location.reload();
+                await page.refresh(at);
+                page.done(`Moved to “${target.name}”`);
               }),
           },
           { label: 'Make a Chapter', run: () => makeFrom([payload.id], 'Chapter') },
@@ -989,13 +932,12 @@ async function manuscript(
     }
     saving = true;
     area.inert = true;
-    saveButton.disabled = true;
     try {
       await action();
       if (!alive) return;
       if (options?.composition) {
         blocked = true;
-        location.reload();
+        await page.refresh();
         return;
       }
       // The server may have accepted an update even if the following read fails.
@@ -1023,7 +965,6 @@ async function manuscript(
     } finally {
       saving = false;
       area.inert = blocked;
-      saveButton.disabled = blocked;
     }
   }
 
@@ -1031,7 +972,6 @@ async function manuscript(
     if (!alive || saving || blocked || !dirty) return;
 
     saving = true;
-    saveButton.disabled = true;
     const sent = fingerprint(editor.read());
 
     const draft = {
@@ -1081,7 +1021,6 @@ async function manuscript(
       else status.textContent = `${message(error)} Your draft is kept here. Use Save now to retry.`;
     } finally {
       saving = false;
-      saveButton.disabled = false;
     }
 
     if (alive && dirty && !blocked && status.textContent === 'Saving your latest changes…')
@@ -1191,11 +1130,15 @@ async function manuscript(
   });
 
   let leaving = false;
-  window.addEventListener('beforeunload', (event) => {
-    if (dirty && !persisted && !leaving) {
-      event.preventDefault();
-    }
-  });
+  window.addEventListener(
+    'beforeunload',
+    (event) => {
+      if (dirty && !persisted && !leaving) {
+        event.preventDefault();
+      }
+    },
+    { signal: off.signal },
+  );
 
   // Leaving by a link with changes that were not kept anywhere asks first, in words (ADR 0494, W2).
   document.addEventListener(
@@ -1221,15 +1164,65 @@ async function manuscript(
         location.assign(link.href);
       });
     },
-    true,
+    { capture: true, signal: off.signal },
   );
 
   const stop = () => {
+    if (!alive) return;
     alive = false;
     clearTimeout(timer);
+    clearTimeout(lengthTimer);
     editor.destroy();
   };
 
-  window.addEventListener('pagehide', stop, { once: true });
-  window.addEventListener('lorenzo:sign-out', stop, { once: true });
+  window.addEventListener('pagehide', stop, { once: true, signal: off.signal });
+  window.addEventListener('lorenzo:sign-out', stop, { once: true, signal: off.signal });
+
+  return {
+    // Before the page opens another part or changes the outline, what was typed is saved.
+    leave: async () => {
+      if (!alive) return;
+      clearTimeout(timer);
+      await settle();
+    },
+    destroy: () => {
+      stop();
+      off.abort();
+      watcher.disconnect();
+    },
+    menu: () => [
+      { label: 'Save now', run: () => void save() },
+      {
+        label: 'Rename',
+        run: () =>
+          void askTitle('Rename this writing', 'Rename', heading.textContent ?? '').then((name) => {
+            if (name) return saveTitle(name);
+          }),
+      },
+      {
+        label: 'Saved revisions',
+        run: () => {
+          history.open = true;
+          showDetails(true, history.querySelector('summary'));
+        },
+      },
+      {
+        label: 'Export',
+        run: () => showDetails(true, exports.querySelector<HTMLElement>('summary, button, select')),
+      },
+      { separator: true },
+      { heading: 'Layout' },
+      ...LAYOUTS.map(([id, label]) => ({
+        label,
+        checked: layout === id,
+        run: () => {
+          layout = id;
+          rememberLayout(id);
+          mount(editor.read());
+        },
+      })),
+    ],
+    details: () => showDetails(drawer.dataset.open !== 'true'),
+    focusMode,
+  };
 }

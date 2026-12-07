@@ -12,6 +12,7 @@ import { moveControls } from './manuscript-move';
 import { splitControls } from './manuscript-split';
 import { numberedTitle, numberingControls, numberingOf } from './numbering';
 import { reviewAddress } from './review';
+import { sharedRead } from './shared-read';
 import { readingCount } from './word-count';
 
 const node = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '') => {
@@ -42,22 +43,31 @@ const button = (title: string, action: () => Promise<void>) => {
   });
   return b;
 };
-export const outlineOf = async (tenant: string, id: string) =>
-  unwrap(
-    await client.GET('/tenants/{tenant_id}/writing/entries/{id}', {
-      params: { path: { tenant_id: tenant, id } },
-    }),
+export const outlineOf = (tenant: string, id: string) =>
+  sharedRead(`outline:${tenant}:${id}`, async () =>
+    unwrap(
+      await client.GET('/tenants/{tenant_id}/writing/entries/{id}', {
+        params: { path: { tenant_id: tenant, id } },
+      }),
+    ),
   );
 
 /** What the last reorder replaced, so that it can be undone on the page it was made on. */
 let lastOrder: { entry: string; before: string[]; what: string } | null = null;
 
+/**
+ * A part's outline and settings, or its assembled reading. `embedded` draws it inside a work's page
+ * (ADR 0536), which has its own head, so it leaves out the links between the views; `changed` is
+ * what a change made here asks the page to do, in place of drawing itself again.
+ */
 export async function compositionScreen(
   host: HTMLElement,
   tenant: string,
   id: string,
   reading: boolean,
+  options: { embedded?: boolean; changed?: () => Promise<void> } = {},
 ) {
+  const again = options.changed ?? (() => compositionScreen(host, tenant, id, reading, options));
   const current = await outlineOf(tenant, id);
   const actual = current.kind === 'book' ? current.editions[0]?.id : id;
   if (!actual) throw new Error('This Book has no Edition to open.');
@@ -65,21 +75,23 @@ export async function compositionScreen(
     location.replace(writingAddress(tenant, actual, reading ? 'read' : 'outline'));
     return;
   }
-  const numbering =
-    ['edition', 'chapter'].includes(current.kind) && !current.joined
-      ? await numberingOf(tenant, id)
-      : null;
-  const presentation = numbering ? await contentsOf(tenant, id) : null;
+  // Numbering and contents together: each is a round trip before the page can show.
+  const numbered = ['edition', 'chapter'].includes(current.kind) && !current.joined;
+  const [numbering, presentation] = numbered
+    ? await Promise.all([numberingOf(tenant, id), contentsOf(tenant, id)])
+    : [null, null];
   const heading = node('h1', numberedTitle(current.name, numbering?.labels[id]));
   const nav = node('nav');
   nav.setAttribute('aria-label', 'Manuscript views');
   nav.className = 'row';
-  nav.append(
-    link('Write', writingAddress(tenant, id)),
-    link(reading ? 'Outline' : 'Read', writingAddress(tenant, id, reading ? 'outline' : 'read')),
-  );
-  if (current.parent_id)
-    nav.append(link('Up to parent', writingAddress(tenant, current.parent_id, 'outline')));
+  if (!options.embedded) {
+    nav.append(
+      link('Write', writingAddress(tenant, id)),
+      link(reading ? 'Outline' : 'Read', writingAddress(tenant, id, reading ? 'outline' : 'read')),
+    );
+    if (current.parent_id)
+      nav.append(link('Up to parent', writingAddress(tenant, current.parent_id, 'outline')));
+  }
   if (current.kind === 'edition')
     nav.append(link('Review and reviewers', reviewAddress(tenant, id)));
   // One menu for the sections of this outline page (ADR 0494, W6): each opens and is shown.
@@ -159,25 +171,17 @@ export async function compositionScreen(
   }
   if (!reading && presentation)
     host.append(
-      contentsControls(tenant, id, current.kind === 'chapter', presentation, () =>
-        compositionScreen(host, tenant, id, false),
-      ),
+      contentsControls(tenant, id, current.kind === 'chapter', presentation, () => again()),
     );
   if (!reading && numbering)
     host.append(
-      numberingControls(tenant, id, current.kind === 'chapter', numbering, () =>
-        compositionScreen(host, tenant, id, false),
-      ),
+      numberingControls(tenant, id, current.kind === 'chapter', numbering, () => again()),
     );
   if (current.kind === 'chapter' || current.kind === 'scene_telling') {
-    host.append(
-      moveControls(tenant, id, current.name, undefined, () =>
-        compositionScreen(host, tenant, id, reading),
-      ),
-    );
+    host.append(moveControls(tenant, id, current.name, undefined, () => again()));
   }
   if (!reading && current.kind === 'carrier') {
-    await carrierOutline(host, tenant, current, () => compositionScreen(host, tenant, id, false));
+    await carrierOutline(host, tenant, current, () => again());
     return;
   }
   if (reading || !['edition', 'chapter'].includes(current.kind)) {
@@ -315,7 +319,7 @@ export async function compositionScreen(
                   : 'Picture'),
             };
           }),
-          () => compositionScreen(host, tenant, id, false),
+          () => again(),
           kind,
         ),
       );
@@ -330,7 +334,7 @@ export async function compositionScreen(
         }),
       );
       lastOrder = { entry: id, before, what };
-      await compositionScreen(host, tenant, id, false);
+      await again();
     } catch (error) {
       report(error);
     }
@@ -352,7 +356,7 @@ export async function compositionScreen(
               body: { elements: undo.before },
             }),
           );
-          await compositionScreen(host, tenant, id, false);
+          await again();
         } catch (error) {
           report(error);
         }
@@ -369,7 +373,7 @@ export async function compositionScreen(
       button('Undo join', async () => {
         try {
           await undoJoin(tenant, joined);
-          await compositionScreen(host, tenant, id, false);
+          await again();
         } catch (error) {
           report(error);
         }
@@ -464,32 +468,13 @@ export async function compositionScreen(
       );
     li.append(controls);
     if (item.kind !== 'payload')
-      li.append(
-        moveControls(tenant, item.id, label, current, () =>
-          compositionScreen(host, tenant, id, false),
-        ),
-      );
-    if (p?.kind === 'description')
-      li.append(splitControls(tenant, id, p.id, () => compositionScreen(host, tenant, id, false)));
+      li.append(moveControls(tenant, item.id, label, current, () => again()));
+    if (p?.kind === 'description') li.append(splitControls(tenant, id, p.id, () => again()));
     const previous = current.elements[index - 1];
     if (item.kind === 'chapter' && previous?.kind === 'chapter')
-      li.append(
-        joinControls(tenant, id, current.version, item, previous, () =>
-          compositionScreen(host, tenant, id, false),
-        ),
-      );
+      li.append(joinControls(tenant, id, current.version, item, previous, () => again()));
     if (item.kind === 'chapter' && (current.kind === 'chapter' || current.kind === 'edition'))
-      li.append(
-        joinControls(
-          tenant,
-          id,
-          current.version,
-          item,
-          current,
-          () => compositionScreen(host, tenant, id, false),
-          'parent',
-        ),
-      );
+      li.append(joinControls(tenant, id, current.version, item, current, () => again(), 'parent'));
     list.append(li);
   }
   const name = node('input');

@@ -1,9 +1,10 @@
 /*
- * Writing's own arrangement of a work's page (ADR 0494, W2). Everything else is the brand's;
- * this sheet uses tokens only. The drawer is docked from 1100px, which the brand's one breakpoint
- * cannot say, so the page sets data-docked from the script and the sheet reads that.
+ * Writing's own arrangement of a work's page (ADRs 0494, 0536). Everything else is the brand's;
+ * this sheet uses tokens only. The rail is pinned from 1100px and Details from 1200px, which the
+ * brand's one breakpoint cannot say, so the page sets data attributes from the script and the
+ * sheet reads them.
  */
-[data-page] :is(.stack, .stack-tight, .page-head, .row) > p {
+[data-page] :is(.stack, .stack-tight, .work-head, .work-save, .row) > p {
   margin: 0;
 }
 
@@ -11,27 +12,234 @@
   overflow-wrap: anywhere;
 }
 
-.page-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
+/* One page per work (ADR 0536): the rail, then the page with its head. */
+.work {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
   gap: var(--space-4);
-  padding-bottom: var(--space-4);
-  border-bottom: 1px solid var(--border-subtle);
 }
 
+.work-rail {
+  position: sticky;
+  top: var(--space-2);
+  width: 16rem;
+  max-height: calc(100vh - 8rem);
+  overflow: auto;
+  padding: var(--space-2);
+  border-inline-end: 1px solid var(--border-subtle);
+  background: var(--surface-canvas);
+}
+
+.work:is([data-rail="closed"], [data-rail="none"]) .work-rail {
+  display: none;
+}
+
+/* Below 1100px the open rail is a sheet from the left, over a scrim. */
+.work[data-rail="sheet"] .work-rail {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-start: 0;
+  z-index: 21;
+  width: min(20rem, 86vw);
+  max-height: none;
+  border-inline-end: 1px solid var(--border-strong);
+}
+
+.work-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: color-mix(in srgb, var(--brand-ink) 32%, transparent);
+}
+
+.work-scrim[hidden] {
+  display: none;
+}
+
+.work-main {
+  min-width: 0;
+}
+
+/* The page head: back, Outline, the title, Write/Read and ⋯. Quiet, as wide as the page. */
+.work-head {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  margin-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-canvas);
+}
+
+.work-head .grow {
+  flex: 1;
+}
+
+.work-crumb {
+  min-height: var(--target-min);
+  max-width: 40%;
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--fs-meta);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.work-crumb:hover {
+  background: var(--fill-soft);
+  color: var(--text-primary);
+}
+
+.work-crumb[hidden] {
+  display: none;
+}
+
+/* Focus hides the chrome: only the text and its way out are left. */
+.work[data-focus] .work-rail,
+.work[data-focus] .work-scrim {
+  display: none;
+}
+
+/* The text, ink on paper, in one column of at most 720px. */
+.work-text {
+  max-width: 45rem;
+}
+
+/* The save status, and Save now beside it while something waits. */
+.work-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.work-title {
+  margin: 0;
+  font-family: var(--font-display);
+}
+
+.work-title:focus {
+  outline: none;
+}
+
+/* The rail's outline: Word's navigation pane, driven by keys (ADR 0536). */
+.rail-heading {
+  margin: var(--space-2) var(--space-2) var(--space-1);
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+
+.rail-tree {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The tree is flat: a row's depth, from its aria-level, is its indent. */
+.rail-item {
+  --level: 1;
+  padding-inline-start: calc(var(--space-3) * (var(--level) - 1));
+}
+
+.rail-item:focus {
+  outline: none;
+}
+
+.rail-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.25rem;
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border-radius: var(--radius-control);
+  color: var(--text-primary);
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.rail-row:hover {
+  background: var(--fill-soft);
+}
+
+.rail-row[aria-current="page"] {
+  background: var(--surface-muted);
+  font-weight: 500;
+}
+
+.rail-row .n {
+  min-width: 1.6em;
+  color: var(--text-tertiary);
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.rail-row .t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rail-row .w {
+  color: var(--text-tertiary);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+}
+
+.rail-item:focus-visible > .rail-row {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.rail-root {
+  font-family: var(--font-display);
+}
+
+.rail-row[data-drop="before"] {
+  border-top: 2px solid var(--text-primary);
+}
+
+.rail-row[data-drop="after"] {
+  border-bottom: 2px solid var(--text-primary);
+}
+
+.rail-row[data-drop="inside"] {
+  background: var(--surface-selected);
+}
+
+.rail-row[data-dragging] {
+  opacity: 0.4;
+}
+
+/* Details: a right pane from 1200px, a sheet below it, closed until asked for (ADR 0536). */
 .work-frame {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-6);
 }
 
+.work-frame:has(.side-drawer[data-docked="true"][data-open="true"]) {
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
+}
+
 .side-drawer {
   display: none;
 }
 
-.side-drawer[data-docked="true"] {
+.side-drawer[data-open="true"][data-docked="true"] {
   display: block;
   padding-inline-start: var(--space-4);
   border-inline-start: 1px solid var(--border-subtle);
@@ -47,23 +255,12 @@
   max-height: 70vh;
   overflow-y: auto;
   padding: var(--space-4);
-  background: var(--fill-soft);
-  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-canvas);
+  border-top: 1px solid var(--border-strong);
 }
 
 .side-drawer > * + * {
   margin-top: var(--space-4);
-}
-
-.side-drawer[data-docked="true"] .side-close,
-.side-toggle[hidden] {
-  display: none;
-}
-
-@media (min-width: 721px) {
-  .work-frame:has(.side-drawer[data-docked="true"]) {
-    grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
-  }
 }
 
 /* The Live layout: formatted paragraphs, the open one a text area (ADR 0511). */
@@ -91,52 +288,6 @@
 .ls-semilive-field {
   width: 100%;
   resize: none;
-}
-
-/* The outline beside a work's pages (ADR 0494, W4). Pinned from 1100px by the script. */
-.outline-frame {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-6);
-}
-
-.outline-panel {
-  display: none;
-}
-
-.outline-panel[data-docked="true"],
-.outline-panel[data-open="true"] {
-  display: block;
-}
-
-.outline-panel[data-docked="false"][data-open="true"] {
-  padding-bottom: var(--space-4);
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.outline-tree ul {
-  margin: 0;
-  padding-inline-start: var(--space-4);
-  list-style: none;
-}
-
-.outline-tree > ul {
-  padding-inline-start: 0;
-}
-
-.outline-tree .row {
-  gap: var(--space-2);
-  align-items: center;
-}
-
-.outline-tree [aria-current="page"] {
-  font-weight: 600;
-}
-
-@media (min-width: 721px) {
-  .outline-frame[data-outline="true"]:has(.outline-panel[data-docked="true"]) {
-    grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr);
-  }
 }
 
 /* A part dragged on the outline page, and where it would land (ADR 0494, W5). */
@@ -222,19 +373,6 @@ textarea.ls-hl-text {
     background: var(--fill-soft);
     border-top: 1px solid var(--border-subtle);
   }
-}
-
-/* A Chapter dragged over a Chapter or Edition of the outline tree: it would be nested there. */
-.outline-tree [data-drop="into"] {
-  background: var(--fill-soft);
-}
-
-.outline-tree [data-drop="before"] {
-  border-top: 2px solid var(--border-subtle);
-}
-
-.outline-tree [data-drop="after"] {
-  border-bottom: 2px solid var(--border-subtle);
 }
 
 /* A card of a page: a bordered section with its own heading (ADR 0494, W6). */
