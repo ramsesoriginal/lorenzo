@@ -208,6 +208,8 @@ export function renderBundleEditor(options: {
     };
     row.element.className = 'stack-tight';
     row.controls.className = 'row';
+    // Which payload the row holds, so a page can find it again after a redraw (ADR 0539).
+    row.element.dataset.payload = payload.id;
     const body = document.createElement('div');
     row.element.append(body, row.controls);
     if (payload.kind === 'description') {
