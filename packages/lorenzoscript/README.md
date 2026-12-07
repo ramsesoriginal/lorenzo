@@ -38,6 +38,8 @@ Author ids are rendered as `ls-<id>`. Author classes (`{.class}`, `{{.class …}
 
 `blockRanges(source)` says which lines each top-level block covers, `{ type, start, end }`, with a footnote or abbreviation definition as type `definition` ([ADR 0509](../../docs/adr/0509-lorenzoscript-block-ranges.md)).
 
+`inlineRanges(source)` does the same inside one block: every inline element (emphasis, links, wikilinks, footnote references, code, maths, spans, directives, stats and backslash escapes) with its source range, the ranges of its opening and closing markup, and the elements inside it. It comes from the same scan as `parse`, so an editor can draw the text formatted and the markup hidden without parsing LorenzoScript a second way ([ADR 0538](../../docs/adr/0538-formatted-while-typing-markup-at-the-cursor.md)).
+
 `slugify` is exported too: it's the rule `[[Name]]` and heading ids use, for anything that needs to suggest a slug from a name.
 
 The package ships TypeScript source (no build step), so consumers need a bundler that compiles it; every app in this repo already has one. Internal to this workspace, not published.
