@@ -249,7 +249,8 @@
   display: block;
   position: fixed;
   inset-inline: 0;
-  bottom: 0;
+  /* Above the docked formatting bar, which would otherwise cover its last controls. */
+  bottom: var(--docked-bar);
   /* Above the status bar and the tab bar (18), which would cover its last controls. */
   z-index: 19;
   max-height: 70vh;
@@ -443,7 +444,7 @@ textarea.ls-hl-text {
     display: block;
     position: fixed;
     inset-inline: 0;
-    bottom: 0;
+    bottom: var(--docked-bar);
     z-index: 19;
     max-height: 80vh;
     overflow-y: auto;
