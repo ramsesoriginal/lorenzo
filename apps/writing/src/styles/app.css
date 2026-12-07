@@ -326,6 +326,48 @@
   content: attr(data-n);
 }
 
+/* The formatting bar (ADR 0537): over a selection on a desktop, docked above the keyboard on a
+   phone, where toasts move up above it. The script sets --docked-bar to its height. */
+:root {
+  --docked-bar: 0px;
+}
+
+.selection-bar {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background: var(--surface-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+}
+
+.selection-bar[data-docked] {
+  inset-inline: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  border-radius: 0;
+  border-inline: 0;
+  border-bottom: 0;
+}
+
+.toast-region {
+  bottom: calc(var(--space-4) + var(--docked-bar));
+}
+
+/* One grip: on the part being worked in, or under the pointer (ADR 0536). It stays in the tab
+   order, and shows when it has the focus. */
+[data-payload]:not([data-current], :hover) [data-grip]:not(:focus-visible) {
+  opacity: 0;
+}
+
+/* No toolbar row in a text: the page's formatting bar is used instead. */
+.editor-toolbar:empty {
+  display: none;
+}
+
 /* A part dragged on the outline page, and where it would land (ADR 0494, W5). */
 li[data-dragging] {
   opacity: 0.5;

@@ -107,6 +107,25 @@ export function rememberMarkup(markup: Markup) {
   }
 }
 
+const BAR = 'lorenzo:writing:selection-bar';
+
+/** Whether the formatting bar shows over a selection (ADR 0537); on unless turned off. */
+export function savedBar(): boolean {
+  try {
+    return localStorage.getItem(BAR) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+export function rememberBar(on: boolean) {
+  try {
+    localStorage.setItem(BAR, on ? 'on' : 'off');
+  } catch {
+    // A convenience only.
+  }
+}
+
 /** The works the most recently changed first; those without a time keep their order, after. */
 export function byRecent(works: Work[]): Work[] {
   return works

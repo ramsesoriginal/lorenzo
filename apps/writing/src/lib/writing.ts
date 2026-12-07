@@ -15,6 +15,7 @@ import { createEditor as createLiveEditor } from '@lorenzo/lorenzoscript-semiliv
 import { modernAddress } from './addresses';
 import { client, fetchAllPages, LorenzoApiError, loadFile, unwrap } from './api';
 import { isAuthConfigured, isAuthenticated, login, logout } from './auth';
+import { groupedMenu } from './block-menu';
 import {
   askDestination,
   askTitle,
@@ -39,12 +40,15 @@ import { linkReview } from './link-review';
 import { countSources } from './manuscript-count';
 import { exportControls } from './manuscript-export';
 import { reviewAddress, reviewScreen } from './review';
+import { selectionBar } from './selection-bar';
 import { shelf } from './shelf';
 import {
   LAYOUTS,
+  rememberBar,
   rememberLayout,
   rememberMarkup,
   rememberWork,
+  savedBar,
   savedLayout,
   savedMarkup,
 } from './shelf-list';
@@ -107,7 +111,18 @@ export async function start() {
   });
 
   // The palette, the keys and the apps sheet are the shell's (ADR 0494).
-  shell?.palette();
+  shell?.palette({
+    commands: [
+      {
+        // The block menu of the part being worked in, as its grip opens it (ADR 0536).
+        id: 'writing.block-options',
+        name: 'Block options',
+        keywords: ['paragraph', 'move', 'make', 'split'],
+        run: () =>
+          document.querySelector<HTMLElement>('[data-payload][data-current] [data-grip]')?.click(),
+      },
+    ],
+  });
   void getAppLinks(API_BASE_URL)
     .then((registry) => {
       shell?.accountLink(registry.apps.account_hub.url);
@@ -578,6 +593,22 @@ async function manuscript(
 
   let layout = savedLayout();
   let markup = savedMarkup();
+  let barOn = savedBar();
+  const bar = selectionBar({
+    sprite: `${BRANDING_CSS_URL}/icons.svg`,
+    enabled: () => barOn,
+    lookup: async (words) => {
+      const found = await unwrap(
+        await client.GET('/tenants/{tenant_id}/entities', {
+          params: { path: { tenant_id: tenant }, query: { q: words, page: 1, size: 8 } },
+        }),
+      );
+      return (
+        found.items.find((entry) => entry.name.toLowerCase() === words.toLowerCase())?.name ?? null
+      );
+    },
+  });
+  main.append(bar.element);
   // The page's parts act on saved text, so a change in the editor is saved first (ADR 0494, W3).
   let selected: string[] = [];
   const job = (run: () => Promise<void>) => {
@@ -683,17 +714,18 @@ async function manuscript(
       textLabel: 'Manuscript',
       loadFile,
       blocks: {
+        // Grouped under Move, Make, and Readers and versions, each entry with its keys (ADR 0536).
         openMenu: (anchor, items) =>
-          openMenu(
-            anchor,
-            items.filter((item) => !item.disabled),
-            { label: 'Block options', sprite: `${BRANDING_CSS_URL}/icons.svg` },
-          ),
+          openMenu(anchor, groupedMenu(items.filter((item) => !item.disabled)), {
+            label: 'Block options',
+            sprite: `${BRANDING_CSS_URL}/icons.svg`,
+          }),
         extraItems: (payload, caret) => [
           ...(payload.kind === 'description'
             ? [
                 {
                   label: 'Split here',
+                  group: 'Make' as const,
                   run: () =>
                     job(async () => {
                       await settle();
@@ -718,6 +750,7 @@ async function manuscript(
             : []),
           {
             label: 'Move to another Chapter',
+            group: 'Move' as const,
             run: () =>
               job(async () => {
                 const target = await askDestination(tenant, entry);
@@ -733,10 +766,19 @@ async function manuscript(
                 page.done(`Moved to “${target.name}”`);
               }),
           },
-          { label: 'Make a Chapter', run: () => makeFrom([payload.id], 'Chapter') },
-          { label: 'Make a Scene', run: () => makeFrom([payload.id], 'Scene') },
+          {
+            label: 'Make a Chapter',
+            group: 'Make' as const,
+            run: () => makeFrom([payload.id], 'Chapter'),
+          },
+          {
+            label: 'Make a Scene',
+            group: 'Make' as const,
+            run: () => makeFrom([payload.id], 'Scene'),
+          },
           {
             label: 'Copy link',
+            group: 'Readers and versions' as const,
             run: () =>
               job(async () => {
                 await navigator.clipboard.writeText(
@@ -779,7 +821,8 @@ async function manuscript(
           pasteFromWord: true,
           findReplace: true,
           layout: layout === 'split' ? 'split' : 'tabs',
-          toolbar: ['bold', 'italic', 'heading', 'bullets', '|', 'link', 'entity', 'undo'],
+          // No toolbar row: the page's formatting bar appears over a selection (ADR 0537).
+          toolbar: [],
 
           render: (source) => render(parse(source), { externalImages: false }),
           markup,
@@ -788,36 +831,17 @@ async function manuscript(
         const review = linkReview(tenant, text, control);
         container.append(review.element);
 
-        // A quiet bar when words are selected: link them to an entity, or make them bold or slanted
-        // (ADR 0494, W3). It sits above the text, so it never covers what is being read.
-        const bubble = element('div', '', 'row');
-        bubble.setAttribute('role', 'group');
-        bubble.setAttribute('aria-label', 'Selected words');
-        bubble.hidden = true;
-        const around = (mark: string) => () => {
-          const chosen = text.value.slice(text.selectionStart, text.selectionEnd);
-          if (chosen) control.replaceSelection(`${mark}${chosen}${mark}`);
-        };
-        bubble.append(
-          button('Link these words', () => review.open()),
-          button('Make bold', around('**')),
-          button('Make italic', around('*')),
-        );
-        for (const node of bubble.querySelectorAll('button'))
-          node.addEventListener('mousedown', (event) => event.preventDefault());
-        const sync = () => {
-          bubble.hidden =
-            document.activeElement !== text || text.selectionStart === text.selectionEnd;
-        };
-        for (const type of ['select', 'keyup', 'mouseup', 'focus', 'blur', 'input'])
-          text.addEventListener(type, () => setTimeout(sync, 0));
-        container.prepend(bubble);
+        // The page's one formatting bar works on this text while it is being written (ADR 0537).
+        const forget = bar.add({ root: container, text, control, thisIs: () => review.open() });
 
         return {
           value: () => text.value,
           focus: () => text.focus(),
           caret: () => text.selectionStart,
-          destroy: () => control.destroy(),
+          destroy: () => {
+            forget();
+            control.destroy();
+          },
         };
       },
     });
@@ -1198,6 +1222,7 @@ async function manuscript(
       stop();
       off.abort();
       watcher.disconnect();
+      bar.destroy();
     },
     menu: () => [
       { label: 'Save now', run: () => void save() },
@@ -1244,6 +1269,15 @@ async function manuscript(
             },
           ]
         : []),
+      {
+        label: 'Show the formatting bar on a selection',
+        checked: barOn,
+        toggle: true,
+        run: () => {
+          barOn = !barOn;
+          rememberBar(barOn);
+        },
+      },
     ],
     details: () => showDetails(drawer.dataset.open !== 'true'),
     focusMode,

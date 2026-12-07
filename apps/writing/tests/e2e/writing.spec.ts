@@ -1937,7 +1937,10 @@ test('reviewed manuscript links preserve the selected wording, undo and saved ba
         area.setSelectionRange(from, from + 9);
       }, start);
     await select(0);
-    await page.getByRole('button', { name: 'Link to an entity', exact: true }).click();
+    await page
+      .getByRole('toolbar', { name: 'Formatting' })
+      .getByRole('button', { name: /^This is/ })
+      .click();
     const find = page.getByRole('button', { name: 'Find matching entries', exact: true });
     const choice = page.getByRole('button', { name: 'Eira Vale (harbour-scribe)', exact: true });
     await expect(choice).toBeVisible();
@@ -1976,12 +1979,15 @@ test('reviewed manuscript links preserve the selected wording, undo and saved ba
         }),
       );
     expect((await backlinks()).items.map((item) => item.entity_id)).toContain(scene);
-    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await draft.press('ControlOrMeta+z');
     await expect(draft).toHaveValue(source);
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     expect((await backlinks()).items).toHaveLength(0);
     await select(0);
-    await page.getByRole('button', { name: 'Link to an entity', exact: true }).click();
+    await page
+      .getByRole('toolbar', { name: 'Formatting' })
+      .getByRole('button', { name: /^This is/ })
+      .click();
     await expect(choice).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     await fits(page);
@@ -3135,22 +3141,110 @@ test('[[ offers the names of entries and writes the chosen one', async ({ browse
   }
 });
 
-test('selected words show a quiet bar to link them or make them bold', async ({ browser }) => {
+test('the formatting bar appears over selected words, and every button has a key', async ({
+  browser,
+}) => {
   test.setTimeout(120000);
   const { page, context } = await world(browser);
   try {
     const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
-    await text.fill('The ferryman waits.');
-    const bar = page.getByRole('group', { name: 'Selected words' });
+    await text.fill('The ferryman waits.\n\nA second line of text.');
+    const bar = page.getByRole('toolbar', { name: 'Formatting' });
     await expect(bar).toBeHidden();
-    await text.evaluate((el: HTMLTextAreaElement) => {
-      el.focus();
-      el.setSelectionRange(4, 12);
-      el.dispatchEvent(new Event('select'));
-    });
+    const select = (from: number, to: number) =>
+      text.evaluate(
+        (el: HTMLTextAreaElement, [a, z]) => {
+          el.focus();
+          el.setSelectionRange(a as number, z as number);
+          el.dispatchEvent(new Event('select', { bubbles: true }));
+        },
+        [from, to],
+      );
+    await select(4, 12);
     await expect(bar).toBeVisible();
-    await bar.getByRole('button', { name: 'Make bold' }).click();
-    await expect(text).toHaveValue('The **ferryman** waits.');
+    // Never under the page head, and not over the selected line.
+    const head = await page.locator('.work-head').boundingBox();
+    const box = await bar.boundingBox();
+    expect(box?.y ?? 0).toBeGreaterThanOrEqual((head?.y ?? 0) + (head?.height ?? 0));
+    await bar.getByRole('button', { name: 'Bold, Ctrl+B' }).click();
+    await expect(text).toHaveValue('The **ferryman** waits.\n\nA second line of text.');
+    await expect(text).toBeFocused();
+    await bar.getByRole('button', { name: 'Text' }).click();
+    await page.getByRole('menuitemradio', { name: /^Heading 2/ }).click();
+    await expect(text).toHaveValue('## The **ferryman** waits.\n\nA second line of text.');
+    await expect(text).toBeFocused();
+    // Alt+F10 goes into the bar, the arrows move in it, Escape comes back with the selection kept.
+    await select(20, 25);
+    await page.keyboard.press('Alt+F10');
+    await expect(bar.getByRole('button', { name: 'Text' })).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(bar.getByRole('button', { name: 'Italic, Ctrl+I' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(text).toHaveValue('## The **ferryman** *waits*.\n\nA second line of text.');
+    await page.keyboard.press('Escape');
+    await expect(text).toBeFocused();
+    expect(
+      await text.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd]),
+    ).toEqual([21, 26]);
+    // The keys, from the text.
+    await page.keyboard.press('Control+Alt+0');
+    await expect(text).toHaveValue('The **ferryman** *waits*.\n\nA second line of text.');
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(page.getByRole('button', { name: 'Find matching entries' })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
+    // Turned off, it stays away from a selection; Alt+F10 still brings it.
+    await more(page, 'Show the formatting bar on a selection');
+    await select(4, 12);
+    await expect(bar).toBeHidden();
+    await page.keyboard.press('Alt+F10');
+    await expect(bar).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(bar).toBeHidden();
+    // On a phone it is docked while the text is written, and starts with the block menu.
+    await page.setViewportSize({ width: 430, height: 900 });
+    await text.focus();
+    await expect(bar).toBeVisible();
+    await expect(bar).toHaveAttribute('data-docked', '');
+    await fits(page);
+    await bar.getByRole('button', { name: 'Paragraph' }).click();
+    await expect(page.getByRole('menuitem', { name: /^Move to another Chapter/ })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test('the block menu is grouped, prints its keys, and opens from the keyboard and the palette', async ({
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const { page, context } = await world(browser);
+  try {
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill('Words to work on.');
+    await text.focus();
+    // The grip shows on the part being worked in.
+    const grip = page.getByRole('button', { name: 'Block options' }).first();
+    await expect(grip).toHaveCSS('opacity', '1');
+    await page.keyboard.press('Shift+F10');
+    const menu = page.getByRole('menu', { name: 'Block options' });
+    await expect(menu).toBeVisible();
+    await expect(menu.locator('.menu-label')).toHaveText(['Move', 'Make', 'Readers and versions']);
+    await expect(menu.getByRole('menuitem', { name: /^Copy link/ })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    // From the palette, outside the text.
+    await text.evaluate((el) => (el as HTMLElement).blur());
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.getByRole('dialog').getByRole('combobox').fill('Block options');
+    await page
+      .getByRole('dialog')
+      .getByRole('option', { name: /Block options/ })
+      .click();
+    await expect(menu).toBeVisible();
   } finally {
     await context.close();
   }
