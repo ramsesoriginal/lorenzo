@@ -75,3 +75,14 @@ test('apply runs an action on the text and its selection', async () => {
   expect(t.value).toBe('## A title\n\nText.');
   expect([t.selectionStart, t.selectionEnd]).toEqual([5, 5]);
 });
+
+test('select puts the focus in the text with those characters selected', () => {
+  document.body.innerHTML = '<textarea id="t">One two three</textarea>';
+  const t = document.querySelector('#t') as HTMLTextAreaElement;
+  const editor = createEditor({ textarea: t });
+  editor.select(4, 7);
+  expect(document.activeElement).toBe(t);
+  expect([t.selectionStart, t.selectionEnd]).toEqual([4, 7]);
+  editor.select(3);
+  expect([t.selectionStart, t.selectionEnd]).toEqual([3, 3]);
+});

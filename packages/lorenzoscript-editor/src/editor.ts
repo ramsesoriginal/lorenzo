@@ -39,6 +39,8 @@ export type Editor = {
   apply: (action: Action) => void;
   /** Put the focus back in the text, its selection as it was. */
   focus: () => void;
+  /** Put the focus in the text with these characters of the source selected, as an undo does. */
+  select: (start: number, end?: number) => void;
   element: HTMLElement;
   refresh: () => Promise<void>;
   destroy: () => void;
@@ -448,6 +450,10 @@ export function createEditor(options: EditorOptions): Editor {
     element: root,
     apply: (action) => apply(action(state())),
     focus: () => textarea.focus(),
+    select(start, end = start) {
+      textarea.focus();
+      textarea.setSelectionRange(start, end);
+    },
     replaceSelection(replacement) {
       const current = state();
       const end = current.start + replacement.length;
