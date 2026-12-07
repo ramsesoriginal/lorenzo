@@ -1,6 +1,6 @@
 # 0544 - A newspaper piece takes a slot on the page
 
-Status: proposed. RFC 0058, persona finding F10, answered by the maintainer on 2026-12-04: "(b): each piece gets a slot (Lead, Column, Box, Full width), and pieces flow in outline order". Belongs to S4 (named styles and looks), whose ADR decides how a style is stored. This ADR fixes what a slot means.
+Status: accepted, 2026-12-07, with the maintainer's approval of the design. RFC 0058, persona finding F10, answered by the maintainer on 2026-12-04: "(b): each piece gets a slot (Lead, Column, Box, Full width), and pieces flow in outline order". Belongs to S4 (named styles and looks), whose ADR decides how a style is stored. This ADR fixes what a slot means.
 
 ## Context
 
@@ -20,12 +20,12 @@ Three answers were put to the maintainer:
 
 **The newspaper look draws slots on a three-column page grid, with rules between the columns:**
 
-| Slot       | Grid columns | Text columns       | Other                            |
-| ---------- | ------------ | ------------------ | -------------------------------- |
-| Full width | 3            | 3                  | used for the masthead or a banner |
-| Lead       | 2            | 2                  |                                  |
-| Column     | 1            | 1                  |                                  |
-| Box        | 1            | 1                  | ruled all round                  |
+| Slot       | Grid columns | Text columns | Other                             |
+| ---------- | ------------ | ------------ | --------------------------------- |
+| Full width | 3            | 3            | used for the masthead or a banner |
+| Lead       | 2            | 2            |                                   |
+| Column     | 1            | 1            |                                   |
+| Box        | 1            | 1            | ruled all round                   |
 
 **Pieces flow in outline order,** filling the grid row by row (`grid-auto-flow: dense` is not used, so the order on the page is the outline's order). Reordering the outline reorders the page, and the slot says how wide each piece is.
 

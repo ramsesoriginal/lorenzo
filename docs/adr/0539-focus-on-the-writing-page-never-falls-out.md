@@ -1,6 +1,6 @@
 # 0539 - Focus on the Writing page never falls out
 
-Status: proposed, Phase 2 of [RFC 0058](../rfcs/0058-the-writing-app-reworked.md) (persona findings B1, B3 and B10, and M8's "a keyboard path for everything"). Part of the design of [ADR 0536](0536-the-writing-page-the-margin.md).
+Status: accepted, 2026-12-07, with the maintainer's approval of the design. Phase 2 of [RFC 0058](../rfcs/0058-the-writing-app-reworked.md) (persona findings B1, B3 and B10, and M8's "a keyboard path for everything"). Part of the design of [ADR 0536](0536-the-writing-page-the-margin.md).
 
 ## Context
 

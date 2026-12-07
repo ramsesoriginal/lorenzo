@@ -1,6 +1,6 @@
 # 0545 - An Edition has its own number and in-world date
 
-Status: proposed. RFC 0058, persona finding F11, answered by the maintainer on 2026-12-04: "(a): an Edition gets its own in-world date and number, which the newspaper look prints under the shared masthead". A model change, so it is its own stack after the rework (decision 6 of the RFC).
+Status: accepted, 2026-12-07, with the maintainer's approval of the design. RFC 0058, persona finding F11, answered by the maintainer on 2026-12-04: "(a): an Edition gets its own in-world date and number, which the newspaper look prints under the shared masthead". A model change, so it is its own stack after the rework (decision 6 of the RFC).
 
 ## Context
 

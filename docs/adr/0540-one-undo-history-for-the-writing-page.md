@@ -1,6 +1,6 @@
 # 0540 - One undo history for the Writing page
 
-Status: proposed, Phase 2 of [RFC 0058](../rfcs/0058-the-writing-app-reworked.md) (persona finding D1, M7). **Reverses the RFC's decision 4** ("Ctrl+Z follows focus"); asked of the maintainer at the approval of the design.
+Status: accepted, 2026-12-07, with the maintainer's approval of the design, which keeps one history ("Keep one undo history"). Phase 2 of [RFC 0058](../rfcs/0058-the-writing-app-reworked.md) (persona finding D1, M7). **Replaces the RFC's decision 4** ("Ctrl+Z follows focus").
 
 ## Context
 
@@ -42,4 +42,4 @@ If a later change depends on it, Undo refuses in words, as an error toast: "Canâ
 - Undo behaves one way everywhere, and every message's Undo means what it says.
 - The history lives for the page's lifetime. Leaving the work ends it, and History (versions) is the record beyond it.
 - In the second persona round, Rafael undid typing, a move and Make a Chapter in strict order, and Ilse's keyboard session undid rail and text steps with focus following each one. Neither found a step that undid the wrong thing.
-- The RFC's decision 4 is replaced. If the maintainer prefers the RFC's rule, the prototype's history can be split by focus without changing the per-step checks.
+- The RFC's decision 4 is replaced, as the maintainer decided on 2026-12-07.

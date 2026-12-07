@@ -1,6 +1,6 @@
 # 0543 - A structural undo refuses only when its own text changed
 
-Status: proposed, RFC 0058 S2 (Q4, answered by the maintainer on 2026-12-04: "undo that refuses only when the content changed"), to come before the slice that offers several structural undos. Changes the precondition of [ADR 0513](0513-undo-a-manuscript-split.md), [0515](0515-undo-a-chapter-extraction.md), [0517](0517-undo-a-scene-extraction.md) and [0518](0518-undo-a-join.md).
+Status: accepted, 2026-12-07, with the maintainer's approval of the design. RFC 0058 S2 (Q4, answered by the maintainer on 2026-12-04: "undo that refuses only when the content changed"), to come before the slice that offers several structural undos. Changes the precondition of [ADR 0513](0513-undo-a-manuscript-split.md), [0515](0515-undo-a-chapter-extraction.md), [0517](0517-undo-a-scene-extraction.md) and [0518](0518-undo-a-join.md).
 
 ## Context
 

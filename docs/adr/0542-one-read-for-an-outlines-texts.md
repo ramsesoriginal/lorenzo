@@ -1,6 +1,6 @@
 # 0542 - One read for the texts of an outline
 
-Status: proposed, RFC 0058 S1 (Q4, answered by the maintainer on 2026-12-04: "a batched read of word counts for an outline"), to come before the slice that draws the rail's counts.
+Status: accepted, 2026-12-07, with the maintainer's approval of the design. RFC 0058 S1 (Q4, answered by the maintainer on 2026-12-04: "a batched read of word counts for an outline"), to come before the slice that draws the rail's counts.
 
 ## Context
 

@@ -1,6 +1,6 @@
 # 0536 - The Writing page: one page per work, with a margin
 
-Status: proposed, Phase 2 of [RFC 0058](../rfcs/0058-the-writing-app-reworked.md), waiting for the maintainer's approval of the design. The design is the prototype in [docs/design/web/writing/rework](../design/web/writing/rework/README.md) (direction C, "the margin"), checked by the six personas in [the persona check](../design/web/writing/rework/persona-check.md). Builds on [ADR 0494](0494-writing-moves-into-the-web-shell.md) (Writing in the web shell) and replaces the layout of [ADR 0419](0419-writing-redesign.md) where they differ.
+Status: accepted, 2026-12-07, with the maintainer's approval of the design. Phase 2 of [RFC 0058](../rfcs/0058-the-writing-app-reworked.md). The design is the prototype in [docs/design/web/writing/rework](../design/web/writing/rework/README.md) (direction C, "the margin"), checked by the six personas in [the persona check](../design/web/writing/rework/persona-check.md). Builds on [ADR 0494](0494-writing-moves-into-the-web-shell.md) (Writing in the web shell) and replaces the layout of [ADR 0419](0419-writing-redesign.md) where they differ.
 
 ## Context
 

@@ -1,6 +1,6 @@
 # 0541 - The status bar's parts can be buttons
 
-Status: proposed, RFC 0058 Q3 (answered by the maintainer on 2026-12-04: "The status bar's word count can be clicked … The status bar may carry other functions of the work where that makes sense"). A small additive option in `@lorenzo/app-shell`; the shell's keyboard model and layout are unchanged.
+Status: accepted, 2026-12-07, with the maintainer's approval of the design. RFC 0058 Q3 (answered by the maintainer on 2026-12-04: "The status bar's word count can be clicked … The status bar may carry other functions of the work where that makes sense"). A small additive option in `@lorenzo/app-shell`; the shell's keyboard model and layout are unchanged.
 
 ## Context
 

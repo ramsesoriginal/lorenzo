@@ -1,6 +1,6 @@
 # 0537 - The formatting bar appears on selection
 
-Status: proposed, RFC 0058 Q7, answered by the maintainer on 2026-12-04 ("When you select"). Part of the design of [ADR 0536](0536-the-writing-page-the-margin.md).
+Status: accepted, 2026-12-07, with the maintainer's approval of the design. RFC 0058 Q7, answered by the maintainer on 2026-12-04 ("When you select"). Part of the design of [ADR 0536](0536-the-writing-page-the-margin.md).
 
 ## Context
 

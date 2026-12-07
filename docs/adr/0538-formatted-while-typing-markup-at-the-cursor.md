@@ -1,6 +1,6 @@
 # 0538 - Formatted while typing; markup only at the cursor
 
-Status: proposed. RFC 0058, persona finding C1, answered by the maintainer on 2026-12-04:
+Status: accepted, 2026-12-07, with the maintainer's approval of the design. RFC 0058, persona finding C1, answered by the maintainer on 2026-12-04:
 
 > b if it can be done without too much overhead – if we can still keep it minimal, responsive, accessible, fast, smooth. If that's not possible, we'll go with a.
 
