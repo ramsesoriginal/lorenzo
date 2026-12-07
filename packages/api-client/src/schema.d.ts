@@ -3271,6 +3271,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/writing/entries/{id}/texts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Outline Texts
+         * @description The manuscript texts of this entry and of every part below it in its outline, in outline
+         *     order, each part once, `limit` entries at a time (ADR 0542).
+         *
+         *     The `ETag` is built from the versions the whole read holds: on the first page,
+         *     `If-None-Match` with it answers `304`. A cursor remembers it; if the outline or its texts
+         *     changed before the next page is read, the answer is `409` and the read starts again.
+         */
+        get: operations["read_outline_texts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/writing/entries/{id}/length-goals/{scope}": {
         parameters: {
             query?: never;
@@ -14918,10 +14943,41 @@ export interface components {
              */
             reason: "source" | "conditions" | "removed";
         };
+        /** OutlineEntryTexts */
+        OutlineEntryTexts: {
+            /**
+             * Entry Id
+             * Format: uuid
+             */
+            entry_id: string;
+            /** Parent Id */
+            parent_id: string | null;
+            /** Version */
+            version: string;
+            /** Texts */
+            texts: components["schemas"]["OutlineText"][];
+        };
         /** OutlineOrder */
         OutlineOrder: {
             /** Appearance Ids */
             appearance_ids: string[];
+        };
+        /** OutlineText */
+        OutlineText: {
+            /**
+             * Payload Id
+             * Format: uuid
+             */
+            payload_id: string;
+            /** Content */
+            content: string;
+        };
+        /** OutlineTextsPage */
+        OutlineTextsPage: {
+            /** Items */
+            items: components["schemas"]["OutlineEntryTexts"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
         };
         /**
          * OwnedByResponse
@@ -32795,6 +32851,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ManuscriptContentsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_outline_texts: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the previous page; leave out for the first. */
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                "if-none-match"?: string | null;
+            };
+            path: {
+                tenant_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutlineTextsPage"];
                 };
             };
             /** @description Validation Error */
