@@ -290,6 +290,42 @@
   resize: none;
 }
 
+/* The formatted field (ADR 0538): the open paragraph stays formatted, and a mark's markup shows
+   only while the caret touches it. Hidden markup is display: none, so it is not read either. */
+.ls-semilive-text {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  min-height: 1lh;
+}
+
+.ls-semilive-text:focus-visible {
+  outline: none;
+}
+
+.ls-block-open:focus-within {
+  outline: 2px solid var(--focus-ring);
+}
+
+.ls-semilive-text .ls-mk {
+  color: var(--text-secondary);
+  font-weight: normal;
+  font-style: normal;
+}
+
+.ls-semilive-text [data-m]:not([data-open]) > .ls-mk {
+  display: none;
+}
+
+.ls-semilive-text [data-m="link"],
+.ls-semilive-text [data-m="image"] {
+  color: var(--action);
+  text-decoration: underline;
+}
+
+.ls-semilive-text [data-m="footnote"]:not([data-open])::after {
+  content: attr(data-n);
+}
+
 /* A part dragged on the outline page, and where it would land (ADR 0494, W5). */
 li[data-dragging] {
   opacity: 0.5;

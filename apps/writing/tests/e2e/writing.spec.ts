@@ -2946,7 +2946,7 @@ test('a text block splits from its menu at the section the cursor is in, and say
   }
 });
 
-test('the Live layout shows paragraphs formatted and opens the one clicked as its source', async ({
+test('the Live layout shows paragraphs formatted and opens the one clicked to write in', async ({
   browser,
 }) => {
   test.setTimeout(120000);
@@ -2960,13 +2960,73 @@ test('the Live layout shows paragraphs formatted and opens the one clicked as it
     await expect(page.locator('.ls-block em')).toHaveText('slanted');
     await page.locator('.ls-block').nth(1).click();
     const open = page.getByRole('textbox', { name: 'Edit this part' });
-    await expect(open).toHaveValue('A *slanted* paragraph.');
+    await expect(open).toHaveText('A *slanted* paragraph.');
     await open.press('End');
     await open.pressSequentially(' More.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     await page.reload();
     await expect(page.locator('.ls-block').nth(1)).toContainText('More.');
     await expect(page.locator('.ls-block h1')).toHaveText('A heading');
+  } finally {
+    await context.close();
+  }
+});
+
+test('the paragraph being written stays formatted, its markup only at the caret, and every byte kept', async ({
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const { page, context } = await world(browser);
+  try {
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill('A *slanted* start.\n\nNext.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await more(page, 'Live');
+    await page.locator('.ls-block').first().click();
+    const open = page.getByRole('textbox', { name: 'Edit this part' });
+    await open.press('End');
+    await page.keyboard.type(' Then **bold** and [[Harbor|a link]]\\* too.');
+    const stored = page.locator('textarea.editor-content');
+    const typed = 'A *slanted* start. Then **bold** and [[Harbor|a link]]\\* too.';
+    await expect(stored).toHaveValue(`${typed}\n\nNext.`);
+    // The caret is at the end: no mark touches it, so none of the markup shows.
+    const markup = open.locator('.ls-mk');
+    await expect(open.locator('strong')).toHaveText('**bold**');
+    await expect(markup.filter({ visible: true })).toHaveCount(0);
+    // What shows, as laid out: the markup hidden, so not read either.
+    await expect(open).toHaveText('A slanted start. Then bold and a link* too.', {
+      useInnerText: true,
+    });
+    // Into the bold: its markup shows, and only its own.
+    for (let k = 0; k < 35; k++) await page.keyboard.press('ArrowLeft');
+    await expect(open.locator('strong .ls-mk').first()).toBeVisible();
+    await expect(open.locator('em .ls-mk').first()).toBeHidden();
+    // The open field passes axe, its markup open and closed.
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
+    // Typing inside keeps the text what was typed.
+    await page.keyboard.type('very ');
+    await expect(stored).toHaveValue(`${typed.replace('**bold**', '**very bold**')}\n\nNext.`);
+    // Enter splits the paragraph, Backspace joins it again.
+    await page.keyboard.press('Enter');
+    await expect(stored).toHaveValue(`${typed.replace('**bold**', '**very \n\nbold**')}\n\nNext.`);
+    await page.keyboard.press('Backspace');
+    await expect(stored).toHaveValue(`${typed.replace('**bold**', '**very bold**')}\n\nNext.`);
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    // The preference: the source of the paragraph being written, remembered.
+    await more(page, 'Show markup in the paragraph you write in');
+    await page.locator('.ls-block').first().click();
+    await expect(page.getByRole('textbox', { name: 'Edit this part' })).toHaveValue(
+      typed.replace('**bold**', '**very bold**'),
+    );
+    await page.reload();
+    await page.locator('.ls-block').first().click();
+    await expect(page.locator('textarea.ls-semilive-field')).toHaveCount(1);
+    await page.getByRole('button', { name: 'More for this work' }).click();
+    await expect(
+      page.getByRole('menuitemcheckbox', { name: 'Show markup in the paragraph you write in' }),
+    ).toHaveAttribute('aria-checked', 'true');
   } finally {
     await context.close();
   }

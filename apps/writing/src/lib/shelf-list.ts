@@ -83,6 +83,30 @@ export function rememberLayout(layout: Layout) {
   }
 }
 
+/**
+ * Where markup shows in the Live layout's open paragraph (ADR 0538): only at the caret, or all of
+ * it, as the paragraph's source.
+ */
+export type Markup = 'caret' | 'paragraph';
+
+const MARKUP = 'lorenzo:writing:markup';
+
+export function savedMarkup(): Markup {
+  try {
+    return localStorage.getItem(MARKUP) === 'paragraph' ? 'paragraph' : 'caret';
+  } catch {
+    return 'caret';
+  }
+}
+
+export function rememberMarkup(markup: Markup) {
+  try {
+    localStorage.setItem(MARKUP, markup);
+  } catch {
+    // A convenience only.
+  }
+}
+
 /** The works the most recently changed first; those without a time keep their order, after. */
 export function byRecent(works: Work[]): Work[] {
   return works

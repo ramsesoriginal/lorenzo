@@ -40,7 +40,14 @@ import { countSources } from './manuscript-count';
 import { exportControls } from './manuscript-export';
 import { reviewAddress, reviewScreen } from './review';
 import { shelf } from './shelf';
-import { LAYOUTS, rememberLayout, rememberWork, savedLayout } from './shelf-list';
+import {
+  LAYOUTS,
+  rememberLayout,
+  rememberMarkup,
+  rememberWork,
+  savedLayout,
+  savedMarkup,
+} from './shelf-list';
 import { draftCount } from './word-count';
 import { type Mounted, type PageHooks, readAddress, workPage } from './work-page';
 import { writingDetails } from './writing-details';
@@ -570,6 +577,7 @@ async function manuscript(
   };
 
   let layout = savedLayout();
+  let markup = savedMarkup();
   // The page's parts act on saved text, so a change in the editor is saved first (ADR 0494, W3).
   let selected: string[] = [];
   const job = (run: () => Promise<void>) => {
@@ -774,6 +782,7 @@ async function manuscript(
           toolbar: ['bold', 'italic', 'heading', 'bullets', '|', 'link', 'entity', 'undo'],
 
           render: (source) => render(parse(source), { externalImages: false }),
+          markup,
         });
 
         const review = linkReview(tenant, text, control);
@@ -1221,6 +1230,20 @@ async function manuscript(
           mount(editor.read());
         },
       })),
+      ...(layout === 'live'
+        ? [
+            {
+              label: 'Show markup in the paragraph you write in',
+              checked: markup === 'paragraph',
+              toggle: true,
+              run: () => {
+                markup = markup === 'paragraph' ? 'caret' : 'paragraph';
+                rememberMarkup(markup);
+                mount(editor.read());
+              },
+            },
+          ]
+        : []),
     ],
     details: () => showDetails(drawer.dataset.open !== 'true'),
     focusMode,
