@@ -64,3 +64,14 @@ test('[[ offers names, and Enter writes the chosen one', async () => {
   expect(t.value).toBe('See [[Ashfang]]');
   expect(list.hidden).toBe(true);
 });
+
+test('apply runs an action on the text and its selection', async () => {
+  const { blockKind } = await import('../src');
+  document.body.innerHTML = '<textarea id="t">A title\n\nText.</textarea>';
+  const t = document.querySelector('#t') as HTMLTextAreaElement;
+  const editor = createEditor({ textarea: t });
+  t.setSelectionRange(2, 2);
+  editor.apply(blockKind(2));
+  expect(t.value).toBe('## A title\n\nText.');
+  expect([t.selectionStart, t.selectionEnd]).toEqual([5, 5]);
+});
