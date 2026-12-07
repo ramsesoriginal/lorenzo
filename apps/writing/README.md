@@ -39,7 +39,14 @@ part, Alt with the arrow keys, a plus between parts, selecting parts, Split here
 or a Scene, move to another Chapter from the menu, [ADR 0520](../../docs/adr/0520-move-a-block-to-another-chapter.md)),
 with the Layout menu (Source, Split, Live, the last from `@lorenzo/lorenzoscript-semilive-editor`),
 paste from Word and find and replace, and the outline of the work beside its pages, where parts
-and Chapters can be dragged. Undo is offered for splits, extractions and joins. Export, composition
+and Chapters can be dragged. The page keeps one undo history
+([ADR 0540](../../docs/adr/0540-one-undo-history-for-the-writing-page.md)): typing, in steps a pause,
+a new paragraph, formatting or a move elsewhere ends, and every structural change (split, Make a
+Chapter or a Scene, a move to another Chapter, the part's own blocks moved, added or removed, the
+outline's changes), in the order they happened. Ctrl+Z and Ctrl+Shift+Z undo and redo from
+anywhere on the page, a message's Undo takes back its own step, and the palette's first entry is
+"Undo: …". A step checks that it still applies, and refuses in words, pointing to the saved
+revisions, when a later change depends on it. Export, composition
 updates and the repository comparison are dialogs. What each part still lacks is tracked in issues;
 the state of each slice is in the ADR.
 

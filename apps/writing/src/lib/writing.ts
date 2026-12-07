@@ -10,7 +10,7 @@ import {
   saveInformationBundle,
 } from '@lorenzo/information-editor';
 import { parse, render } from '@lorenzo/lorenzoscript';
-import { createEditor } from '@lorenzo/lorenzoscript-editor';
+import { createEditor, type Editor } from '@lorenzo/lorenzoscript-editor';
 import { createEditor as createLiveEditor } from '@lorenzo/lorenzoscript-semilive-editor';
 import { modernAddress } from './addresses';
 import { client, fetchAllPages, LorenzoApiError, loadFile, unwrap } from './api';
@@ -35,10 +35,11 @@ import {
   selectDraft,
   writeDraft,
 } from './drafts';
-import { describeFocus, type FocusPlace } from './focus-place';
+import { describeFocus, type FocusPlace, restore } from './focus-place';
 import { linkReview } from './link-review';
 import { countSources } from './manuscript-count';
 import { exportControls } from './manuscript-export';
+import { Refused, type TextAccess } from './page-history';
 import { reviewAddress, reviewScreen } from './review';
 import { selectionBar } from './selection-bar';
 import { shelf } from './shelf';
@@ -53,7 +54,7 @@ import {
   savedMarkup,
 } from './shelf-list';
 import { draftCount } from './word-count';
-import { type Mounted, type PageHooks, readAddress, workPage } from './work-page';
+import { type Mounted, type PageHooks, pageCommands, readAddress, workPage } from './work-page';
 import { writingDetails } from './writing-details';
 import { writingSession } from './writing-session';
 import { writingTimer } from './writing-timer';
@@ -87,6 +88,47 @@ const fingerprint = (payloads: DraftPayload[]) =>
     }),
   );
 
+/** Every text on the page with its editor, so that a step of the history finds it after a redraw. */
+const controls = new WeakMap<HTMLTextAreaElement, Editor>();
+
+/** The text `payload` where it is on the page now, as the history reads and writes it (ADR 0540). */
+function textOf(payload: string): TextAccess | null {
+  const text = document.querySelector<HTMLTextAreaElement>(
+    `[data-payload="${CSS.escape(payload)}"] textarea.editor-content`,
+  );
+  const control = text && controls.get(text);
+  if (!text || !control) return null;
+  return {
+    value: () => text.value,
+    set: (value, caret) => {
+      text.value = value;
+      void control.refresh();
+      text.dispatchEvent(new Event('input', { bubbles: true }));
+      control.select(caret);
+    },
+  };
+}
+
+/** The parts mounted on the page, by id, as a step of their blocks reads and puts them back. */
+const parts = new Map<string, { read(): DraftPayload[]; put(payloads: DraftPayload[]): void }>();
+
+/** The blocks of a part by what a writer sees of them: their order, kind and text. */
+const shapeOf = (payloads: DraftPayload[]) =>
+  JSON.stringify(payloads.map((p) => [p.id, p.kind, p.kind === 'description' ? p.content : '']));
+
+/** What a change to the blocks of a part did, by their ids, as its step is called. */
+function blocksChange(before: DraftPayload[], after: DraftPayload[]): string {
+  const kind = (list: DraftPayload[]) =>
+    list.every((p) => p.kind === 'picture') ? 'Picture' : 'Text';
+  const was = new Set(before.map((p) => p.id));
+  const is = new Set(after.map((p) => p.id));
+  const gone = before.filter((p) => !is.has(p.id));
+  const added = after.filter((p) => !was.has(p.id));
+  if (gone.length) return `${kind(gone)} removed`;
+  if (added.length) return `${kind(added)} added`;
+  return 'Block moved';
+}
+
 export async function start() {
   const host = document.querySelector<HTMLElement>('#writing');
   if (!host) return;
@@ -112,7 +154,9 @@ export async function start() {
 
   // The palette, the keys and the apps sheet are the shell's (ADR 0494).
   shell?.palette({
-    commands: [
+    // The page's Undo is the first entry, named for the step it takes back (ADR 0540).
+    commands: () => [
+      ...pageCommands(),
       {
         // The block menu of the part being worked in, as its grip opens it (ADR 0536).
         id: 'writing.block-options',
@@ -650,15 +694,10 @@ async function manuscript(
       );
       // The writing is now in the new part: focus goes to what is left around it (ADR 0539).
       await page.refresh(placeOf(ids[0]));
-      page.done(`${kind} “${title}” made`, async () => {
-        await undoSplit(
-          tenant,
-          entry,
-          operation,
-          (await outlineOf(tenant, entry)).version,
-          'extractions',
-        );
-      });
+      // Undo checks that the texts are as the extraction left them (ADRs 0540, 0543).
+      page.done(`${kind} “${title}” made`, () =>
+        undoSplit(tenant, entry, operation, null, 'extractions'),
+      );
     });
   const selection = element('div', '', 'row');
   selection.setAttribute('role', 'region');
@@ -685,6 +724,45 @@ async function manuscript(
   let serial = Promise.resolve();
 
   let observed = fingerprint(initial);
+
+  // Typing and the part's own blocks are steps of the page's one history (ADR 0540): each text as
+  // the history last saw it, and the blocks as they were before the latest change.
+  const steps = page.history;
+  const known = new Map<string, string>();
+  let blocks: DraftPayload[] = [];
+  const resync = () => {
+    const read = editor.read();
+    known.clear();
+    for (const p of read) if (p.kind === 'description') known.set(p.id, p.content);
+    blocks = structuredClone(read);
+  };
+  /** A block moved, was added or was removed: one step, with Undo and Redo. */
+  const noteBlocks = (read: DraftPayload[]) => {
+    const ids = (list: DraftPayload[]) => list.map((p) => p.id).join(' ');
+    const before = blocks;
+    blocks = structuredClone(read);
+    if (ids(read) === ids(before) || steps.applying()) return;
+    const after = structuredClone(read);
+    const swap = async (from: DraftPayload[], to: DraftPayload[]) => {
+      const part = parts.get(entry);
+      if (!part || shapeOf(part.read()) !== shapeOf(from)) throw new Refused();
+      // The blocks as `to` orders them, each as it is now where it is still there: its saved version
+      // is the one the next save checks against.
+      const now = part.read();
+      part.put(structuredClone(to.map((p) => now.find((c) => c.id === p.id) ?? p)));
+      // Focus goes to the first block that is not where it was.
+      const moved =
+        to.find((p, i) => from[i]?.id !== p.id) ?? from.find((p, i) => to[i]?.id !== p.id);
+      const target = to.some((p) => p.id === moved?.id) ? moved : to[0];
+      if (target) restore(host, { kind: 'text', payload: target.id, start: 0, end: 0 });
+    };
+    page.step({
+      title: blocksChange(before, after),
+      part: entry,
+      undo: () => swap(after, before),
+      redo: () => swap(before, after),
+    });
+  };
 
   const persist = () => {
     persisted = false;
@@ -734,14 +812,8 @@ async function manuscript(
                       await page.refresh({ kind: 'text', payload: made.second, start: 0, end: 0 });
                       page.done(
                         'Text split',
-                        async () => {
-                          await undoSplit(
-                            tenant,
-                            entry,
-                            made.operation,
-                            (await outlineOf(tenant, entry)).version,
-                          );
-                        },
+                        // Undo checks that the two texts are as the split left them.
+                        () => undoSplit(tenant, entry, made.operation, null),
                         { kind: 'text', payload: payload.id, start: caret ?? 0, end: caret ?? 0 },
                       );
                     }),
@@ -761,9 +833,41 @@ async function manuscript(
                   outlineOf(tenant, target.id),
                 ]);
                 const at = placeOf(payload.id);
-                await moveBlock(tenant, entry, payload.id, from.version, target.id, to.version);
+                const elements = from.elements;
+                // A text's element is the text itself, by its id.
+                const index = elements.findIndex((e) => e.id === payload.id);
+                const next = index >= 0 ? (elements[index + 1]?.id ?? null) : null;
+                const moved = await moveBlock(
+                  tenant,
+                  entry,
+                  payload.id,
+                  from.version,
+                  target.id,
+                  to.version,
+                );
                 await page.refresh(at);
-                page.done(`Moved to “${target.name}”`);
+                // Undo moves it back before the block that followed it, while it is still there.
+                page.done(
+                  `Moved to “${target.name}”`,
+                  async () => {
+                    const [there, home] = await Promise.all([
+                      outlineOf(tenant, target.id),
+                      outlineOf(tenant, entry),
+                    ]);
+                    if (!there.elements.some((e) => e.id === moved.payload_id))
+                      throw new Refused();
+                    await moveBlock(
+                      tenant,
+                      target.id,
+                      moved.payload_id,
+                      there.version,
+                      entry,
+                      home.version,
+                      home.elements.some((e) => e.id === next) ? next : null,
+                    );
+                  },
+                  at,
+                );
               }),
           },
           {
@@ -828,6 +932,7 @@ async function manuscript(
           markup,
         });
 
+        controls.set(text, control);
         const review = linkReview(tenant, text, control);
         container.append(review.element);
 
@@ -850,14 +955,17 @@ async function manuscript(
     sessionGoal.rebase();
     refreshCount();
     observed = fingerprint(editor.read());
+    resync();
   }
 
   function changed() {
     if (!alive) return;
 
-    const next = fingerprint(editor.read());
+    const read = editor.read();
+    const next = fingerprint(read);
     if (next === observed) return;
     observed = next;
+    noteBlocks(read);
     sessionGoal.changed();
     refreshCount();
     dirty = true;
@@ -894,6 +1002,40 @@ async function manuscript(
 
   for (const event of ['input', 'change', 'click'])
     area.addEventListener(event, () => queueMicrotask(changed));
+
+  // A run of typing in one text is one step; a pause, a new paragraph, formatting or a move
+  // elsewhere ends it (ADR 0540).
+  area.addEventListener('input', (event) => {
+    const text = event.target;
+    if (!(text instanceof HTMLTextAreaElement) || !text.classList.contains('editor-content'))
+      return;
+    const payload = text.closest<HTMLElement>('[data-payload]')?.dataset.payload;
+    if (!payload) return;
+    const before = known.get(payload) ?? '';
+    known.set(payload, text.value);
+    steps.typed({ part: entry, payload, before, after: text.value, text: () => textOf(payload) });
+  });
+  area.addEventListener(
+    'keydown',
+    (event) => {
+      const key = event.key.toLowerCase();
+      if (event.ctrlKey || event.metaKey) {
+        // Formatting, cutting and pasting are steps of their own.
+        if (event.altKey || ['b', 'i', 'k', 'u', 'v', 'x'].includes(key)) steps.alone();
+      } else if (/^(arrow|home|end|page)/.test(key)) steps.seal();
+    },
+    true,
+  );
+  area.addEventListener('pointerdown', () => steps.seal(), true);
+  bar.element.addEventListener('click', () => steps.alone(), true);
+  const self = {
+    read: () => editor.read(),
+    put: (payloads: DraftPayload[]) => {
+      mount(payloads);
+      changed();
+    },
+  };
+  parts.set(entry, self);
 
   function conflict() {
     blocked = true;
@@ -1223,6 +1365,7 @@ async function manuscript(
       off.abort();
       watcher.disconnect();
       bar.destroy();
+      if (parts.get(entry) === self) parts.delete(entry);
     },
     menu: () => [
       { label: 'Save now', run: () => void save() },
@@ -1281,5 +1424,9 @@ async function manuscript(
     ],
     details: () => showDetails(drawer.dataset.open !== 'true'),
     focusMode,
+    versions: () => {
+      history.open = true;
+      showDetails(true, history.querySelector('summary'));
+    },
   };
 }

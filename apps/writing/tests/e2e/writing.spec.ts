@@ -3122,6 +3122,157 @@ test('a split can be undone once from the page it leads to', async ({ browser })
   }
 });
 
+test('one history undoes typing, a move and a split in the order they were made, and redoes', async ({
+  browser,
+}) => {
+  test.setTimeout(180000);
+  const { page, context, tenant } = await world(browser);
+  const saved = () =>
+    expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved', {
+      timeout: 15000,
+    });
+  try {
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'chapter', 'Receiver');
+    await page.getByRole('textbox', { name: 'Manuscript', exact: true }).fill('Receiver words.');
+    await saved();
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'chapter', 'Sender');
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    const second = page.getByRole('textbox', { name: 'Text 2', exact: true });
+    await text.fill('Alpha section.\n\nBeta section.');
+    await saved();
+    await text.press('ControlOrMeta+End');
+    await page.keyboard.type(' More beta.');
+    await saved();
+    await addTextAtEnd(page);
+    await second.fill('Wandering words.');
+    await saved();
+    await page.getByRole('button', { name: 'Block options' }).nth(1).click();
+    await page.getByRole('menuitem', { name: 'Move to another Chapter' }).click();
+    await page
+      .getByRole('dialog', { name: 'Move to another Chapter' })
+      .getByRole('button', { name: 'Receiver', exact: true })
+      .click();
+    await expect(second).toHaveCount(0, { timeout: 20000 });
+    await text.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(20, 20));
+    await page.getByRole('button', { name: 'Block options' }).first().click();
+    await page.getByRole('menuitem', { name: 'Split here' }).click();
+    await expect(second).toHaveValue('Beta section. More beta.');
+
+    // The palette's first entry is the step Undo takes back.
+    await page.locator('[data-page-title]').click();
+    await page.keyboard.press('ControlOrMeta+k');
+    const palette = page.locator('dialog.palette');
+    await expect(palette.locator('.p-group').first()).toHaveText('Suggested');
+    await expect(palette.locator('.p-opt').first()).toContainText('Undo: Text split');
+    await page.keyboard.press('Escape');
+    await expect(palette).toBeHidden();
+
+    // Ctrl+Z from the text and from anywhere on the page: the split, the move, the typing, in order.
+    await second.focus();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(second).toHaveCount(0, { timeout: 20000 });
+    await expect(text).toHaveValue('Alpha section.\n\nBeta section. More beta.');
+    await page.locator('[data-page-title]').click();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(second).toHaveValue('Wandering words.', { timeout: 20000 });
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(second).toHaveValue('');
+    await expect(second).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(second).toHaveCount(0);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(text).toHaveValue('Alpha section.\n\nBeta section.');
+    await expect(text).toBeFocused();
+    await saved();
+
+    // Redo puts the typing back; a server's operation is not redone.
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect(text).toHaveValue('Alpha section.\n\nBeta section. More beta.');
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect(second).toHaveValue('');
+    await saved();
+    await page.goto(`/?tenant=${tenant.id}`);
+    await page.getByRole('link', { name: 'Receiver', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toHaveValue(
+      'Receiver words.',
+    );
+    await expect(second).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('in Live, Ctrl+Z undoes typing a step at a time, a new paragraph ending one', async ({
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const { page, context } = await world(browser);
+  try {
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill('First paragraph.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await more(page, 'Live');
+    await page.locator('.ls-block').first().click();
+    const open = page.getByRole('textbox', { name: 'Edit this part' });
+    await open.press('End');
+    await open.pressSequentially(' More.');
+    await open.press('Enter');
+    await page.getByRole('textbox', { name: 'Edit this part' }).pressSequentially('Second.');
+    // The source under the Live view: the steps are the paragraph's typing and the new one's.
+    const source = page.locator('textarea.editor-content');
+    await expect(source).toHaveValue('First paragraph. More.\n\nSecond.');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(source).toHaveValue('First paragraph. More.\n\n');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(source).toHaveValue('First paragraph.');
+    await expect(page.getByRole('textbox', { name: 'Edit this part' })).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect(source).toHaveValue('First paragraph. More.\n\n');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+  } finally {
+    await context.close();
+  }
+});
+
+test('an undo that a later change depends on refuses in words and offers History', async ({
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const { page, context, tenant } = await world(browser);
+  try {
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'chapter', 'Refused chapter');
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    const second = page.getByRole('textbox', { name: 'Text 2', exact: true });
+    await text.fill('Alpha section.\n\nBeta section.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await text.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(20, 20));
+    await page.getByRole('button', { name: 'Block options' }).first().click();
+    await page.getByRole('menuitem', { name: 'Split here' }).click();
+    await expect(second).toHaveValue('Beta section.');
+    await second.press('ControlOrMeta+End');
+    await page.keyboard.type(' Changed.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    // The split's own Undo, past the typing that depends on it.
+    await undoToast(page, 'Text split').click();
+    const refusal = page
+      .getByRole('alert')
+      .filter({ hasText: 'Can’t undo this. It was changed since.' });
+    await expect(refusal).toBeVisible({ timeout: 20000 });
+    await expect(second).toHaveValue('Beta section. Changed.');
+    // Nothing was skipped: Undo still takes back the typing first, then the split.
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(second).toHaveValue('Beta section.');
+    await refusal.getByRole('button', { name: 'Open History' }).click();
+    await expect(page.locator('#side-views')).toHaveAttribute('data-open', 'true');
+    await expect(page.getByText('Saved revisions', { exact: true })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
 test('[[ offers the names of entries and writes the chosen one', async ({ browser }) => {
   test.setTimeout(120000);
   const { page, context, tenant } = await world(browser);

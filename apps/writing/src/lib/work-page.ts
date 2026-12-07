@@ -2,15 +2,16 @@
 // rail beside it, and nothing reloads: opening a part, switching state, or a structural change
 // redraws in place and puts focus where the action says (ADR 0539).
 
-import type { bindShell, MenuItem } from '@lorenzo/app-shell';
+import type { bindShell, MenuItem, PaletteCommand } from '@lorenzo/app-shell';
 import { openMenu } from '@lorenzo/app-shell';
-import { client, unwrap } from './api';
+import { client, LorenzoApiError, unwrap } from './api';
 import { askTitle } from './blocks';
 import { compositionScreen, outlineOf, writingAddress } from './composition';
 import { BRANDING_CSS_URL } from './config';
 import { describeFocus, type FocusPlace, keepFocus, restore } from './focus-place';
 import { outlineRail, type Rail } from './outline-rail';
 import { hasOutline, pathToTop } from './outline-tree';
+import { type PageHistory, pageHistory, Refused, type Step } from './page-history';
 import { reviewAddress } from './review';
 
 type Shell = ReturnType<typeof bindShell>;
@@ -30,6 +31,8 @@ export type Mounted = {
   details(): void;
   /** Hide everything but the text, or show it again. */
   focusMode(): void;
+  /** Show the part's saved versions, where an undo that cannot be taken sends the writer. */
+  versions(): void;
 };
 
 /** What the page offers the part it mounts. */
@@ -38,8 +41,12 @@ export type PageHooks = {
   refresh(place?: FocusPlace | null): Promise<void>;
   /** Open another part of the work. */
   open(id: string): void;
-  /** Say that a change was made, with Undo when it can be taken back. */
+  /** Say that a change was made on the server, with Undo when it can be taken back (ADR 0540). */
   done(title: string, undo?: () => Promise<void>, place?: FocusPlace | null): void;
+  /** Say that a change was made in the part itself, as one step of the page's history. */
+  step(step: Step): void;
+  /** The page's one history, which the part records its typing in. */
+  history: PageHistory;
   /** The part's name changed. */
   renamed(name: string): void;
   /** The part's own text has `words` words now, as the writer types. */
@@ -51,6 +58,10 @@ export type MountPart = (
   entry: string,
   hooks: PageHooks,
 ) => Promise<Mounted | null>;
+
+/** The page's Undo and Redo as palette entries, Undo first (ADR 0540); none off a work's page. */
+let commands: () => PaletteCommand[] = () => [];
+export const pageCommands = () => commands();
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = '') => {
   const node = document.createElement(tag);
@@ -270,6 +281,8 @@ export async function workPage(
       refresh: (focus) => refresh(focus),
       open: (id) => void open(id),
       done: (title, undo, focus) => done(title, undo, focus),
+      step: (step) => record(step),
+      history: steps,
       renamed: (name) => {
         if (node === work.id) crumb.textContent = name;
       },
@@ -299,35 +312,132 @@ export async function workPage(
       await Promise.all([loadRail(), draw()]);
     }, focus);
 
-  /** A change was made: say so, with Undo when it can be taken back. */
-  const done = (title: string, undo?: () => Promise<void>, focus?: FocusPlace | null) => {
-    say(title);
-    const at = focus ?? keeper.current();
+  // One history for the page's lifetime, typing and structure in the order they happened (ADR 0540).
+  const steps = pageHistory();
+
+  /** A step of the history made: say so, with Undo for that step only. */
+  const record = (step: Step) => {
+    steps.push(step);
+    say(step.title);
     shell?.toast({
-      kind: undo ? 'undo' : 'ok',
+      kind: 'undo',
+      title: step.title,
+      action: { label: 'Undo', run: () => void undo(step) },
+    });
+  };
+
+  /** A change was made on the server: say so, with Undo when it can be taken back. */
+  const done = (title: string, back?: () => Promise<void>, focus?: FocusPlace | null) => {
+    if (!back) {
+      say(title);
+      shell?.toast({ kind: 'ok', title });
+      return;
+    }
+    const at = focus ?? keeper.current();
+    record({
       title,
-      ...(undo
+      part: node,
+      undo: async () => {
+        await mounted?.leave();
+        try {
+          await back();
+        } catch (error) {
+          // The server refuses an undo only when its own text changed since (ADR 0543).
+          if (error instanceof LorenzoApiError && [409, 412].includes(error.status))
+            throw new Refused();
+          throw error;
+        }
+        await refresh(at);
+      },
+    });
+  };
+
+  /** Open the part a step was made in, in Write, then run it. */
+  const around = async (step: Step, run: () => Promise<void>) => {
+    if (step.part !== node || mode !== 'write' || place)
+      await open(step.part, { mode: 'write', place: null, focus: null });
+    if (step.part !== node || !mounted) throw new Error('Save your changes first, then try again.');
+    await run();
+  };
+
+  /** Say why a step was not undone; one that no longer applies sends the writer to History. */
+  const refuse = (error: unknown, step: Step) => {
+    const text = error instanceof Error ? error.message : 'This could not be undone.';
+    say(text);
+    shell?.toast({
+      kind: 'error',
+      title: text,
+      ...(error instanceof Refused
         ? {
             action: {
-              label: 'Undo',
+              label: 'Open History',
               run: () =>
                 void (async () => {
-                  try {
-                    await mounted?.leave();
-                    await undo();
-                    await refresh(at);
-                    say(`Undone: ${title}`);
-                  } catch (error) {
-                    const text =
-                      error instanceof Error ? error.message : 'This could not be undone.';
-                    say(text);
-                    shell?.toast({ kind: 'error', title: text });
-                  }
+                  if (step.part !== node || mode !== 'write' || place)
+                    await open(step.part, { mode: 'write', place: null, focus: null });
+                  mounted?.versions();
                 })(),
             },
           }
         : {}),
     });
+  };
+
+  // One step at a time: a held Ctrl+Z undoes in order, never two at once.
+  let queue: Promise<unknown> = Promise.resolve();
+  const later = (work: () => Promise<void>) => {
+    queue = queue.then(work, work);
+    return queue;
+  };
+  /** Undo `step`, or the last step; a message's Undo names its own. */
+  const undo = (step?: Step) =>
+    later(async () => {
+      const target = step ?? steps.last();
+      if (!target) return say('Nothing to undo');
+      try {
+        if (await steps.undo(target, around)) say(`Undone: ${target.title}`);
+      } catch (error) {
+        refuse(error, target);
+      }
+    });
+  const redo = () =>
+    later(async () => {
+      const target = steps.next();
+      if (!target) return say('Nothing to redo');
+      try {
+        if (await steps.redo(around)) say(`Redone: ${target.title}`);
+      } catch (error) {
+        refuse(error, target);
+      }
+    });
+  commands = () => {
+    const last = steps.last();
+    const next = steps.next();
+    return [
+      ...(last
+        ? [
+            {
+              id: 'writing.undo',
+              name: `Undo: ${last.title}`,
+              keys: `${mod()} Z`,
+              keywords: ['undo', 'back'],
+              pinned: true,
+              run: () => void undo(),
+            },
+          ]
+        : []),
+      ...(next
+        ? [
+            {
+              id: 'writing.redo',
+              name: `Redo: ${next.title}`,
+              keys: `${mod()} ⇧ Z`,
+              keywords: ['redo', 'again'],
+              run: () => void redo(),
+            },
+          ]
+        : []),
+    ];
   };
 
   const address = () =>
@@ -546,6 +656,38 @@ export async function workPage(
     }
   };
   document.addEventListener('keydown', keys);
+
+  // Ctrl+Z and Ctrl+Shift+Z are the page's, from the text or from anywhere on it (ADR 0540). A field
+  // that is not one of the page's texts, as a name or a search, keeps its own undo.
+  const ownField = (target: EventTarget | null) => {
+    if (!(target instanceof Element)) return false;
+    if (target.closest('dialog')) return true;
+    if (target.matches('input, select')) return true;
+    // A text area of a text block is the page's, as the Live editor's open paragraph.
+    if (target.matches('textarea')) return !target.closest('[data-payload]');
+    return (
+      target instanceof HTMLElement && target.isContentEditable && !target.closest('[data-payload]')
+    );
+  };
+  const undoKeys = (event: KeyboardEvent) => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+    const key = event.key.toLowerCase();
+    if (key !== 'z' && key !== 'y') return;
+    if (ownField(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void (key === 'y' || event.shiftKey ? redo() : undo());
+  };
+  // The browser's own Undo, from its menu or a phone's gesture, is the page's too.
+  const undoInputs = (event: InputEvent) => {
+    if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') return;
+    if (ownField(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void (event.inputType === 'historyRedo' ? redo() : undo());
+  };
+  window.addEventListener('keydown', undoKeys, true);
+  window.addEventListener('beforeinput', undoInputs, true);
 
   window.addEventListener('popstate', () => {
     const at = readAddress(location);
