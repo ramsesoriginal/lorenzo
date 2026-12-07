@@ -10,7 +10,15 @@ type TextEditor = {
 };
 
 /** One entry of a block's menu. */
-export type BlockItem = { label: string; run(): void; disabled?: boolean };
+/** An entry of a part's menu; `group` says which heading it goes under, `keys` its own keys. */
+export type BlockItem = {
+  label: string;
+  run(): void;
+  disabled?: boolean;
+  group?: 'Move' | 'Make' | 'Readers and versions';
+  keys?: string;
+  danger?: boolean;
+};
 
 /** Opt-in block handling (ADR 0494, W3): a grip and a menu on each part, Alt with the arrow keys
  * to move it, a quiet plus between parts, and a selection of parts the app can act on. */
@@ -298,9 +306,22 @@ export function renderBundleEditor(options: {
       const items = (): BlockItem[] => {
         const index = rows.indexOf(row);
         return [
-          { label: 'Move up', run: () => move(-1), disabled: index === 0 },
-          { label: 'Move down', run: () => move(1), disabled: index === rows.length - 1 },
           {
+            label: 'Move up',
+            group: 'Move',
+            keys: 'Alt+↑',
+            run: () => move(-1),
+            disabled: index === 0,
+          },
+          {
+            label: 'Move down',
+            group: 'Move',
+            keys: 'Alt+↓',
+            run: () => move(1),
+            disabled: index === rows.length - 1,
+          },
+          {
+            group: 'Make',
             label: chosen.has(payload.id) ? 'Unselect this block' : 'Select this block',
             run: () => {
               if (chosen.has(payload.id)) chosen.delete(payload.id);
@@ -313,6 +334,7 @@ export function renderBundleEditor(options: {
             ? [
                 {
                   label: payload.kind === 'picture' ? 'Remove picture' : 'Remove text',
+                  danger: true,
                   run: remove,
                 },
               ]
@@ -329,8 +351,9 @@ export function renderBundleEditor(options: {
         grip.addEventListener(end, () => clearTimeout(press));
       const wantsMenu = (event: KeyboardEvent) =>
         event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
+      // In the text, a right-click keeps the browser's own menu, with its spelling suggestions.
       row.element.addEventListener('contextmenu', (event) => {
-        if ((event.target as HTMLElement).closest('textarea,input')) return;
+        if ((event.target as HTMLElement).closest('textarea,input,[contenteditable]')) return;
         event.preventDefault();
         open();
       });
@@ -350,6 +373,11 @@ export function renderBundleEditor(options: {
       row.controls.append(up, down);
       if (removeButton) row.controls.append(removeButton);
     }
+    // The part being worked in is the current one: only its grip shows (ADR 0536).
+    row.element.addEventListener('focusin', () => {
+      for (const other of rows) delete other.element.dataset.current;
+      row.element.dataset.current = '';
+    });
     rows.splice(at, 0, row);
     paint();
     return row;
