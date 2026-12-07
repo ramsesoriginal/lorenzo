@@ -53,6 +53,10 @@ export function createEditor(options: Options): Editor {
     role: 'group',
     'aria-label': textarea.getAttribute('aria-label') ?? 'Text',
   });
+  if (!toolbar.length) {
+    bar.removeAttribute('role');
+    bar.removeAttribute('aria-label');
+  }
   root.append(bar, surface);
   textarea.before(root);
   textarea.hidden = true;
@@ -569,6 +573,14 @@ export function createEditor(options: Options): Editor {
 
   return {
     element: root,
+    focus() {
+      if (active) active.field.focus();
+      else addBlockAtEnd();
+    },
+    apply(action) {
+      if (!active) addBlockAtEnd();
+      if (active) apply(action(active.field.read()));
+    },
     replaceSelection(replacement) {
       if (!active) addBlockAtEnd();
       if (!active) return;
