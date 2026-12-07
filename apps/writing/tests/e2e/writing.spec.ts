@@ -4413,7 +4413,7 @@ test('Focus hides the chrome, turns Read’s pages by key, and leaves by Esc or 
     await page.keyboard.press('ControlOrMeta+Shift+f');
     await expect(page.locator('[data-site-header]')).toBeHidden();
     await expect(page.locator('.work-head')).toBeHidden();
-    const leave = page.getByRole('button', { name: /^Leave focus/ });
+    const leave = page.getByRole('button', { name: 'Leave focus', exact: true });
     await expect(leave).toHaveAttribute('data-awake', '');
     // It fades when left alone, and comes back on any pointer.
     await expect(leave).not.toHaveAttribute('data-awake', '', { timeout: 5000 });

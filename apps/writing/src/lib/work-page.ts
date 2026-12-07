@@ -718,7 +718,11 @@ export async function workPage(
   leave.type = 'button';
   leave.dataset.fk = 'leave-focus';
   leave.hidden = true;
-  leave.append(' ', el('kbd', 'Esc'));
+  // Its key is shown, and announced as a key, not read out as part of its name.
+  const esc = el('kbd', 'Esc');
+  esc.setAttribute('aria-hidden', 'true');
+  leave.append(' ', esc);
+  leave.setAttribute('aria-keyshortcuts', 'Escape');
   leave.addEventListener('click', () => toggleFocus());
   frame.append(leave);
   let sleep: ReturnType<typeof setTimeout> | undefined;
