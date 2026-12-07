@@ -14,6 +14,8 @@ export type MenuItem =
       danger?: boolean;
       /** A radio-style choice: shown as checked or not. */
       checked?: boolean;
+      /** With `checked`, a choice on its own, on or off, rather than one of a set. */
+      toggle?: boolean;
       /** A link, or an action. */
       href?: string;
       run?(): void;
@@ -140,7 +142,8 @@ export function openMenu(
     const entry = item.href ? document.createElement('a') : document.createElement('button');
 
     entry.className = `menu-item${item.danger ? ' danger' : ''}`;
-    entry.setAttribute('role', item.checked === undefined ? 'menuitem' : 'menuitemradio');
+    const role = item.toggle ? 'menuitemcheckbox' : 'menuitemradio';
+    entry.setAttribute('role', item.checked === undefined ? 'menuitem' : role);
     if (item.checked !== undefined) entry.setAttribute('aria-checked', String(item.checked));
     if ('href' in entry) entry.href = item.href ?? '';
     else entry.type = 'button';

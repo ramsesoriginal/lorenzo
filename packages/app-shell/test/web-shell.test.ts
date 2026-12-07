@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AppPage from '../src/AppPage.astro';
 import type { Shell, ShellOptions } from '../src/index';
-import { bindShell, initials, isCurrentPage, placeMenu } from '../src/index';
+import { bindShell, initials, isCurrentPage, openMenu, placeMenu } from '../src/index';
 import { createToastTimer } from '../src/toast-timer';
 
 const nav = [
@@ -796,6 +796,33 @@ describe('placing a menu', () => {
 
     expect(at.left).toBeGreaterThanOrEqual(8);
     expect(at.top).toBeGreaterThanOrEqual(8);
+  });
+});
+
+describe('a menu’s choices', () => {
+  it('marks one of a set as a radio and one on its own as a checkbox', async () => {
+    mount(await render());
+    const anchor = document.createElement('button');
+    document.body.append(anchor);
+    openMenu(
+      anchor,
+      [
+        { heading: 'Layout' },
+        { label: 'Source', checked: false, run() {} },
+        { label: 'Live', checked: true, run() {} },
+        { label: 'Show markup', checked: true, toggle: true, run() {} },
+      ],
+      { label: 'More', sprite: '/sprite.svg' },
+    );
+    const roles = [...document.querySelectorAll('.menu [role^="menuitem"]')].map((n) => [
+      n.getAttribute('role'),
+      n.getAttribute('aria-checked'),
+    ]);
+    expect(roles).toEqual([
+      ['menuitemradio', 'false'],
+      ['menuitemradio', 'true'],
+      ['menuitemcheckbox', 'true'],
+    ]);
   });
 });
 
