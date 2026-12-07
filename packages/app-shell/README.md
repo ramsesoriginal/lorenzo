@@ -61,9 +61,12 @@ It draws a global bar over an app bar, the state strip, a status bar with the sy
 ```ts
 shell?.apps(registry); // the sheet: every deployed app by job (Play, World, Build, You), from GET /app-links
 shell?.statusBar({ sync: 'waiting', meta: '12 beings' }); // nothing is claimed until the app says something
+shell?.statusBar({ parts: [{ id: 'words', text: '1,204 words', onActivate: openCount }] }); // parts: text, or quiet buttons (ADR 0541)
 shell?.strip({ kind: 'conflict', text: 'Two edits met.', action: { label: 'Review', run } }); // null closes it
 shell?.notifications({ count: 3, href: hubUrl + '/notifications/' }); // the bell exists only when an app supplies this
 ```
+
+A status-bar part with `onActivate` is a quiet button, reached by Tab; without it, it is text. `label` names a short part for a screen reader and must start with its text. Below the phone width only the parts with `phone: true` show. Each call replaces the parts, `parts: []` clears them, and a call that does not name them leaves them. A part is never the only way to what it does.
 
 `AppPage` also takes `icon` (the app's icon in the web shell's header, an icon of the brand's sprite) and `lang` (`'en'` by default, or `'de'`: it sets `<html lang>` and the labels of the legal links).
 

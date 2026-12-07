@@ -82,6 +82,23 @@ export type PaletteOptions = {
 /** What the status bar says about the page's data (ADR 0410, D18). */
 export type SyncState = 'synced' | 'waiting' | 'offline' | 'conflict';
 
+/**
+ * A part of the status bar (ADR 0541): text, or a quiet button when it has `onActivate`, reached by
+ * Tab and run by a click, Enter or Space. A part is never the only way to what it does.
+ */
+export type StatusPart = {
+  /** Keeps the part across calls, so a button that has focus keeps it while its text changes. */
+  id: string;
+  text: string;
+  /** An icon of the sprite, before the text. */
+  icon?: string;
+  /** The accessible name when the text is short. It must start with the text, or it is not used. */
+  label?: string;
+  onActivate?: () => void;
+  /** Shown below the phone width too; without it the part shows only above it. */
+  phone?: boolean;
+};
+
 /** The state strip: shown only when something needs attention, with words, an icon and a pattern. */
 export type StripState = {
   kind: 'offline' | 'waiting' | 'conflict';
@@ -132,9 +149,15 @@ export type Shell = {
   strip(state: StripState | null): void;
   /**
    * The status bar: the sync state ("Synced 19:40", with `syncedAt`) and the app's own meta (a word
-   * count, the carried weight).
+   * count, the carried weight), as one line of text in `meta` or as `parts` (ADR 0541). Each call
+   * changes only what it names; `parts` replaces the parts, and `parts: []` clears them.
    */
-  statusBar(parts: { sync?: SyncState; meta?: string | null; syncedAt?: Date }): void;
+  statusBar(bar: {
+    sync?: SyncState;
+    meta?: string | null;
+    syncedAt?: Date;
+    parts?: StatusPart[];
+  }): void;
   /** The apps sheet, from the app registry: every deployed app by job, the current one marked. */
   apps(registry: AppRegistry): void;
   /** The notifications bell, shown only when an app has somewhere to send it. */
@@ -180,6 +203,51 @@ function svgIcon(sprite: string, name: string, extra = ''): SVGSVGElement {
   svg.append(use);
 
   return svg;
+}
+
+/**
+ * The status bar's parts, in order (ADR 0541). A part keeps its element while it stays the same kind,
+ * so focus on a button survives a new word count.
+ */
+function drawParts(host: HTMLElement, sprite: string, parts: StatusPart[]) {
+  const old = new Map(
+    [...host.children].map((child) => [
+      (child as HTMLElement).dataset.part ?? '',
+      child as HTMLElement,
+    ]),
+  );
+  const drawn = parts.map((part) => {
+    const tag = part.onActivate ? 'BUTTON' : 'SPAN';
+    const kept = old.get(part.id);
+    const element = kept?.tagName === tag ? kept : document.createElement(tag);
+
+    old.delete(part.id);
+    element.dataset.part = part.id;
+    element.className = `status-part${part.onActivate ? ' btn btn-text' : ''}${part.phone ? '' : ' wide'}`;
+    element.replaceChildren(
+      ...(part.icon ? [svgIcon(sprite, part.icon)] : []),
+      document.createTextNode(part.text),
+    );
+    const label = part.label?.startsWith(part.text) ? part.label : undefined;
+
+    if (label && label !== part.text) element.setAttribute('aria-label', label);
+    else element.removeAttribute('aria-label');
+    if (element instanceof window.HTMLButtonElement) {
+      const run = part.onActivate;
+
+      element.type = 'button';
+      element.onclick = () => run?.();
+    }
+
+    return element;
+  });
+
+  for (const gone of old.values()) gone.remove();
+  // Only what is out of place moves: moving an element takes the focus off it.
+  drawn.forEach((element, index) => {
+    if (host.children[index] !== element) host.insertBefore(element, host.children[index] ?? null);
+  });
+  host.hidden = drawn.length === 0;
 }
 
 function setHidden(element: HTMLElement | null, hidden: boolean) {
@@ -669,30 +737,36 @@ export function bindShell(options: ShellOptions): Shell | null {
       else strip.removeAttribute('data-open');
     },
 
-    statusBar(parts) {
-      if (parts.sync) {
+    statusBar(bar) {
+      if (bar.sync) {
         const sync = find<HTMLElement>(document, '[data-shell-sync]');
 
         if (sync) {
           sync.hidden = false;
-          sync.dataset.kind = parts.sync;
-          setIcon(find(sync, '[data-shell-sync-icon]'), SYNC_ICON[parts.sync]);
+          sync.dataset.kind = bar.sync;
+          setIcon(find(sync, '[data-shell-sync-icon]'), SYNC_ICON[bar.sync]);
           const text = find<HTMLElement>(sync, '[data-shell-sync-text]');
           if (text) {
-            text.textContent = parts.syncedAt
-              ? `${SYNC_TEXT[parts.sync]} ${timeText(parts.syncedAt, clockLocale(document.documentElement.lang))}`
-              : SYNC_TEXT[parts.sync];
+            text.textContent = bar.syncedAt
+              ? `${SYNC_TEXT[bar.sync]} ${timeText(bar.syncedAt, clockLocale(document.documentElement.lang))}`
+              : SYNC_TEXT[bar.sync];
           }
         }
       }
 
-      if (parts.meta !== undefined) {
+      if (bar.meta !== undefined) {
         const meta = find<HTMLElement>(document, '[data-shell-meta]');
 
         if (meta) {
-          meta.textContent = parts.meta ?? '';
-          meta.hidden = !parts.meta;
+          meta.textContent = bar.meta ?? '';
+          meta.hidden = !bar.meta;
         }
+      }
+
+      if (bar.parts !== undefined) {
+        const host = find<HTMLElement>(document, '[data-shell-parts]');
+
+        if (host) drawParts(host, sprite, bar.parts);
       }
     },
 

@@ -38,6 +38,8 @@
     "shell-strip",
     "shell-strip-in",
     "shell-status",
+    "status-parts",
+    "status-part",
     "shell-tabbar",
     "shell-drawer",
     "avatar",

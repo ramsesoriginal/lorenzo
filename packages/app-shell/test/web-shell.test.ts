@@ -249,6 +249,85 @@ describe('the status bar', () => {
     shell.statusBar({ sync: 'synced', syncedAt: new Date(2026, 10, 6, 19, 40) });
     expect(document.querySelector('[data-shell-sync-text]')?.textContent).toBe('Synced 19:40');
   });
+
+  describe('its parts (ADR 0541)', () => {
+    const parts = () => [...document.querySelectorAll<HTMLElement>('[data-shell-parts] > *')];
+
+    it('draws a part with onActivate as a quiet button, and one without as text, in order', async () => {
+      const shell = mount(await render());
+      const open = vi.fn();
+
+      expect((document.querySelector('[data-shell-parts]') as HTMLElement).hidden).toBe(true);
+      shell.statusBar({
+        parts: [
+          { id: 'words', text: '1,204 words', label: '1,204 words, open Count', onActivate: open },
+          { id: 'links', text: '3 links here', icon: 'link', phone: true },
+        ],
+      });
+      expect((document.querySelector('[data-shell-parts]') as HTMLElement).hidden).toBe(false);
+      const [words, links] = parts() as [HTMLElement, HTMLElement];
+
+      expect(parts().map((part) => part.textContent)).toEqual(['1,204 words', '3 links here']);
+      expect(words.tagName).toBe('BUTTON');
+      expect((words as HTMLButtonElement).type).toBe('button');
+      expect(words.getAttribute('aria-label')).toBe('1,204 words, open Count');
+      words.click();
+      expect(open).toHaveBeenCalledOnce();
+      expect(links.tagName).toBe('SPAN');
+      expect(links.querySelector('use')?.getAttribute('href')).toBe(
+        'https://brand.example/icons.svg#icon-link',
+      );
+      // Below the phone width only the parts flagged for it show.
+      expect(words.classList.contains('wide')).toBe(true);
+      expect(links.classList.contains('wide')).toBe(false);
+    });
+
+    it('does not use a label that does not start with the visible text', async () => {
+      const shell = mount(await render());
+
+      shell.statusBar({
+        parts: [{ id: 'words', text: '12 words', label: 'Open Count', onActivate() {} }],
+      });
+      expect(parts()[0]?.hasAttribute('aria-label')).toBe(false);
+    });
+
+    it('replaces the parts on each call, keeps a focused button, and clears with an empty list', async () => {
+      const shell = mount(await render());
+      const first = vi.fn();
+      const second = vi.fn();
+
+      shell.statusBar({
+        meta: 'kept',
+        parts: [{ id: 'words', text: '1 word', onActivate: first }],
+      });
+      const button = parts()[0] as HTMLElement;
+
+      button.focus();
+      shell.statusBar({
+        parts: [
+          { id: 'words', text: '2 words', onActivate: second },
+          { id: 'goal', text: 'Goal 10%' },
+        ],
+      });
+      expect(parts()[0]).toBe(button);
+      expect(document.activeElement).toBe(button);
+      expect(parts().map((part) => part.textContent)).toEqual(['2 words', 'Goal 10%']);
+      button.click();
+      expect(first).not.toHaveBeenCalled();
+      expect(second).toHaveBeenCalledOnce();
+
+      // A call that does not name the parts leaves them; meta still works beside them.
+      shell.statusBar({ sync: 'synced' });
+      expect(parts()).toHaveLength(2);
+      expect(document.querySelector('[data-shell-meta]')?.textContent).toBe('kept');
+
+      shell.statusBar({ parts: [{ id: 'goal', text: 'Goal 10%' }] });
+      expect(parts().map((part) => part.dataset.part)).toEqual(['goal']);
+      shell.statusBar({ parts: [] });
+      expect(parts()).toHaveLength(0);
+      expect((document.querySelector('[data-shell-parts]') as HTMLElement).hidden).toBe(true);
+    });
+  });
 });
 
 describe('the apps sheet', () => {
