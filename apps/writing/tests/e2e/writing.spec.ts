@@ -1472,11 +1472,13 @@ test('word counts measure direct prose, repeated Carrier passages and highlighte
         selection?.addRange(range);
       });
     await expect(page.getByText('Highlighted passage · 1 word', { exact: true })).toBeVisible();
+    // From the first passage's note, at the end of its chapter (ADR 0536), into the second passage.
     await page.locator('article').evaluate((article) => {
-      const blocks = article.querySelectorAll(':scope > section');
-      const start = blocks[0].querySelector('.ls-footnotes p')?.firstChild;
-      const end = blocks[1].querySelector('h1')?.firstChild;
-      if (!start || !end) throw new Error('Missing rendered footnote or heading');
+      const start = article.querySelector('.read-notes li p')?.firstChild;
+      const end = article
+        .querySelectorAll(':scope > section[id^="element-"]')[1]
+        ?.querySelector('h1')?.firstChild;
+      if (!start || !end) throw new Error('Missing the notes at the end of the chapter');
       const range = document.createRange();
       range.setStart(start, (start.textContent ?? '').indexOf('note') + 1);
       range.setEnd(end, 3);
@@ -4337,6 +4339,151 @@ test('the work page passes axe at 1440, 834 and 430 with its rail and Details', 
       await page.keyboard.press('Escape');
       await expect(page.getByRole('complementary', { name: 'Details' })).toBeHidden();
     }
+  } finally {
+    await context.close();
+  }
+});
+
+test('Read ends each chapter with its notes, numbered through it, and a note opens in place', async ({
+  browser,
+}) => {
+  const { page, context, tenant } = await world(browser);
+  try {
+    const text = await bookWith(page, tenant.id, ['North', 'South']);
+    for (const name of ['North', 'South']) {
+      await railRow(page, name).click();
+      await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+      await text.fill(
+        `${name} road.[^a] ${name} ford.[^b]\n\n[^a]: The ${name} road floods.\n\n[^b]: The ${name} ford is shallow.`,
+      );
+      await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    }
+    await railRow(page, 'One page book').click();
+    await page.keyboard.press('ControlOrMeta+e');
+    const article = page.locator('article');
+    await expect(article).toContainText('South ford');
+    const notes = article.locator('.read-notes');
+    await expect(notes).toHaveCount(2);
+    await expect(notes.nth(0).getByRole('listitem')).toHaveText([
+      /The North road floods/,
+      /The North ford is shallow/,
+    ]);
+    await expect(notes.nth(1).getByRole('listitem')).toHaveText([
+      /The South road floods/,
+      /The South ford is shallow/,
+    ]);
+    await expect(article.locator('.ls-footnotes')).toHaveCount(0);
+    // Numbered through each chapter; the number opens its note beside the words, and closes it.
+    const refs = article.getByRole('link', { name: /^Note \d$/ });
+    await expect(refs).toHaveText(['1', '2', '1', '2']);
+    await refs.nth(3).click();
+    await expect(refs.nth(3)).toHaveAttribute('aria-expanded', 'true');
+    await expect(article.getByRole('note')).toHaveText('The South ford is shallow.');
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      const audit = await new AxeBuilder({ page }).exclude('.shell-bottom').analyze();
+      expect(audit.violations).toEqual([]);
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+    await refs.nth(3).press('Enter');
+    await expect(article.getByRole('note')).toHaveCount(0);
+    // Its way back leads to the reference.
+    await notes.nth(1).getByRole('link', { name: 'Back to note 2 in the text' }).click();
+    await expect(page).toHaveURL(new RegExp(`#${await refs.nth(3).getAttribute('id')}$`));
+  } finally {
+    await context.close();
+  }
+});
+
+test('Focus hides the chrome, turns Read’s pages by key, and leaves by Esc or its button', async ({
+  browser,
+}) => {
+  const { page, context } = await world(browser);
+  try {
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill(
+      Array.from(
+        { length: 60 },
+        (_, k) => `Passage ${k + 1}. The ferryman waited beside the water for the morning boat.`,
+      ).join('\n\n'),
+    );
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await page.keyboard.press('ControlOrMeta+e');
+    await expect(page.locator('article')).toContainText('Passage 60.');
+    await page.keyboard.press('ControlOrMeta+Shift+f');
+    await expect(page.locator('[data-site-header]')).toBeHidden();
+    await expect(page.locator('.work-head')).toBeHidden();
+    const leave = page.getByRole('button', { name: /^Leave focus/ });
+    await expect(leave).toHaveAttribute('data-awake', '');
+    // It fades when left alone, and comes back on any pointer.
+    await expect(leave).not.toHaveAttribute('data-awake', '', { timeout: 5000 });
+    await page.mouse.move(200, 200);
+    await expect(leave).toHaveAttribute('data-awake', '');
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
+    // The page turns: down by the arrows and Space, back by Shift+Space and Page Up.
+    await page.locator('article h1, h1[data-page-title]').first().click();
+    const top = () => page.evaluate(() => scrollY);
+    await page.keyboard.press('Space');
+    await expect.poll(top).toBeGreaterThan(300);
+    const once = await top();
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(top).toBeGreaterThan(once + 300);
+    await page.keyboard.press('Shift+Space');
+    await page.keyboard.press('PageUp');
+    await expect.poll(top).toBeLessThan(once);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-site-header]')).toBeVisible();
+    await expect(leave).toBeHidden();
+    // From the menu, and out by its button, on a phone too.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await more(page, 'Focus');
+    await expect(page.locator('.work-head')).toBeHidden();
+    await fits(page);
+    await leave.click();
+    await expect(page.locator('.work-head')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test('Print prints Read and nothing else of the screen, and Write comes back after', async ({
+  browser,
+}) => {
+  const { page, context, tenant } = await world(browser);
+  try {
+    const text = await bookWith(page, tenant.id, ['North', 'South']);
+    await page.evaluate(() => {
+      window.print = () => {
+        const work = document.querySelector<HTMLElement>('.work');
+        document.documentElement.dataset.printed = work?.dataset.mode ?? '';
+        dispatchEvent(new Event('afterprint'));
+      };
+    });
+    await text.focus();
+    await page.keyboard.press('ControlOrMeta+p');
+    await expect(page.locator('html')).toHaveAttribute('data-printed', 'read');
+    await expect(page.locator('.work')).toHaveAttribute('data-mode', 'write');
+    // What the page prints: the title and the reading, each chapter on a page of its own.
+    await page.keyboard.press('ControlOrMeta+e');
+    await railRow(page, 'One page book').click();
+    await expect(page.locator('article')).toContainText('South words');
+    await page.emulateMedia({ media: 'print' });
+    for (const hidden of ['[data-site-header]', '.work-head', '.work-rail', '.shell-bottom'])
+      await expect(page.locator(hidden).first()).toBeHidden();
+    await expect(page.locator('details[data-reading-word-count]')).toBeHidden();
+    await expect(page.locator('h1[data-page-title]')).toBeVisible();
+    await expect(page.locator('article')).toBeVisible();
+    const breaks = await page
+      .locator('article > h2')
+      .evaluateAll((headings) => headings.map((h) => getComputedStyle(h).breakBefore));
+    expect(breaks.slice(1).every((value) => value === 'page')).toBe(true);
+    await page.emulateMedia({ media: 'screen' });
+    await page.evaluate(() => delete document.documentElement.dataset.printed);
+    await more(page, 'Print');
+    await expect(page.locator('html')).toHaveAttribute('data-printed', 'read');
+    await expect(page.locator('.work')).toHaveAttribute('data-mode', 'read');
   } finally {
     await context.close();
   }

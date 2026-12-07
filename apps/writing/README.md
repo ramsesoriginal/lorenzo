@@ -56,7 +56,14 @@ texts at once, footnotes included, read in one go
 ([ADR 0542](../../docs/adr/0542-one-read-for-an-outlines-texts.md)), with match case, whole words and
 patterns under More options. Restoring, loading and Replace all are each one step of the history;
 the database keeps the version from before every change, so a replace is also in History. Named
-versions, and who wrote each, need the API to record them and are not built yet. Export, composition
+versions, and who wrote each, need the API to record them and are not built yet. **Read** ends each
+chapter with its notes, numbered through the chapter, and a note's number opens the note in place
+beside its words. **Focus** (Ctrl+Shift+F) hides the chrome, sets Read's type a step larger, turns
+Read's pages with the arrows, Page Up and Down and Space, and leaves by Esc or a "Leave focus" button
+that fades in on any pointer, touch or Tab. **Print** (Ctrl+P) prints Read and nothing else of the
+screen, each chapter on a new page, and goes back to Write when started there. Read has one look,
+Plain, until looks get their own ADR (RFC 0058, S4), and prints what you read: choosing another reader
+needs the API to answer for them (S10). Export, composition
 updates and the repository comparison are dialogs. What each part still lacks is tracked in issues;
 the state of each slice is in the ADR.
 

@@ -574,3 +574,82 @@ details.card > summary {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Read's notes: each chapter ends with its notes, numbered through it (ADR 0536). */
+.ls-content .read-notes {
+  margin-top: var(--space-5);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.875em;
+}
+
+.ls-content .read-notes > :is(h2, h3) {
+  margin-top: 0;
+  font-size: var(--fs-sub);
+}
+
+/* A note opened in place, beside the words it belongs to, and closed again by its number. */
+.ls-content .read-note-open {
+  display: inline;
+  margin-inline: var(--space-1);
+  padding: 0 var(--space-1);
+  border-inline-start: 2px solid var(--border-strong);
+  font-size: 0.875em;
+  color: var(--text-secondary);
+}
+
+/* Focus: the chrome is gone, Read's type one step larger, and one way out that fades in on any
+   pointer, touch or Tab, above the docked bar on a phone. */
+.work[data-focus] .ls-content {
+  font-size: 1.125em;
+}
+
+.work-leave {
+  position: fixed;
+  inset-inline-end: var(--space-4);
+  bottom: calc(var(--space-4) + var(--docked-bar));
+  z-index: 20;
+  opacity: 0;
+  transition: opacity var(--dur-med) var(--ease);
+}
+
+.work-leave[hidden] {
+  display: none;
+}
+
+.work-leave[data-awake],
+.work-leave:focus-visible {
+  opacity: 1;
+}
+
+/* Print: Read as it shows, and nothing else of the screen; each chapter starts a page. */
+@media print {
+  .skip-link,
+  .shell-app .shell-header[data-site-header],
+  .shell-app .shell-bottom,
+  .shell-app .shell-sheet,
+  .palette,
+  .work .work-rail,
+  .work .work-scrim,
+  .work .work-head,
+  .work .work-leave,
+  .work .side-drawer,
+  .work[data-mode="read"] .work-body > :not(h1, article),
+  .read-note-open {
+    display: none;
+  }
+
+  .work-body,
+  .work-body .ls-content {
+    color: var(--brand-ink);
+    background: var(--brand-paper);
+  }
+
+  .work-body .ls-content > h2:not(:first-child) {
+    break-before: page;
+  }
+
+  .work-body .ls-content :is(h2, h3) {
+    break-after: avoid-page;
+  }
+}

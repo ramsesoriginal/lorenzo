@@ -11,6 +11,7 @@ import { joinControls, takeJoin, undoJoin } from './manuscript-join';
 import { moveControls } from './manuscript-move';
 import { splitControls } from './manuscript-split';
 import { numberedTitle, numberingControls, numberingOf } from './numbering';
+import { gatherNotes, notesInPlace } from './read-notes';
 import { reviewAddress } from './review';
 import { sharedRead } from './shared-read';
 import { readingCount } from './word-count';
@@ -287,7 +288,10 @@ export async function compositionScreen(
         article.append(img);
       }
     }
-    article.before(readingCount(article, passages, { tenant, id, scope: 'assembled' }));
+    // Each chapter ends with its notes, and a note's number opens it in place (ADR 0536).
+    const notes = gatherNotes(article);
+    notesInPlace(article);
+    article.before(readingCount(article, passages, { tenant, id, scope: 'assembled' }, notes));
     if (location.hash.startsWith('#element-'))
       document.getElementById(location.hash.slice(1))?.scrollIntoView();
     return;

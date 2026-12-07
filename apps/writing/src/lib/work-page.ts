@@ -445,6 +445,20 @@ export async function workPage(
         run: () => void openOver('find', { replace: true }),
       },
       {
+        id: 'writing.focus',
+        name: frame.hasAttribute('data-focus') ? 'Leave focus' : 'Focus',
+        keys: `${mod()} ⇧ F`,
+        keywords: ['focus', 'distraction', 'full screen', 'table'],
+        run: toggleFocus,
+      },
+      {
+        id: 'writing.print',
+        name: 'Print',
+        keys: `${mod()} P`,
+        keywords: ['print', 'pdf', 'paper'],
+        run: () => void print(),
+      },
+      {
         id: 'writing.history',
         name: 'History and compare',
         keywords: ['versions', 'revisions', 'restore', 'compare'],
@@ -698,13 +712,24 @@ export async function workPage(
     return text.includes('\n') || text.length > 100 ? '' : text;
   };
 
-  // Focus keeps one way out on the page: "Leave focus" (ADR 0536).
+  // Focus hides the chrome and keeps one way out on the page: "Leave focus", which fades in on any
+  // pointer, touch or Tab, and fades out again when left alone (ADR 0536).
   const leave = el('button', 'Leave focus', 'btn btn-secondary work-leave');
   leave.type = 'button';
   leave.dataset.fk = 'leave-focus';
   leave.hidden = true;
+  leave.append(' ', el('kbd', 'Esc'));
   leave.addEventListener('click', () => toggleFocus());
   frame.append(leave);
+  let sleep: ReturnType<typeof setTimeout> | undefined;
+  const wake = () => {
+    if (!frame.hasAttribute('data-focus')) return;
+    leave.dataset.awake = '';
+    clearTimeout(sleep);
+    sleep = setTimeout(() => delete leave.dataset.awake, 2500);
+  };
+  for (const kind of ['pointermove', 'pointerdown', 'touchstart'] as const)
+    window.addEventListener(kind, wake, { passive: true });
   const toggleFocus = () => {
     const active = frame.toggleAttribute('data-focus');
     for (const part of document.querySelectorAll<HTMLElement>('[data-site-header], footer'))
@@ -713,7 +738,50 @@ export async function workPage(
     leave.hidden = !active;
     if (active && railOpen) toggleRail(false, false);
     mounted?.focusMode();
-    say(active ? 'Focus. Press Ctrl+Shift+F to leave.' : 'Left focus');
+    if (active) wake();
+    else {
+      clearTimeout(sleep);
+      delete leave.dataset.awake;
+    }
+    say(active ? 'Focus. Press Esc to leave it.' : 'Left focus');
+  };
+
+  // In Focus, Read turns its pages: the arrows, Page Up and Down, and Space (ADR 0536).
+  const turns = (event: KeyboardEvent) => {
+    if (event.key === 'Tab') wake();
+    if (!frame.hasAttribute('data-focus') || event.defaultPrevented) return;
+    const target = event.target as Element | null;
+    // Escape leaves Focus, once nothing nearer (a menu, a dialog, a place, the bar) has used it.
+    if (event.key === 'Escape' && !target?.closest('dialog, [role="menu"]')) {
+      event.preventDefault();
+      toggleFocus();
+      return;
+    }
+    if (mode !== 'read' || place || over || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (
+      target?.closest('input, textarea, select, button, [contenteditable], dialog, [role="menu"]')
+    )
+      return;
+    const forward = ['ArrowDown', 'ArrowRight', 'PageDown'].includes(event.key);
+    const backward = ['ArrowUp', 'ArrowLeft', 'PageUp'].includes(event.key);
+    const space = event.key === ' ';
+    if (!forward && !backward && !space) return;
+    event.preventDefault();
+    const back = backward || (space && event.shiftKey);
+    const step = Math.max(innerHeight - 80, innerHeight / 2);
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollBy({ top: back ? -step : step, behavior: still ? 'auto' : 'smooth' });
+  };
+  document.addEventListener('keydown', turns);
+
+  // Print prints Read, and nothing else of the screen (ADR 0536); from Write, the page goes back to
+  // Write once the browser has printed.
+  const print = async () => {
+    const was = mode;
+    if (mode !== 'read' || place || over) await setMode('read');
+    if (was === 'write')
+      window.addEventListener('afterprint', () => void setMode('write'), { once: true });
+    window.print();
   };
 
   more.addEventListener('click', () => {
@@ -728,7 +796,12 @@ export async function workPage(
       { label: 'Replace', keys: `${mod()} H`, run: () => void openOver('find', { replace: true }) },
       { label: 'History and compare', run: () => void openOver('history') },
       { separator: true },
-      { label: 'Focus', keys: `${mod()} ⇧ F`, run: toggleFocus },
+      {
+        label: frame.hasAttribute('data-focus') ? 'Leave focus' : 'Focus',
+        keys: `${mod()} ⇧ F`,
+        run: toggleFocus,
+      },
+      { label: 'Print', keys: `${mod()} P`, run: () => void print() },
       ...(mode === 'write' && !place && mounted
         ? [{ label: 'Details', keys: `${mod()} Alt I`, run: () => mounted?.details() }]
         : []),
@@ -820,6 +893,9 @@ export async function workPage(
     } else if (event.shiftKey && key === 'f') {
       event.preventDefault();
       toggleFocus();
+    } else if (key === 'p' && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      void print();
     } else if (!event.shiftKey && !event.altKey && (key === 'f' || key === 'h')) {
       // Find in the whole work, with the selected words; Replace puts the caret in Replace with.
       event.preventDefault();
