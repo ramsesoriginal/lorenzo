@@ -2410,6 +2410,11 @@ class OutlineOrder(BaseModel):
     appearance_ids: list[UUID] = Field(..., title="Appearance Ids")
 
 
+class OutlineText(BaseModel):
+    payload_id: UUID = Field(..., title="Payload Id")
+    content: str = Field(..., title="Content")
+
+
 class PageAdminUserOut(BaseModel):
     items: list[AdminUserOut] = Field(..., title="Items")
     total: conint(ge=0) = Field(..., title="Total")
@@ -5506,6 +5511,18 @@ class OrphanOut(BaseModel):
     feature: RuleOptionOut
     instance_id: UUID | None = Field(..., title="Instance Id")
     reason: Reason2 = Field(..., title="Reason")
+
+
+class OutlineEntryTexts(BaseModel):
+    entry_id: UUID = Field(..., title="Entry Id")
+    parent_id: UUID | None = Field(..., title="Parent Id")
+    version: str = Field(..., title="Version")
+    texts: list[OutlineText] = Field(..., title="Texts")
+
+
+class OutlineTextsPage(BaseModel):
+    items: list[OutlineEntryTexts] = Field(..., title="Items")
+    next_cursor: str | None = Field(None, title="Next Cursor")
 
 
 class OwnedGroupOut(BaseModel):
