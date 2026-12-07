@@ -68,11 +68,14 @@ export type PaletteCommand = {
   keys?: string;
   keywords?: string[];
   danger?: boolean;
+  /** Shown first when nothing is typed, under "Suggested". */
+  pinned?: boolean;
   run(): void;
 };
 
 export type PaletteOptions = {
-  commands?: PaletteCommand[];
+  /** The app's actions; a function is asked each time the palette opens, for names that change. */
+  commands?: PaletteCommand[] | (() => PaletteCommand[]);
   /** Entries across apps for a query; the palette has none without it. */
   entries?: PaletteUiOptions['entries'];
   /** How to go to an address; the page's own navigation unless an app (or a test) says otherwise. */
@@ -903,7 +906,9 @@ export function bindShell(options: ShellOptions): Shell | null {
           }
         }
 
-        for (const command of options.commands ?? []) {
+        const commands =
+          typeof options.commands === 'function' ? options.commands() : (options.commands ?? []);
+        for (const command of commands) {
           found.push({
             id: command.id,
             group: 'Actions',
@@ -912,6 +917,7 @@ export function bindShell(options: ShellOptions): Shell | null {
             ...(command.keys ? { keys: command.keys } : {}),
             ...(command.keywords ? { keywords: command.keywords } : {}),
             ...(command.danger ? { danger: true } : {}),
+            ...(command.pinned ? { pinned: true } : {}),
             run: command.run,
           });
         }

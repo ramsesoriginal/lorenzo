@@ -66,6 +66,22 @@ describe('search', () => {
     );
   });
 
+  it('puts a pinned item first, under Suggested, when nothing is typed, and in its group otherwise', () => {
+    const undo = item({ id: 'w.undo', group: 'Actions', name: 'Undo: Text split', pinned: true });
+    const all = [...items, undo];
+
+    expect(names(search(all, '', 'Everything', ['w.undo', 'a.theme']))).toEqual([
+      ['Suggested', ['Undo: Text split']],
+      ['Recent', ['Change theme']],
+      ['Go to', ['Maps', 'Beings']],
+      ['Actions', ['New being…', 'Change theme']],
+    ]);
+    expect(names(search(all, 'undo', 'Everything'))).toEqual([['Actions', ['Undo: Text split']]]);
+    expect(names(search(all, '', 'Actions'))).toEqual([
+      ['Actions', ['New being…', 'Change theme', 'Undo: Text split']],
+    ]);
+  });
+
   it('finds across the groups, a name that starts with the query before one that only contains it', () => {
     const sections = search(items, 'ma', 'Everything');
 

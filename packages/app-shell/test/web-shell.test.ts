@@ -522,6 +522,26 @@ describe('the palette and the keys', () => {
     expect(palette.querySelector('.p-opt[aria-selected="true"]')).not.toBeNull();
   });
 
+  it('asks a function for the commands each time it opens, a pinned one first', async () => {
+    const shell = mount(await render());
+    let last = 'Text split';
+
+    shell.palette({
+      commands: () => [{ id: 'w.undo', name: `Undo: ${last}`, pinned: true, run: () => {} }],
+    });
+    const first = () => {
+      press('k', { ctrlKey: true });
+      const palette = document.querySelector('dialog.palette') as HTMLDialogElement;
+      const text = palette.querySelector('.p-opt .grow')?.textContent;
+      palette.close();
+      return [palette.querySelector('.p-group')?.textContent, text];
+    };
+
+    expect(first()).toEqual(['Suggested', 'Undo: Text split']);
+    last = 'Moved to “Two”';
+    expect(first()).toEqual(['Suggested', 'Undo: Moved to “Two”']);
+  });
+
   it('types to find, arrows to move, Enter to run, and remembers it', async () => {
     const { run } = await open();
 
