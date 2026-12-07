@@ -3380,10 +3380,13 @@ export interface paths {
         post: operations["split"];
         /**
          * Undo Split
-         * @description Joins the two texts a split made, as they were left (ADR 0513).
+         * @description Joins the two texts a split made, as they were left (ADRs 0513, 0543).
          *
-         *     Allowed to whoever made the split, while the entry is as the caller last read it, and the
-         *     two texts still follow one another. The receipt goes with the second text, so it is used once.
+         *     Allowed to whoever made the split, while the two texts still follow one another and are as the
+         *     split left them: an edit to another text of the entry does not block it. `If-Match` is
+         *     optional; when it still matches the entry, the texts are not checked. A split recorded before
+         *     its texts were (ADR 0543) needs `If-Match`, as before. The receipt goes with the second text,
+         *     so it is used once. The answer carries the entry's new version.
          */
         delete: operations["undo_split"];
         options?: never;
@@ -3431,9 +3434,12 @@ export interface paths {
          * @description Splits a joined Chapter back out and restores the outlines as they were (ADR 0518).
          *
          *     For a join by the caller made after joins recorded their redirects, while the joined Chapter is
-         *     still empty and the destination and the parent are exactly what the join left. `If-Match`
-         *     carries the destination's version as last read, since the joined Chapter itself reads as a
-         *     redirect.
+         *     still empty, the destination and the parent are exactly what the join left, and the texts it
+         *     joined are unchanged: an edit to another text of the destination does not block it (ADR 0543).
+         *     `If-Match` is optional and carries the destination's version as last read, since the joined
+         *     Chapter itself reads as a redirect; when it still matches, the joined texts are not checked. A
+         *     join recorded before its texts were needs `If-Match`, as before. The answer carries both
+         *     entries' new versions.
          */
         delete: operations["undo_join"];
         options?: never;
@@ -3457,8 +3463,11 @@ export interface paths {
          * Undo Extraction
          * @description Puts an extracted Chapter's writing back where it was and removes the Chapter (ADR 0515).
          *
-         *     For a Chapter or a Scene extraction by the caller, while the source is as the caller last read
-         *     it and the new Chapter or Scene is still exactly what the extraction made (ADR 0517).
+         *     For a Chapter or a Scene extraction by the caller (ADR 0517), while both outlines are as the
+         *     extraction left them and the texts it moved are unchanged: an edit to another text of the
+         *     source does not block it (ADR 0543). `If-Match` is optional; when it still matches the source,
+         *     the moved texts are not checked. An extraction recorded before its texts were needs
+         *     `If-Match`, as before. The answer carries the source's new version.
          */
         delete: operations["undo_extraction"];
         options?: never;
@@ -20128,6 +20137,85 @@ export interface components {
             /** Undeprecated */
             undeprecated: boolean;
         };
+        /** UndoneExtraction */
+        UndoneExtraction: {
+            /**
+             * Operation Id
+             * Format: uuid
+             */
+            operation_id: string;
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            /**
+             * Chapter Id
+             * Format: uuid
+             */
+            chapter_id: string;
+            /**
+             * Version
+             * @description The source's version, for the next save or undo (ADR 0543).
+             */
+            version: string;
+        };
+        /** UndoneJoin */
+        UndoneJoin: {
+            /**
+             * Operation Id
+             * Format: uuid
+             */
+            operation_id: string;
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            /**
+             * Destination Id
+             * Format: uuid
+             */
+            destination_id: string;
+            /**
+             * Version
+             * @description The Chapter's version once split back out, for the next save (ADR 0543).
+             */
+            version: string;
+            /**
+             * Destination Version
+             * @description The destination's version (ADR 0543).
+             */
+            destination_version: string;
+        };
+        /** UndoneSplit */
+        UndoneSplit: {
+            /**
+             * Operation Id
+             * Format: uuid
+             */
+            operation_id: string;
+            /**
+             * Entry Id
+             * Format: uuid
+             */
+            entry_id: string;
+            /**
+             * First Payload Id
+             * Format: uuid
+             */
+            first_payload_id: string;
+            /**
+             * Second Payload Id
+             * Format: uuid
+             */
+            second_payload_id: string;
+            /**
+             * Version
+             * @description The entry's version, for the next save or undo (ADR 0543).
+             */
+            version: string;
+        };
         /**
          * UnprovenKindOut
          * @description An entry whose combination of kinds no round-trip matrix covers yet (ADR 0217): a publish
@@ -33549,7 +33637,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SplitAcknowledgement"];
+                    "application/json": components["schemas"]["UndoneSplit"];
                 };
             };
             /** @description Validation Error */
@@ -33764,7 +33852,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["JoinAcknowledgement"];
+                    "application/json": components["schemas"]["UndoneJoin"];
                 };
             };
             /** @description Validation Error */
@@ -33973,7 +34061,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ExtractionAcknowledgement"];
+                    "application/json": components["schemas"]["UndoneExtraction"];
                 };
             };
             /** @description Validation Error */

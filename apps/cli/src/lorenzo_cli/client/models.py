@@ -4507,6 +4507,43 @@ class UndeprecatedOut(BaseModel):
     undeprecated: bool = Field(..., title="Undeprecated")
 
 
+class UndoneExtraction(BaseModel):
+    operation_id: UUID = Field(..., title="Operation Id")
+    source_id: UUID = Field(..., title="Source Id")
+    chapter_id: UUID = Field(..., title="Chapter Id")
+    version: str = Field(
+        ...,
+        description="The source's version, for the next save or undo (ADR 0543).",
+        title="Version",
+    )
+
+
+class UndoneJoin(BaseModel):
+    operation_id: UUID = Field(..., title="Operation Id")
+    source_id: UUID = Field(..., title="Source Id")
+    destination_id: UUID = Field(..., title="Destination Id")
+    version: str = Field(
+        ...,
+        description="The Chapter's version once split back out, for the next save (ADR 0543).",
+        title="Version",
+    )
+    destination_version: str = Field(
+        ..., description="The destination's version (ADR 0543).", title="Destination Version"
+    )
+
+
+class UndoneSplit(BaseModel):
+    operation_id: UUID = Field(..., title="Operation Id")
+    entry_id: UUID = Field(..., title="Entry Id")
+    first_payload_id: UUID = Field(..., title="First Payload Id")
+    second_payload_id: UUID = Field(..., title="Second Payload Id")
+    version: str = Field(
+        ...,
+        description="The entry's version, for the next save or undo (ADR 0543).",
+        title="Version",
+    )
+
+
 class UnprovenKindOut(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
