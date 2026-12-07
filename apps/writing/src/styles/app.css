@@ -463,3 +463,113 @@ details.card {
 details.card > summary {
   cursor: pointer;
 }
+
+/* Places drawn over the part (ADR 0536): History and compare, and Find in work. The part stays
+   open beneath, hidden. */
+.work-over[hidden] {
+  display: none;
+}
+
+.work-place {
+  max-width: 72rem;
+  padding-block: var(--space-4);
+}
+
+.work-place > h1 {
+  margin: 0;
+  font-family: var(--font-display);
+}
+
+.history-pick label,
+.find-option {
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.history-two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
+.history-column > h2 {
+  font-size: var(--fs-sub);
+}
+
+.history-block + .history-block {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* The source as written, its lines kept. */
+.history-p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: var(--fs-code);
+  border-radius: var(--radius-control);
+}
+
+.history-p:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Removed words struck through, added words underlined: not by colour alone. */
+.history-p del {
+  text-decoration: line-through;
+  color: var(--danger);
+  background: var(--danger-surface);
+}
+
+.history-p ins {
+  text-decoration: underline;
+  color: var(--success);
+  background: var(--success-surface);
+}
+
+.find-box .text-input {
+  flex: 1 1 16rem;
+}
+
+.find-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.find-hit {
+  display: grid;
+  gap: var(--space-1);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  text-align: start;
+  color: var(--text-primary);
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  font: inherit;
+  cursor: pointer;
+}
+
+.find-hit:hover,
+.find-hit:focus-visible {
+  background: var(--surface-muted);
+}
+
+.find-where {
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+}
+
+.find-words mark {
+  background: var(--surface-selected);
+  color: inherit;
+}
+
+@media (max-width: 720px) {
+  .history-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -38,15 +38,25 @@ word count in the status bar, and a leave dialog. The page is blocks (a grip and
 part, Alt with the arrow keys, a plus between parts, selecting parts, Split here, Make a Chapter
 or a Scene, move to another Chapter from the menu, [ADR 0520](../../docs/adr/0520-move-a-block-to-another-chapter.md)),
 with the Layout menu (Source, Split, Live, the last from `@lorenzo/lorenzoscript-semilive-editor`),
-paste from Word and find and replace, and the outline of the work beside its pages, where parts
+paste from Word, and the outline of the work beside its pages, where parts
 and Chapters can be dragged. The page keeps one undo history
 ([ADR 0540](../../docs/adr/0540-one-undo-history-for-the-writing-page.md)): typing, in steps a pause,
 a new paragraph, formatting or a move elsewhere ends, and every structural change (split, Make a
 Chapter or a Scene, a move to another Chapter, the part's own blocks moved, added or removed, the
 outline's changes), in the order they happened. Ctrl+Z and Ctrl+Shift+Z undo and redo from
 anywhere on the page, a message's Undo takes back its own step, and the palette's first entry is
-"Undo: …". A step checks that it still applies, and refuses in words, pointing to the saved
-revisions, when a later change depends on it. Export, composition
+"Undo: …". A step checks that it still applies, and refuses in words, pointing to History, when
+a later change depends on it. Two places open over the part, which stays as it was beneath them,
+caret and unsaved typing included, until the head's back arrow or Escape: **History and compare**
+lists the part's saved versions by date, compares any two (or one with the page as it is) word by
+word on the source, side by side on a wide screen and switched on a phone, restores the older
+version's paragraphs that a selection touches (or the one reached by Tab, with Enter), and loads a
+whole version as the draft; **Find in work** (Ctrl+F, Ctrl+H to replace) searches every part's
+texts at once, footnotes included, read in one go
+([ADR 0542](../../docs/adr/0542-one-read-for-an-outlines-texts.md)), with match case, whole words and
+patterns under More options. Restoring, loading and Replace all are each one step of the history;
+the database keeps the version from before every change, so a replace is also in History. Named
+versions, and who wrote each, need the API to record them and are not built yet. Export, composition
 updates and the repository comparison are dialogs. What each part still lacks is tracked in issues;
 the state of each slice is in the ADR.
 

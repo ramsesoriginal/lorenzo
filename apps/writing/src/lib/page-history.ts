@@ -154,6 +154,16 @@ export function pageHistory(options: { pause?: number; now?: () => number } = {}
     },
     /** Whether a step is being applied, so that what it changes is not recorded again. */
     applying: () => applying,
+    /** Make a change that is recorded as a step of its own, not as typing: a restore. */
+    silent<T>(work: () => T): T {
+      seal();
+      applying = true;
+      try {
+        return work();
+      } finally {
+        applying = false;
+      }
+    },
     /** The step Undo would take back, and the one Redo would do again. */
     last: () => done.at(-1),
     next: () => undone.at(-1),

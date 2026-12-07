@@ -4,15 +4,19 @@
 
 import type { bindShell, MenuItem, PaletteCommand } from '@lorenzo/app-shell';
 import { openMenu } from '@lorenzo/app-shell';
+import type { DraftPayload } from '@lorenzo/information-editor';
 import { client, LorenzoApiError, unwrap } from './api';
 import { askTitle } from './blocks';
 import { compositionScreen, outlineOf, writingAddress } from './composition';
 import { BRANDING_CSS_URL } from './config';
+import type { Hit } from './find-in-work';
+import { findPlace } from './find-place';
 import { describeFocus, type FocusPlace, keepFocus, restore } from './focus-place';
 import { outlineRail, type Rail } from './outline-rail';
 import { hasOutline, pathToTop } from './outline-tree';
 import { type PageHistory, pageHistory, Refused, type Step } from './page-history';
 import { reviewAddress } from './review';
+import { readWorkTexts, type TextChange, writeTexts } from './work-texts';
 
 type Shell = ReturnType<typeof bindShell>;
 type Entry = Awaited<ReturnType<typeof outlineOf>>;
@@ -31,9 +35,15 @@ export type Mounted = {
   details(): void;
   /** Hide everything but the text, or show it again. */
   focusMode(): void;
-  /** Show the part's saved versions, where an undo that cannot be taken sends the writer. */
-  versions(): void;
+  /** Draw History and compare for the part into `host` (RFC 0058 M13); `leave` closes it. */
+  history(host: HTMLElement, leave: () => void): Promise<void>;
+  /** The part's texts as they are on the page now, unsaved typing included. */
+  texts(): { payload: string; content: string }[];
+  /** Put focus in the text `payload` with these characters of its source selected. */
+  select(payload: string, start: number, end: number): void;
 };
+
+export type { DraftPayload };
 
 /** What the page offers the part it mounts. */
 export type PageHooks = {
@@ -130,6 +140,8 @@ export async function workPage(
   let node = chain.at(-1)?.kind === 'book' ? work.id : options.entry;
   let mode: Mode = options.mode;
   let place: 'settings' | null = null;
+  /** A place drawn over the part, which stays open beneath it: History, or Find (ADR 0536). */
+  let over: { kind: 'history' | 'find'; caret: FocusPlace | null } | null = null;
   let mounted: Mounted | null = null;
   let rail: Rail | null = null;
   const structured = hasOutline(work);
@@ -146,7 +158,9 @@ export async function workPage(
   const body = el('div', '', 'work-body');
   const live = el('div', '', 'visually-hidden');
   live.setAttribute('aria-live', 'polite');
-  main.append(head, body);
+  const placeBox = el('div', '', 'work-body work-over');
+  placeBox.hidden = true;
+  main.append(head, body, placeBox);
   frame.append(railBox, scrim, main);
   host.replaceChildren(frame, live);
   const keeper = keepFocus(frame);
@@ -220,13 +234,15 @@ export async function workPage(
   });
 
   const drawHead = () => {
-    back.href = place ? pageAddress(tenant, node, mode) : `/?${new URLSearchParams({ tenant })}`;
-    const label = place ? `Back to “${rail?.name(node) ?? 'the page'}”` : 'Your writing';
+    const away = place || over;
+    back.href = away ? pageAddress(tenant, node, mode) : `/?${new URLSearchParams({ tenant })}`;
+    const name = node === work.id ? work.name : (rail?.name(node) ?? 'the page');
+    const label = away ? `Back to “${name}”` : 'Your writing';
     back.setAttribute('aria-label', label);
     back.title = label;
-    writeButton.setAttribute('aria-pressed', String(mode === 'write' && !place));
-    readButton.setAttribute('aria-pressed', String(mode === 'read' && !place));
-    frame.dataset.mode = place ? 'place' : mode;
+    writeButton.setAttribute('aria-pressed', String(mode === 'write' && !away));
+    readButton.setAttribute('aria-pressed', String(mode === 'read' && !away));
+    frame.dataset.mode = away ? 'place' : mode;
   };
 
   const loadRail = async () => {
@@ -375,7 +391,7 @@ export async function workPage(
                 void (async () => {
                   if (step.part !== node || mode !== 'write' || place)
                     await open(step.part, { mode: 'write', place: null, focus: null });
-                  mounted?.versions();
+                  await openOver('history');
                 })(),
             },
           }
@@ -414,6 +430,26 @@ export async function workPage(
     const last = steps.last();
     const next = steps.next();
     return [
+      {
+        id: 'writing.find',
+        name: 'Find in work',
+        keys: `${mod()} F`,
+        keywords: ['search', 'find'],
+        run: () => void openOver('find'),
+      },
+      {
+        id: 'writing.replace',
+        name: 'Replace in work',
+        keys: `${mod()} H`,
+        keywords: ['replace', 'rename'],
+        run: () => void openOver('find', { replace: true }),
+      },
+      {
+        id: 'writing.history',
+        name: 'History and compare',
+        keywords: ['versions', 'revisions', 'restore', 'compare'],
+        run: () => void openOver('history'),
+      },
       ...(last
         ? [
             {
@@ -465,6 +501,7 @@ export async function workPage(
       shell?.toast({ kind: 'error', title: text });
       return;
     }
+    if (over) closeOver(false);
     const was = { node, mode, place };
     node = id;
     mode = how.mode ?? mode;
@@ -544,6 +581,123 @@ export async function workPage(
     ) && !work.joined;
   const openSettings = () => open(node, { place: 'settings', focus: { kind: 'title' } });
 
+  // History and Find are places drawn over the part, which stays open beneath them, unsaved typing
+  // and caret included (ADR 0536); the head's back arrow and Escape return to it.
+  const openOver = async (
+    kind: 'history' | 'find',
+    start: { query?: string; replace?: boolean } = {},
+  ) => {
+    if (mode !== 'write' || place) await open(node, { mode: 'write', place: null, focus: null });
+    const part = mounted;
+    if (kind === 'history' && !part) {
+      tell('error', 'This part has no saved versions of its own.');
+      return;
+    }
+    over = { kind, caret: over?.caret ?? keeper.current() };
+    body.hidden = true;
+    placeBox.hidden = false;
+    placeBox.replaceChildren();
+    drawHead();
+    if (!wide.matches && railOpen) toggleRail(false, false);
+    if (kind === 'history' && part) {
+      await part.history(placeBox, () => closeOver());
+      placeBox.querySelector<HTMLElement>('[data-place-title]')?.focus();
+    } else await findPlace(placeBox, findHooks(), start);
+    say(kind === 'history' ? 'History and compare' : 'Find in work');
+  };
+  const closeOver = (focus = true) => {
+    if (!over) return;
+    const at = over.caret;
+    over = null;
+    placeBox.replaceChildren();
+    placeBox.hidden = true;
+    body.hidden = false;
+    drawHead();
+    if (focus && !(at && restore(frame, at))) restore(frame, { kind: 'title' });
+  };
+  placeBox.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    event.preventDefault();
+    closeOver();
+  });
+
+  const tell = (kind: 'ok' | 'error', title: string) => {
+    say(title);
+    shell?.toast({ kind, title });
+  };
+
+  /** Write `changes` to the work's texts and record them as one step, undone the same way. */
+  const replaceTexts = async (changes: TextChange[], title: string) => {
+    await mounted?.leave();
+    const swap = (list: TextChange[]) => list.map((c) => ({ ...c, from: c.to, to: c.from }));
+    const write = async (list: TextChange[], refuse?: () => Error) => {
+      await mounted?.leave();
+      try {
+        return await writeTexts(tenant, list, refuse);
+      } finally {
+        await refresh(over ? null : keeper.current());
+      }
+    };
+    const stepOf = (written: TextChange[], name: string): Step => ({
+      title: name,
+      part: node,
+      undo: async () => {
+        await write(swap(written));
+      },
+      redo: async () => {
+        await write(written);
+      },
+    });
+    try {
+      const written = await write(
+        changes,
+        () => new Error('A text changed since it was searched. Search again, then replace.'),
+      );
+      record(stepOf(written, title));
+    } catch (error) {
+      // What was written before the refusal is one step too, so that Undo can take it back.
+      const written = (error as { written?: TextChange[] }).written ?? [];
+      if (written.length) record(stepOf(written, `${title}, in part`));
+      throw error;
+    }
+  };
+
+  const findHooks = () => ({
+    work: work.id,
+    texts: async () => {
+      const all = await readWorkTexts(tenant, work.id);
+      // The part on the page as it is now, unsaved typing and new texts included.
+      const live = new Map((mounted?.texts() ?? []).map((t) => [t.payload, t.content]));
+      const read = all.map((t) =>
+        t.entry === node && live.has(t.payload) ? { ...t, content: live.get(t.payload) ?? '' } : t,
+      );
+      for (const [payload, content] of live)
+        if (!all.some((t) => t.payload === payload)) read.push({ entry: node, payload, content });
+      return read;
+    },
+    name: (id: string) => (id === work.id ? work.name : (rail?.name(id) ?? 'This part')),
+    open: (hit: Hit) =>
+      void (async () => {
+        closeOver(false);
+        if (hit.entry !== node || mode !== 'write')
+          await open(hit.entry, { mode: 'write', focus: null });
+        mounted?.select(hit.payload, hit.start, hit.end);
+      })(),
+    replace: replaceTexts,
+    tell,
+    undoKeys: `${mod()} Z`,
+  });
+
+  /** The words selected now, as Find starts with them: one line, not a whole passage. */
+  const selected = () => {
+    const active = document.activeElement;
+    const text =
+      active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement
+        ? active.value.slice(active.selectionStart ?? 0, active.selectionEnd ?? 0)
+        : (document.getSelection()?.toString() ?? '');
+    return text.includes('\n') || text.length > 100 ? '' : text;
+  };
+
   // Focus keeps one way out on the page: "Leave focus" (ADR 0536).
   const leave = el('button', 'Leave focus', 'btn btn-secondary work-leave');
   leave.type = 'button';
@@ -565,6 +719,14 @@ export async function workPage(
   more.addEventListener('click', () => {
     const items: MenuItem[] = [
       ...(mode === 'write' && !place && mounted ? mounted.menu() : []),
+      { separator: true },
+      {
+        label: 'Find in work',
+        keys: `${mod()} F`,
+        run: () => void openOver('find', { query: selected() }),
+      },
+      { label: 'Replace', keys: `${mod()} H`, run: () => void openOver('find', { replace: true }) },
+      { label: 'History and compare', run: () => void openOver('history') },
       { separator: true },
       { label: 'Focus', keys: `${mod()} ⇧ F`, run: toggleFocus },
       ...(mode === 'write' && !place && mounted
@@ -614,6 +776,11 @@ export async function workPage(
 
   // In a place, the head's back arrow returns to the page, not out of the work (ADR 0536).
   back.addEventListener('click', (event) => {
+    if (over) {
+      event.preventDefault();
+      closeOver();
+      return;
+    }
     if (!place) return;
     event.preventDefault();
     void open(node, { place: null, focus: { kind: 'key', key: 'more' } });
@@ -653,6 +820,10 @@ export async function workPage(
     } else if (event.shiftKey && key === 'f') {
       event.preventDefault();
       toggleFocus();
+    } else if (!event.shiftKey && !event.altKey && (key === 'f' || key === 'h')) {
+      // Find in the whole work, with the selected words; Replace puts the caret in Replace with.
+      event.preventDefault();
+      void openOver('find', { query: selected(), replace: key === 'h' });
     }
   };
   document.addEventListener('keydown', keys);

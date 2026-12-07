@@ -141,18 +141,14 @@ test('writing saves, preserves focus, and recovers an earlier saved revision', a
     await expect(text).toBeFocused();
     await text.fill('The river remembers every crossing.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
-    await openDetails(page);
-    await page.getByText('Saved revisions', { exact: true }).click();
-    await page
-      .locator('details')
-      .filter({ has: page.getByText('Saved revisions', { exact: true }) })
-      .getByRole('button')
-      .first()
-      .click();
-    await expect(page.locator('pre')).toHaveText('The river remembers.');
-    await page.getByRole('button', { name: 'Load this revision as a draft' }).click();
+    // History and compare: the latest saved version against the page, word by word (M13).
+    await more(page, 'History and compare');
+    await expect(page.getByRole('heading', { level: 1, name: /^History of/ })).toBeFocused();
+    await expect(page.locator('.history-column ins')).toHaveText('every crossing');
+    await page.getByRole('button', { name: 'Load this version as a draft' }).click();
     await expect(text).toHaveValue('The river remembers.');
-    await page.getByRole('button', { name: 'Save now', exact: true }).click();
+    // Loading a version is a change like any other: it saves by itself, and can be undone.
+    await expect(undoToast(page, /^Loaded the version of/)).toBeVisible();
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     await page.reload();
     await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toHaveValue(
@@ -1688,18 +1684,10 @@ test('session goals count signed editing changes and rebase loaded revisions', a
     await page.reload();
     await open();
     await expect(page.getByText('Session progress · -1 word', { exact: true })).toBeVisible();
-    await openDetails(page);
-    await page.getByText('Saved revisions', { exact: true }).click();
-    await page
-      .locator('details')
-      .filter({ has: page.getByText('Saved revisions', { exact: true }) })
-      .getByRole('button')
-      .first()
-      .click();
-    await page.getByRole('button', { name: 'Load this revision as a draft' }).click();
+    await more(page, 'History and compare');
+    await page.getByRole('button', { name: 'Load this version as a draft' }).click();
     await expect(manuscript).toHaveValue('The river remembers every crossing.');
     await expect(page.getByText('Session progress · -1 word', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Save now', exact: true }).click();
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     await expect(page.getByText('Session progress · -1 word', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Finish session', exact: true }).click();
@@ -3266,8 +3254,156 @@ test('an undo that a later change depends on refuses in words and offers History
     await page.keyboard.press('ControlOrMeta+z');
     await expect(second).toHaveValue('Beta section.');
     await refusal.getByRole('button', { name: 'Open History' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: /^History of/ })).toBeFocused();
+  } finally {
+    await context.close();
+  }
+});
+
+test('History compares versions word by word and restores the selected paragraphs as one step', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { page, context } = await world(browser);
+  const saved = () =>
+    expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved', {
+      timeout: 15000,
+    });
+  try {
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill('The gate stood open.\n\nNobody came.\n\nThe end.');
+    await saved();
+    await text.fill('The gate stood shut.\n\nNobody came.\n\nThe very end.');
+    await saved();
+    await more(page, 'History and compare');
+    const title = page.getByRole('heading', { level: 1, name: 'History of “Across the water”' });
+    await expect(title).toBeFocused();
+    await expect(page.getByRole('combobox', { name: 'Newer version' })).toHaveValue('now');
+    const older = page.locator('[data-older]');
+    await expect(older.locator('del')).toHaveText(['open']);
+    await expect(page.locator('.history-column ins')).toHaveText(['shut', 'very']);
+    // The keyboard path: Tab to a paragraph of the older version, Enter restores it.
+    await older.getByLabel('Paragraph 1 of the older version. Enter restores it.').focus();
+    await page.keyboard.press('Enter');
+    await expect(undoToast(page, 'Restored 1 paragraph')).toBeVisible();
+    await expect(older.locator('del')).toHaveCount(0);
+    await expect(page.locator('.history-column ins')).toHaveText(['very']);
+    // Selected words restore the paragraphs they are in.
+    await older.getByText('The end').selectText();
+    await page.getByRole('button', { name: 'Restore the selected words' }).click();
+    await expect(page.getByText('These two versions read the same.')).toBeVisible();
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
+    await page.getByRole('link', { name: 'Back to “Across the water”' }).click();
+    await expect(text).toHaveValue('The gate stood open.\n\nNobody came.\n\nThe end.');
+    await saved();
+    // Each restore is one step of the page's history.
+    await page.locator('[data-page-title]').click();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(text).toHaveValue('The gate stood open.\n\nNobody came.\n\nThe very end.');
+    // On a phone, one column with a switch.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await more(page, 'History and compare');
+    await page.getByRole('button', { name: 'Older', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Older', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(older.locator('[data-pi]')).toHaveCount(3);
+    await fits(page);
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
+    await page.keyboard.press('Escape');
+    await expect(title).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('Find in work lists every place across the parts, footnotes included, and Replace all is one step', async ({
+  browser,
+}) => {
+  test.setTimeout(180000);
+  const { page, context, tenant } = await world(browser);
+  try {
+    const text = await bookWith(page, tenant.id, ['North', 'South']);
+    // South is open: Aldric in its text and in a footnote; North has him once.
+    await text.fill('Aldric rode south.[^1]\n\n[^1]: Aldric’s horse.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await railRow(page, 'North').click();
+    await expect(page.getByRole('heading', { name: 'North', exact: true })).toBeVisible();
+    await text.fill('North words here. Aldric waits.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    // Ctrl+F with words selected finds them in the whole work.
+    await text.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(18, 24));
+    await text.press('ControlOrMeta+f');
+    const find = page.getByRole('searchbox', { name: 'Find' });
+    await expect(find).toHaveValue('Aldric');
+    await expect(find).toBeFocused();
+    const hits = page.locator('.find-hit');
+    await expect(hits).toHaveCount(3);
+    await expect(hits.nth(2)).toContainText('South, in a footnote');
+    await page.getByText('More options').click();
+    await find.fill('aldric');
+    await page.getByLabel('Match case').check();
+    await expect(page.getByText('“aldric” is not in this work.')).toBeVisible();
+    await page.getByLabel('Match case').uncheck();
+    await expect(hits).toHaveCount(3);
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
+    // A hit opens its part with the words selected.
+    await hits.nth(1).click();
+    await expect(page.getByRole('heading', { name: 'South', exact: true })).toBeVisible();
+    await expect(text).toBeFocused();
+    expect(
+      await text.evaluate((el: HTMLTextAreaElement) =>
+        el.value.slice(el.selectionStart, el.selectionEnd),
+      ),
+    ).toBe('Aldric');
+    // Ctrl+H: Replace all, in every part, as one step.
+    await text.press('ControlOrMeta+h');
+    const replacement = page.getByRole('textbox', { name: 'Replace with' });
+    await expect(replacement).toBeFocused();
+    await replacement.fill('Aldric Venn');
+    await page.getByRole('button', { name: 'Replace all', exact: true }).click();
+    await expect(undoToast(page, 'Replaced “Aldric” 3 times')).toBeVisible({ timeout: 20000 });
+    await expect(hits).toHaveCount(3);
+    await expect(hits.first()).toContainText('Aldric Venn');
+    await page.getByRole('link', { name: 'Back to “South”' }).click();
+    await expect(text).toHaveValue('Aldric Venn rode south.[^1]\n\n[^1]: Aldric Venn’s horse.');
+    await railRow(page, 'North').click();
+    await expect(text).toHaveValue('North words here. Aldric Venn waits.');
+    await page.locator('[data-page-title]').click();
+    // Undo opens the part the step was made in, and takes back every text it changed.
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(page.getByRole('heading', { name: 'South', exact: true })).toBeVisible();
+    await expect(text).toHaveValue('Aldric rode south.[^1]\n\n[^1]: Aldric’s horse.', {
+      timeout: 20000,
+    });
+    await railRow(page, 'North').click();
+    await expect(text).toHaveValue('North words here. Aldric waits.');
+  } finally {
+    await context.close();
+  }
+});
+
+test('the word count in the status bar opens Details at Count', async ({ browser }) => {
+  test.setTimeout(120000);
+  const { page, context } = await world(browser);
+  try {
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill('Three small words.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    const count = page.getByRole('button', { name: '3 words, open Count' });
+    await count.click();
     await expect(page.locator('#side-views')).toHaveAttribute('data-open', 'true');
-    await expect(page.getByText('Saved revisions', { exact: true })).toBeVisible();
+    await expect(page.locator('#side-views :focus')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#side-views')).toHaveAttribute('data-open', 'false');
+    await expect(count).toBeFocused();
   } finally {
     await context.close();
   }

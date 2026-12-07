@@ -36,6 +36,7 @@ import {
   writeDraft,
 } from './drafts';
 import { describeFocus, type FocusPlace, restore } from './focus-place';
+import { historyPlace } from './history-place';
 import { linkReview } from './link-review';
 import { countSources } from './manuscript-count';
 import { exportControls } from './manuscript-export';
@@ -514,18 +515,12 @@ async function manuscript(
     rename,
     element(
       'p',
-      'Unsent drafts stay in this browser for this account. Sign out on shared devices. Saved revisions contain text and pictures, not earlier sharing settings.',
+      'Unsent drafts stay in this browser for this account. Sign out on shared devices. The saved versions in History contain text and pictures, not earlier sharing settings.',
       'caption',
     ),
 
     renderAudienceControl({ client, tenantId: tenant, informationId }),
   );
-
-  const history = element('details');
-  history.append(element('summary', 'Saved revisions'));
-
-  const historyBody = element('div', '', 'stack-tight');
-  history.append(historyBody);
 
   const count = draftCount(
     () => editor.read().flatMap((p) => (p.kind === 'description' ? [p.content] : [])),
@@ -552,7 +547,7 @@ async function manuscript(
   };
   const sideClose = button('Close Details', () => showDetails(false));
   sideClose.classList.add('side-close');
-  drawer.append(sideClose, count.element, details, exports, history);
+  drawer.append(sideClose, count.element, details, exports);
   drawer.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -736,31 +731,71 @@ async function manuscript(
     for (const p of read) if (p.kind === 'description') known.set(p.id, p.content);
     blocks = structuredClone(read);
   };
+  /** Put the blocks `to` on the page, if they are still `from`; refuses when they are not. */
+  const putBlocks = async (from: DraftPayload[], to: DraftPayload[]) => {
+    const part = parts.get(entry);
+    if (!part || shapeOf(part.read()) !== shapeOf(from)) throw new Refused();
+    // The blocks as `to` has them, each kept as it is now where it is still there (its saved
+    // version is the one the next save checks against), with the text `to` gives it.
+    const now = part.read();
+    part.put(
+      structuredClone(
+        to.map((p) => {
+          const kept = now.find((c) => c.id === p.id);
+          if (!kept) return p;
+          return kept.kind === 'description' && p.kind === 'description'
+            ? { ...kept, content: p.content }
+            : kept;
+        }),
+      ),
+    );
+    // Focus goes to the first block that is not where it was.
+    const moved =
+      to.find((p, i) => from[i]?.id !== p.id) ?? from.find((p, i) => to[i]?.id !== p.id);
+    const target = to.some((p) => p.id === moved?.id) ? moved : to[0];
+    if (target) restore(host, { kind: 'text', payload: target.id, start: 0, end: 0 });
+  };
+  const blockStep = (title: string, before: DraftPayload[], after: DraftPayload[]) =>
+    page.step({
+      title,
+      part: entry,
+      undo: () => putBlocks(after, before),
+      redo: () => putBlocks(before, after),
+    });
   /** A block moved, was added or was removed: one step, with Undo and Redo. */
   const noteBlocks = (read: DraftPayload[]) => {
     const ids = (list: DraftPayload[]) => list.map((p) => p.id).join(' ');
     const before = blocks;
     blocks = structuredClone(read);
     if (ids(read) === ids(before) || steps.applying()) return;
-    const after = structuredClone(read);
-    const swap = async (from: DraftPayload[], to: DraftPayload[]) => {
-      const part = parts.get(entry);
-      if (!part || shapeOf(part.read()) !== shapeOf(from)) throw new Refused();
-      // The blocks as `to` orders them, each as it is now where it is still there: its saved version
-      // is the one the next save checks against.
-      const now = part.read();
-      part.put(structuredClone(to.map((p) => now.find((c) => c.id === p.id) ?? p)));
-      // Focus goes to the first block that is not where it was.
-      const moved =
-        to.find((p, i) => from[i]?.id !== p.id) ?? from.find((p, i) => to[i]?.id !== p.id);
-      const target = to.some((p) => p.id === moved?.id) ? moved : to[0];
-      if (target) restore(host, { kind: 'text', payload: target.id, start: 0, end: 0 });
+    blockStep(blocksChange(before, read), before, structuredClone(read));
+  };
+
+  /** A saved version loaded whole, as the page's draft: one step (RFC 0058 M13). */
+  const loadVersion = (payloads: DraftPayload[], title: string) => {
+    const before = structuredClone(editor.read());
+    steps.silent(() => self.put(structuredClone(payloads)));
+    blockStep(title, before, structuredClone(editor.read()));
+  };
+
+  /** Texts put back from an older version, as one step that checks each text before it undoes. */
+  const restoreTexts = (changes: { payload: string; text: string }[], title: string) => {
+    const list = changes.map((c) => ({
+      payload: c.payload,
+      from: textOf(c.payload)?.value() ?? '',
+      to: c.text,
+    }));
+    const put = (back: boolean) => {
+      for (const c of list)
+        if (textOf(c.payload)?.value() !== (back ? c.to : c.from)) throw new Refused();
+      for (const c of list) textOf(c.payload)?.set(back ? c.from : c.to, 0);
     };
+    steps.silent(() => put(false));
     page.step({
-      title: blocksChange(before, after),
+      title,
       part: entry,
-      undo: () => swap(after, before),
-      redo: () => swap(before, after),
+      undo: async () => put(true),
+      redo: async () => put(false),
     });
   };
 
@@ -854,8 +889,7 @@ async function manuscript(
                       outlineOf(tenant, target.id),
                       outlineOf(tenant, entry),
                     ]);
-                    if (!there.elements.some((e) => e.id === moved.payload_id))
-                      throw new Refused();
+                    if (!there.elements.some((e) => e.id === moved.payload_id)) throw new Refused();
                     await moveBlock(
                       tenant,
                       target.id,
@@ -923,7 +957,8 @@ async function manuscript(
             ).items.map((entry) => entry.name),
           highlight: true,
           pasteFromWord: true,
-          findReplace: true,
+          // Find and replace is the page's, over the whole work (RFC 0058 M15).
+          findReplace: false,
           layout: layout === 'split' ? 'split' : 'tabs',
           // No toolbar row: the page's formatting bar appears over a selection (ADR 0537).
           toolbar: [],
@@ -1031,7 +1066,10 @@ async function manuscript(
   const self = {
     read: () => editor.read(),
     put: (payloads: DraftPayload[]) => {
+      // Mounting takes the blocks as seen; they are a change from what was on the page, to save.
+      const was = observed;
       mount(payloads);
+      observed = was;
       changed();
     },
   };
@@ -1205,105 +1243,6 @@ async function manuscript(
   if (blocked) conflict();
   else if (recovered) timer = setTimeout(() => void save(), 900);
 
-  history.addEventListener('toggle', () => {
-    if (!history.open) return;
-    void (async () => {
-      try {
-        const list = await fetchAllPages(async (page) =>
-          unwrap(
-            await client.GET('/tenants/{tenant_id}/information/{information_id}/revisions', {
-              params: { path: infoPath, query: { page, size: 25 } },
-            }),
-          ),
-        );
-
-        historyBody.replaceChildren();
-
-        if (!list.length)
-          historyBody.textContent = 'Saved revisions appear after you change this manuscript.';
-
-        for (const revision of list)
-          historyBody.append(
-            button(new Date(revision.created_at).toLocaleString(), () => {
-              void (async () => {
-                try {
-                  const saved = await unwrap(
-                    await client.GET(
-                      '/tenants/{tenant_id}/information/{information_id}/revisions/{revision_id}',
-                      { params: { path: { ...infoPath, revision_id: revision.id } } },
-                    ),
-                  );
-
-                  const snapshot = saved.snapshot as {
-                    payloads: {
-                      id: string;
-                      order: number;
-                      description?: { content: string; locale: string };
-                      picture?: { data: string; file_type: string };
-                    }[];
-                  };
-
-                  const payloads: DraftPayload[] = snapshot.payloads.flatMap<DraftPayload>((p) =>
-                    p.description
-                      ? [
-                          {
-                            id: p.id,
-                            order: p.order,
-                            kind: 'description' as const,
-                            updated_at: '',
-                            content: p.description.content,
-                            locale: p.description.locale,
-                          },
-                        ]
-                      : p.picture
-                        ? [
-                            {
-                              id: crypto.randomUUID(),
-                              order: p.order,
-                              kind: 'picture' as const,
-                              updated_at: '',
-                              url: '',
-                              file_type: p.picture.file_type,
-
-                              file: new File(
-                                [Uint8Array.from(atob(p.picture.data), (c) => c.charCodeAt(0))],
-                                'recovered-picture',
-                                { type: p.picture.file_type },
-                              ),
-                            },
-                          ]
-                        : [],
-                  );
-
-                  const preview = element(
-                    'pre',
-                    payloads
-                      .filter((p) => p.kind === 'description')
-                      .map((p) => p.content)
-                      .join('\n\n'),
-                  );
-
-                  const restore = button('Load this revision as a draft', () => {
-                    if (saving) return;
-                    mount(payloads);
-                    dirty = true;
-                    void persist();
-                    status.textContent = 'Revision loaded. Use Save now to keep it.';
-                    history.open = false;
-                  });
-                  historyBody.replaceChildren(preview, restore);
-                } catch (error) {
-                  historyBody.textContent = message(error);
-                }
-              })();
-            }),
-          );
-      } catch (error) {
-        historyBody.textContent = message(error);
-      }
-    })();
-  });
-
   let leaving = false;
   window.addEventListener(
     'beforeunload',
@@ -1377,13 +1316,6 @@ async function manuscript(
           }),
       },
       {
-        label: 'Saved revisions',
-        run: () => {
-          history.open = true;
-          showDetails(true, history.querySelector('summary'));
-        },
-      },
-      {
         label: 'Export',
         run: () => showDetails(true, exports.querySelector<HTMLElement>('summary, button, select')),
       },
@@ -1424,9 +1356,31 @@ async function manuscript(
     ],
     details: () => showDetails(drawer.dataset.open !== 'true'),
     focusMode,
-    versions: () => {
-      history.open = true;
-      showDetails(true, history.querySelector('summary'));
+    history: (place, leave) =>
+      historyPlace(place, {
+        tenant,
+        information: informationId,
+        title: heading.textContent ?? 'this part',
+        current: () => editor.read(),
+        restore: restoreTexts,
+        load: (payloads, title) => {
+          loadVersion(payloads, title);
+          leave();
+        },
+        tell: (kind, title) => {
+          shell?.toast({ kind, title });
+        },
+      }),
+    texts: () =>
+      editor
+        .read()
+        .flatMap((p) => (p.kind === 'description' ? [{ payload: p.id, content: p.content }] : [])),
+    select: (payload, start, end) => {
+      const text = host.querySelector<HTMLTextAreaElement>(
+        `[data-payload="${CSS.escape(payload)}"] textarea.editor-content`,
+      );
+      const control = text && controls.get(text);
+      if (control) control.select(start, end);
     },
   };
 }
