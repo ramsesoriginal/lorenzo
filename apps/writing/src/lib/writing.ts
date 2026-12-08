@@ -854,8 +854,7 @@ async function manuscript(
                       outlineOf(tenant, target.id),
                       outlineOf(tenant, entry),
                     ]);
-                    if (!there.elements.some((e) => e.id === moved.payload_id))
-                      throw new Refused();
+                    if (!there.elements.some((e) => e.id === moved.payload_id)) throw new Refused();
                     await moveBlock(
                       tenant,
                       target.id,
