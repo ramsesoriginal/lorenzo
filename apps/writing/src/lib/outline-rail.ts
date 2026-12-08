@@ -3,11 +3,19 @@
 // shown. Arrows move between rows; Alt with the arrows moves, nests and lifts out; Ctrl+J joins.
 // Rows drag from anywhere on the row. Every change is made in place and offers Undo.
 
-import { confirmDialog, type MenuItem, openMenu } from '@lorenzo/app-shell';
+import {
+  closeDialog,
+  confirmDialog,
+  fadeOnDismiss,
+  type MenuItem,
+  openDialog,
+  openMenu,
+} from '@lorenzo/app-shell';
 import { client, unwrap } from './api';
 import { CHAPTER_DRAG, outlineOf } from './composition';
 import { BRANDING_CSS_URL } from './config';
 import type { FocusPlace } from './focus-place';
+import { moveControls } from './manuscript-move';
 import { numberedTitle, numberingOf } from './numbering';
 import { type RailRow, railRows, readOutlineTexts } from './outline-texts';
 
@@ -21,6 +29,9 @@ type Entry = Awaited<ReturnType<typeof outlineOf>>;
 export type RailHooks = {
   /** Open a part on the page, with focus where `focus` says. */
   open(id: string, focus?: 'page' | 'row'): void;
+  /** A part was just made: read the outline again, open it, and put the caret in its title with
+   * the title selected, to type its name. */
+  made(id: string): Promise<void>;
   /** Read the outline and the page again, then put focus at `place`. */
   refresh(place?: FocusPlace): Promise<void>;
   /** Save what the page holds before a change to the outline. */
@@ -29,8 +40,10 @@ export type RailHooks = {
   done(title: string, undo?: () => Promise<void>): void;
   /** A refusal or a failure, in words. */
   refuse(text: string): void;
-  /** The work's own settings: its outline, numbering, contents and Editions. */
-  settings(): void;
+  /** The work's own settings: its numbering, contents and Editions. */
+  settings(section?: 'editions'): void;
+  /** Hide the rail, as the head's Outline button does. */
+  hide(): void;
   /** The part `id` is about to be chosen: under the pointer, or the focused row. */
   warm?(id: string): void;
 };
@@ -46,10 +59,16 @@ export type Rail = {
   words(id: string): number | undefined;
   /** A part's number, if the work is numbered (ADR 0380). */
   number(id: string): string | undefined;
+  /** The number the rail shows for a part: its number, or else its place (1, 2, 2.1). */
+  place(id: string): string;
   /** Mark the part the page shows. */
   current(id: string): void;
   /** The part `id` has `own` words of its own now: its row and the rows above it say so. */
   count(id: string, own: number): void;
+  /** The parts directly below `id`, in order. */
+  children(id: string): string[];
+  /** Add a new Chapter in `parent`, at `at` (the end by default), and open it to name. */
+  add(parent: string, at?: number): Promise<void>;
 };
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = '') => {
@@ -122,7 +141,15 @@ export async function outlineRail(
 
   const nav = el('nav', '', 'work-rail-in');
   nav.setAttribute('aria-label', 'Outline');
-  const heading = el('h2', 'Outline', 'rail-heading');
+  // Its heading closes it again, where the eye already is (the prototype's rail).
+  const heading = el('h2', '', 'rail-heading');
+  const hide = el('button', '', 'icon-button');
+  hide.type = 'button';
+  hide.setAttribute('aria-label', `Hide the outline (${mod()} \\)`);
+  hide.title = `Hide the outline (${mod()} \\)`;
+  hide.append(svg('layout-inspect'));
+  hide.addEventListener('click', () => hooks.hide());
+  heading.append(el('span', 'Outline', 'grow'), hide);
   const tree = el('ul', '', 'rail-tree');
   tree.setAttribute('role', 'tree');
   tree.setAttribute('aria-label', 'Outline');
@@ -198,15 +225,29 @@ export async function outlineRail(
       const parts = before.filter((x) => byId.has(x));
       const at = parts.indexOf(id);
       const other = parts[at + step];
-      if (!other) {
-        hooks.refuse(step < 0 ? 'It is already first.' : 'It is already last.');
-        return null;
-      }
+      const parent = row.parent;
       const ids = [...before];
+      if (!other) {
+        // The first part can still go before its parent's own text, and the last after it: the
+        // reading order mixes text and parts (ADR 0341).
+        const from = before.indexOf(id);
+        const past = step < 0 ? before.slice(0, from) : before.slice(from + 1);
+        if (!past.length) {
+          hooks.refuse(step < 0 ? 'It is already first.' : 'It is already last.');
+          return null;
+        }
+        ids.splice(from, 1);
+        if (step < 0) ids.unshift(id);
+        else ids.push(id);
+        await compose(parent, ids);
+        return {
+          title: `Moved “${name(id)}” ${step < 0 ? 'before' : 'after'} the text`,
+          undo: () => compose(parent, before),
+        };
+      }
       ids[ids.indexOf(id)] = other;
       ids[before.indexOf(other)] = id;
-      await compose(row.parent, ids);
-      const parent = row.parent;
+      await compose(parent, ids);
       return {
         title: `Moved “${name(id)}” ${step < 0 ? 'up' : 'down'}`,
         undo: () => compose(parent, before),
@@ -254,11 +295,8 @@ export async function outlineRail(
       const row = byId.get(id);
       if (!row?.parent) return null;
       const list = siblings(row);
-      const destination = into ?? list[list.indexOf(id) - 1];
-      if (!destination) {
-        hooks.refuse('There is no Chapter before it to join it with.');
-        return null;
-      }
+      // The one above it: the Chapter before it, or, for the first, the part it is in.
+      const destination = into ?? list[list.indexOf(id) - 1] ?? row.parent;
       const parentMode = destination === row.parent;
       if (
         !(await confirmDialog({
@@ -343,26 +381,51 @@ export async function outlineRail(
     });
   };
 
-  /** A new Chapter straight after `id`, in the same parent, opened to write in. */
-  const addAfter = (id: string) =>
-    change(id, async () => {
-      const row = byId.get(id);
-      if (!row?.parent) return null;
-      const parent = row.parent;
-      const before = (await fresh(parent)).elements.map((element) => element.id);
+  /** A new Chapter in `parent` at `at` (the end by default), opened with its title to type. */
+  const addChapter = async (parent: string, at?: number) => {
+    try {
+      await hooks.settle();
       const made = await unwrap(
         await client.POST('/tenants/{tenant_id}/writing/chapters', {
           params: { path: { tenant_id: tenant } },
           body: { id: crypto.randomUUID(), name: 'Untitled chapter' },
         }),
       );
-      const ids = [...before];
-      ids.splice(ids.indexOf(id) + 1, 0, made.id);
-      await compose(parent, ids);
-      hooks.open(made.id);
+      // The outline as it is now, read with its version: the page's first save of a new part can
+      // land in between, and then the write is refused and made once more on the outline after it.
+      let before: string[] = [];
+      for (let attempt = 0; ; attempt++) {
+        const now = await fresh(parent);
+        before = now.elements.map((element) => element.id);
+        // Among the parent's parts, `at` counts parts, not its own texts.
+        const parts = (byId.get(parent)?.children ?? []).filter((x) => before.includes(x));
+        const ids = [...before];
+        const next = at === undefined ? undefined : parts[at];
+        ids.splice(next ? ids.indexOf(next) : ids.length, 0, made.id);
+        const put = await client.PUT('/tenants/{tenant_id}/writing/entries/{id}/composition', {
+          params: { path: { tenant_id: tenant, id: parent }, header: { 'if-match': now.version } },
+          body: { elements: ids },
+        });
+        if (put.response.ok || attempt > 0) {
+          await unwrap(put);
+          break;
+        }
+      }
+      await hooks.made(made.id);
       // Undo takes it out of the outline again; the Chapter itself is kept, as every Chapter is.
-      return { title: 'Chapter added', undo: () => compose(parent, before) };
-    });
+      hooks.done('Chapter added', () => compose(parent, before));
+    } catch (error) {
+      hooks.refuse(error instanceof Error ? error.message : 'The chapter could not be added.');
+    }
+  };
+
+  /** A new Chapter straight after `id`, in the same parent. */
+  const addAfter = (id: string) => {
+    const row = byId.get(id);
+    if (!row?.parent) return Promise.resolve();
+    const siblings = byId.get(row.parent)?.children ?? [];
+    return addChapter(row.parent, siblings.indexOf(id) + 1);
+  };
 
   /** Take `id` out of its parent's outline. Its text is kept: it is a Chapter on its own again. */
   const takeOut = (id: string) =>
@@ -380,6 +443,29 @@ export async function outlineRail(
         undo: () => compose(parent, before),
       };
     });
+
+  /** Move `id` out of this work, into another book or chapter, or onto Home on its own. */
+  const moveElsewhere = async (id: string) => {
+    await hooks.settle();
+    const dialog = el('dialog', '', 'stack-tight');
+    const heading = el('h2', `Move “${name(id)}” elsewhere`);
+    heading.id = `move-${crypto.randomUUID()}`;
+    dialog.setAttribute('aria-labelledby', heading.id);
+    const close = el('button', 'Close', 'btn btn-secondary');
+    close.type = 'button';
+    close.addEventListener('click', () => closeDialog(dialog));
+    const controls = moveControls(tenant, id, name(id), undefined, async () => {
+      closeDialog(dialog);
+      await hooks.refresh();
+      hooks.done(`Moved “${name(id)}”`);
+    });
+    dialog.append(heading, controls, close);
+    document.body.append(dialog);
+    fadeOnDismiss(dialog);
+    dialog.addEventListener('close', () => dialog.remove());
+    openDialog(dialog);
+    (controls as HTMLDetailsElement).open = true;
+  };
 
   const menuFor = (anchor: HTMLElement, id: string) => {
     const top = id === root.id;
@@ -402,6 +488,7 @@ export async function outlineRail(
           run: () => void join(id),
         },
         { label: 'Add a chapter after', icon: 'kind-chapter-add', run: () => void addAfter(id) },
+        { label: 'Move to another book…', icon: 'move', run: () => void moveElsewhere(id) },
         { separator: true },
         {
           label: 'Take out of the outline (keeps the text)',
@@ -411,9 +498,26 @@ export async function outlineRail(
         },
       );
     if (top) {
-      entries.push(
+      // The book's own row: add to it, open its page, and its settings (the prototype's).
+      entries.splice(
+        0,
+        1,
+        {
+          label: 'Add a chapter',
+          icon: 'kind-chapter-add',
+          run: () => void addChapter(id),
+        },
+        {
+          label: root.book_id ? 'Open the book’s page' : 'Open its page',
+          icon: 'next',
+          keys: 'Enter',
+          run: () => hooks.open(id),
+        },
         { separator: true },
         { label: 'Contents and numbering…', icon: 'list-numbered', run: () => hooks.settings() },
+        ...(root.kind === 'edition'
+          ? [{ label: 'Editions…', icon: 'kind-edition', run: () => hooks.settings('editions') }]
+          : []),
       );
       for (const edition of work.editions.filter((e) => e.id !== root.id))
         entries.push({ label: `Open ${edition.name}`, run: () => hooks.open(edition.id) });
@@ -662,6 +766,9 @@ export async function outlineRail(
     },
     words: (id) => byId.get(id)?.words,
     number: (id) => labels[id] ?? undefined,
+    place: shownNumber,
     current: mark,
+    children: (id) => [...(byId.get(id)?.children ?? [])],
+    add: addChapter,
   };
 }

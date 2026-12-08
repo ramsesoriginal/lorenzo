@@ -5,10 +5,12 @@
 import type { bindShell, MenuItem, PaletteCommand } from '@lorenzo/app-shell';
 import { openMenu } from '@lorenzo/app-shell';
 import type { DraftPayload } from '@lorenzo/information-editor';
-import { client, LorenzoApiError, unwrap } from './api';
+import { LorenzoApiError } from './api';
 import { askTitle } from './blocks';
-import { compositionScreen, outlineOf, writingAddress } from './composition';
+import { deleteWork, namedTogether, renameEntry, whatDeleteTakes } from './book';
+import { CHAPTER_DRAG, compositionScreen, outlineOf, writingAddress } from './composition';
 import { BRANDING_CSS_URL } from './config';
+import { askDelete } from './delete-dialog';
 import type { Hit } from './find-in-work';
 import { findPlace } from './find-place';
 import { describeFocus, type FocusPlace, keepFocus, restore } from './focus-place';
@@ -16,7 +18,9 @@ import { mentionCards } from './mentions';
 import { outlineRail, type Rail } from './outline-rail';
 import { hasOutline, pathToTop } from './outline-tree';
 import { type PageHistory, pageHistory, Refused, type Step } from './page-history';
+import { choosePart, composeAs, type PartKind, placePart } from './place-part';
 import { reviewAddress } from './review';
+import { settingsPlace } from './settings-place';
 import { rememberWork, takeFresh } from './shelf-list';
 import { readWorkTexts, type TextChange, writeTexts } from './work-texts';
 
@@ -68,6 +72,10 @@ export type PageHooks = {
   counted(words: number): void;
   /** The part's number, if the work is numbered (ADR 0380), as "Chapter 2". */
   number(): string | undefined;
+  /** What the part's Add menu offers besides text and pictures: chapters, and Scenes. */
+  adds(): MenuItem[];
+  /** The parts below this one, to list under its text, or null when it has none. */
+  parts(): HTMLElement | null;
 };
 
 export type MountPart = (
@@ -146,6 +154,16 @@ export async function workPage(
     top = await outlineOf(tenant, first.id);
   }
   const work = top;
+  // The Book the work is an Edition of, as Home lists it: an Edition is in no outline, so it is
+  // found by its book, when the page was opened at the Edition or a part of it.
+  const book =
+    chain[0]?.kind === 'book'
+      ? chain[0]
+      : work.kind === 'edition' && work.book_id
+        ? await outlineOf(tenant, work.book_id).catch(() => undefined)
+        : undefined;
+  /** What the work is called where its kind is said: "book", "chapter". */
+  const kindWord = book ? 'book' : work.kind === 'scene_telling' ? 'scene' : work.kind;
   let node = chain.at(-1)?.kind === 'book' ? work.id : options.entry;
   let mode: Mode = options.mode;
   let place: 'settings' | null = null;
@@ -183,10 +201,19 @@ export async function workPage(
   const outline = iconButton('layout-inspect', 'Outline', 'outline', `Outline (${mod()} \\)`);
   outline.setAttribute('aria-controls', 'work-rail');
   outline.hidden = !structured;
-  const crumb = el('button', work.name, 'work-crumb');
+  const crumb = el('button', '', 'work-crumb');
   crumb.type = 'button';
   crumb.dataset.fk = 'crumb';
-  crumb.title = 'Rename the work';
+  crumb.title = `Rename the ${kindWord}`;
+  // A book not named yet says so, and offers it, even beside the rail (the prototype's "Name it").
+  const unnamed = () => /^Untitled( book)?$/.test(book?.name ?? work.name);
+  const drawCrumb = () => {
+    const hint = el('span', 'Name it', 'work-hint');
+    hint.prepend(icon('edit'));
+    crumb.replaceChildren(el('span', book?.name ?? work.name, 'crumb-name'));
+    if (unnamed()) crumb.append(hint);
+  };
+  drawCrumb();
   const grow = el('span', '', 'grow');
   const modes = el('div', '', 'segmented-control work-mode');
   modes.setAttribute('role', 'group');
@@ -222,8 +249,8 @@ export async function workPage(
     railBox.inert = !railOpen;
     scrim.hidden = !(railOpen && sheet);
     outline.setAttribute('aria-expanded', String(railOpen));
-    // The title is in the rail when the rail shows it.
-    crumb.hidden = railOpen && !sheet;
+    // The title is in the rail when the rail shows it, unless it is still to be named.
+    crumb.hidden = railOpen && !sheet && !unnamed();
   };
   const toggleRail = (open = !railOpen, focus = true) => {
     railOpen = structured && open;
@@ -270,13 +297,111 @@ export async function workPage(
         say(text);
         shell?.toast({ kind: 'error', title: text });
       },
-      settings: () => void openSettings(),
+      settings: (section) => void openSettings(section),
+      hide: () => toggleRail(false),
+      made: async (id) => {
+        await loadRail();
+        await open(id, { focus: { kind: 'title' } });
+        nameIt();
+      },
       warm: (id) => options.warm?.(id),
     }).catch(() => null);
     if (!next) return;
     rail = next;
     railBox.replaceChildren(next.element);
     drawRail();
+    fillParts();
+  };
+
+  /** The part's title, selected, to type its name over: a part just made is "Untitled". */
+  const nameIt = () => {
+    const title = body.querySelector<HTMLElement>('[data-page-title]');
+    if (!title?.isContentEditable) return;
+    title.focus();
+    const range = document.createRange();
+    range.selectNodeContents(title);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    say('Chapter added. Type its title.');
+  };
+
+  /** Whether the part shown can hold parts of its own: an Edition or a Chapter of an outline. */
+  const holds = () =>
+    Boolean(rail) &&
+    ['edition', 'chapter'].includes((node === work.id ? work.kind : rail?.kind(node)) ?? '');
+
+  /** Place what was written elsewhere at the end of the part shown, with Undo. */
+  const placeHere = async (kind: PartKind) => {
+    const parent = node;
+    const part = await choosePart(tenant, kind, parent);
+    if (!part) return;
+    try {
+      await mounted?.leave();
+      const { before } = await placePart(tenant, parent, kind, part);
+      await refresh();
+      done(`Placed “${part.name}”`, () => composeAs(tenant, parent, before));
+    } catch (error) {
+      tell('error', error instanceof Error ? error.message : 'It could not be placed here.');
+    }
+  };
+
+  /** The Add menu's own entries for the part shown (the prototype's "+ Add"). */
+  const addsHere = (): MenuItem[] =>
+    holds()
+      ? [
+          {
+            label: node === work.id ? 'A chapter' : 'A chapter inside this one',
+            icon: 'kind-chapter-add',
+            run: () => void rail?.add(node),
+          },
+          {
+            label: 'A chapter you wrote before…',
+            icon: 'kind-chapter',
+            run: () => void placeHere('chapter'),
+          },
+          {
+            label: 'A Scene from elsewhere…',
+            icon: 'kind-scene',
+            run: () => void placeHere('scene'),
+          },
+        ]
+      : [];
+
+  // The parts below the part shown, one row each, as the prototype lists them under its text. One
+  // list for the page, filled again whenever the rail is read or another part is shown.
+  const partsBox = el('ul', '', 'work-parts');
+  partsBox.setAttribute('aria-label', 'In this part');
+  const fillParts = () => {
+    const ids = rail?.children(node) ?? [];
+    partsBox.hidden = !ids.length;
+    partsBox.replaceChildren(
+      ...ids.map((id) => {
+        const item = el('li');
+        const row = el('button', '', 'work-part');
+        row.type = 'button';
+        row.dataset.fk = `part-${id}`;
+        const words = rail?.words(id) ?? 0;
+        row.append(
+          icon(rail?.kind(id) === 'chapter' ? 'kind-chapter' : 'kind-scene'),
+          el('span', rail?.place(id) ?? '', 'n'),
+          el('span', rail?.name(id) ?? 'Untitled', 'grow'),
+          el('span', `${words.toLocaleString()} ${words === 1 ? 'word' : 'words'}`, 'w'),
+        );
+        row.addEventListener('click', () => void open(id));
+        // Dragged onto a row of the rail, a part moves there, as a row of the rail does.
+        row.draggable = true;
+        row.addEventListener('dragstart', (event) => {
+          event.dataTransfer?.setData(CHAPTER_DRAG, `${node}|${id}`);
+          if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+        });
+        item.append(row);
+        return item;
+      }),
+    );
+  };
+  const partsHere = () => {
+    fillParts();
+    return partsBox;
   };
 
   /**
@@ -320,15 +445,22 @@ export async function workPage(
       done: (title, undo, focus) => done(title, undo, focus),
       step: (step) => record(step),
       history: steps,
-      renamed: (name) => {
-        // The new name everywhere it is shown: the crumb, the rail, and "Back to" in a place.
-        if (node === work.id) {
-          work.name = name;
-          crumb.textContent = name;
-        }
-        drawHead();
-        void loadRail().then(drawHead);
-      },
+      renamed: (name) =>
+        void (async () => {
+          // The new name everywhere it is shown: the crumb, the rail, Home, and "Back to" in a
+          // place. The Book's first Edition and the Book carry one name (book.ts).
+          if (node === work.id) {
+            if (book && namedTogether(work, book) && book.name !== name)
+              book.name = await renameEntry(tenant, book.id, name).catch(() => book.name);
+            work.name = name;
+            drawCrumb();
+            drawRail();
+            remember();
+          }
+          drawHead();
+          await loadRail();
+          drawHead();
+        })(),
       counted: (words) => rail?.count(node, words),
       number: () => {
         const n = rail?.number(node);
@@ -336,13 +468,27 @@ export async function workPage(
         const kind = rail?.kind(node);
         return kind === 'chapter' ? `Chapter ${n}` : n;
       },
+      adds: () => addsHere(),
+      parts: () => partsHere(),
     };
     if (place === 'settings') {
-      await compositionScreen(body, tenant, node, false, {
-        embedded: true,
-        changed: () => refresh({ kind: 'key', key: 'back' }),
+      const part = node === work.id ? work : await outlineOf(tenant, node);
+      if (part.kind === 'carrier') {
+        await compositionScreen(body, tenant, node, false, {
+          embedded: true,
+          changed: () => refresh({ kind: 'key', key: 'back' }),
+        });
+        body.querySelector('h1')?.setAttribute('data-page-title', '');
+        return;
+      }
+      const shown = el('div', '', 'work-place');
+      body.replaceChildren(shown);
+      await settingsPlace(shown, tenant, part, work, {
+        saved: () => loadRail(),
+        // Another Edition is a work of its own, on a page of its own.
+        open: (id) => location.assign(pageAddress(tenant, id, 'write')),
+        top: () => void open(work.id, { place: 'settings', focus: { kind: 'title' } }),
       });
-      body.querySelector('h1')?.setAttribute('data-page-title', '');
       return;
     }
     if (mode === 'read') {
@@ -389,6 +535,7 @@ export async function workPage(
     record({
       title,
       part: node,
+      outline: true,
       undo: async () => {
         await mounted?.leave();
         try {
@@ -408,7 +555,8 @@ export async function workPage(
   const around = async (step: Step, run: () => Promise<void>) => {
     if (step.part !== node || mode !== 'write' || place)
       await open(step.part, { mode: 'write', place: null, focus: null });
-    if (step.part !== node || !mounted) throw new Error('Save your changes first, then try again.');
+    if (step.part !== node || (!mounted && !step.outline))
+      throw new Error('Save your changes first, then try again.');
     await run();
   };
 
@@ -642,7 +790,14 @@ export async function workPage(
     ['book', 'edition', 'chapter', 'carrier'].includes(
       (node === work.id ? work.kind : rail?.kind(node)) ?? '',
     ) && !work.joined;
-  const openSettings = () => open(node, { place: 'settings', focus: { kind: 'title' } });
+  const openSettings = async (section?: 'editions') => {
+    await open(node, { place: 'settings', focus: { kind: 'title' } });
+    if (section) {
+      const at = body.querySelector<HTMLElement>(`[data-section="${section}"]`);
+      at?.scrollIntoView({ block: 'start' });
+      at?.querySelector<HTMLElement>('button, input, a[href]')?.focus();
+    }
+  };
 
   // History and Find are places drawn over the part, which stays open beneath them, unsaved typing
   // and caret included (ADR 0536); the head's back arrow and Escape return to it.
@@ -876,7 +1031,11 @@ export async function workPage(
       ...(hasSettings()
         ? [
             {
-              label: 'Contents and numbering…',
+              // A Carrier's settings are its form and the writing it covers.
+              label:
+                (node === work.id ? work.kind : rail?.kind(node)) === 'carrier'
+                  ? 'Form and covered writing…'
+                  : 'Contents and numbering…',
               icon: 'list-numbered',
               run: () => void openSettings(),
             },
@@ -887,39 +1046,75 @@ export async function workPage(
       ...(work.kind === 'edition'
         ? [{ label: 'Review and reviewers', href: reviewAddress(tenant, work.id) }]
         : []),
-      ...(part.other.length ? [{ separator: true as const }, ...part.other] : []),
+      { separator: true },
+      ...part.other,
+      ...(node === work.id || book
+        ? [
+            {
+              label: `Delete this ${kindWord}…`,
+              icon: 'delete',
+              danger: true,
+              run: () => void deleteThis(),
+            },
+          ]
+        : []),
     ];
     openMenu(more, items, { label: 'More for this work', sprite: SPRITE });
   });
 
-  // The work's title in the head renames it, where the rail does not show it (ADR 0536).
-  crumb.addEventListener('click', () => {
-    void askTitle('Rename the work', 'Rename', crumb.textContent ?? '').then(async (name) => {
-      if (!name) return;
-      try {
-        const read = await client.GET('/tenants/{tenant_id}/entities/{entity_id}', {
-          params: { path: { tenant_id: tenant, entity_id: work.id } },
-        });
-        await unwrap(read);
-        const saved = await unwrap(
-          await client.PATCH('/tenants/{tenant_id}/entities/{entity_id}', {
-            params: {
-              path: { tenant_id: tenant, entity_id: work.id },
-              header: { 'if-match': read.response.headers.get('etag') ?? '' },
-            },
-            body: { name: name.trim() || 'Untitled' },
-          }),
-        );
-        crumb.textContent = saved.name;
-        work.name = saved.name;
-        await refresh({ kind: 'key', key: 'crumb' });
-        say(`Renamed to “${saved.name}”`);
-      } catch (error) {
-        const text = error instanceof Error ? error.message : 'The work could not be renamed.';
-        shell?.toast({ kind: 'error', title: text });
-      }
-    });
-  });
+  // The work's name in the head renames it, where the rail does not show it (ADR 0536): a book
+  // renames the Book and, while they share it, its Edition.
+  const renameWork = async () => {
+    const was = book?.name ?? work.name;
+    const name = await askTitle(
+      `Name this ${kindWord}`,
+      'Save',
+      unnamed() ? '' : was,
+      'It shows on Home, in Read and on the title page.',
+    );
+    if (!name || name === was) return;
+    try {
+      const together = !book || namedTogether(work, book);
+      if (book) book.name = await renameEntry(tenant, book.id, name);
+      if (together) work.name = await renameEntry(tenant, work.id, name);
+      drawCrumb();
+      remember();
+      await refresh({ kind: 'key', key: 'crumb' });
+      say(`Named “${name}”`);
+    } catch (error) {
+      tell(
+        'error',
+        error instanceof Error ? error.message : `The ${kindWord} could not be renamed.`,
+      );
+    }
+  };
+  crumb.addEventListener('click', () => void renameWork());
+
+  // Deleting the work: what it takes is said first, and the parts in it are kept unless asked.
+  const deleteThis = async () => {
+    try {
+      await mounted?.leave();
+      const top = book ?? work;
+      const takes = await whatDeleteTakes(tenant, top);
+      const name = book?.name ?? work.name;
+      const chosen = await askDelete({
+        name,
+        kind: kindWord,
+        takes: book
+          ? `“${name}” and its ${takes.editions === 1 ? 'edition' : `${takes.editions} editions`} are deleted.`
+          : `“${name}” and its own text are deleted.`,
+        parts: takes.parts,
+      });
+      if (!chosen) return;
+      await deleteWork(tenant, top, chosen.withParts);
+      location.assign(`/?${new URLSearchParams({ tenant })}`);
+    } catch (error) {
+      tell(
+        'error',
+        error instanceof Error ? error.message : `The ${kindWord} could not be deleted.`,
+      );
+    }
+  };
 
   // In a place, the head's back arrow returns to the page, not out of the work (ADR 0536).
   back.addEventListener('click', (event) => {
@@ -987,6 +1182,9 @@ export async function workPage(
     if (!(target instanceof Element)) return false;
     if (target.closest('dialog')) return true;
     if (target.matches('input, select')) return true;
+    // The title written in place undoes its own typing, and nothing else (writing.ts).
+    if (target.closest('[data-page-title][contenteditable]'))
+      return target.closest('[data-edited]') !== null;
     // A text area of a text block is the page's, as the Live editor's open paragraph.
     if (target.matches('textarea')) return !target.closest('[data-payload]');
     return (

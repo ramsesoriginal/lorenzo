@@ -36,6 +36,12 @@
   display: none;
 }
 
+/* Without the rail in the row (closed, none, or a sheet over the page), the page takes the whole
+   width and centres its column in it, as it does beside the rail. */
+.work:not([data-rail="open"]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 /* Below 1100px the open rail is a sheet from the left, over a scrim. */
 .work[data-rail="sheet"] .work-rail {
   position: fixed;
@@ -113,6 +119,176 @@
   display: none;
 }
 
+.work-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.work-crumb .crumb-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A book not named yet: the crumb offers to name it. */
+.work-hint {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-1);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  font-size: var(--fs-micro);
+}
+
+/* The parts below the part shown, under its text: one quiet row each (the prototype's). */
+.work-parts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.work-part {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--target-min);
+  padding: var(--space-2) var(--space-2h);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.work-part:hover {
+  background: var(--fill-soft);
+}
+
+.work-part .n,
+.work-part .w {
+  color: var(--text-tertiary);
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.work-part .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A place of the page (Contents and numbering): wider than the text, as the prototype's. */
+.work-place {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 65rem;
+  margin-inline: auto;
+  padding: var(--space-4) var(--space-5) var(--space-7);
+}
+
+.place-title {
+  margin: 0 0 var(--space-1);
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: var(--fs-title);
+}
+
+.place-title:focus {
+  outline: none;
+}
+
+.place-sub {
+  max-width: 70ch;
+  margin: 0 0 var(--space-4);
+  color: var(--text-secondary);
+}
+
+.settings-status:empty {
+  display: none;
+}
+
+.settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+}
+
+.settings-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target-min);
+}
+
+/* Deleting a work: what becomes of what is in it, a choice of two. */
+.delete-choice {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.delete-choice > legend {
+  margin-bottom: var(--space-1);
+  padding: 0;
+  font-weight: 600;
+}
+
+/* The numbering: a row a level, its name, its style, where it starts, and the number above. */
+.settings-levels {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.settings-level {
+  display: grid;
+  grid-template-columns: 8rem minmax(0, 1fr) 6rem minmax(0, 1.2fr);
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.settings-level-name {
+  align-self: center;
+  font-weight: 500;
+}
+
+.settings-level .settings-check {
+  font-size: var(--fs-meta);
+}
+
+.settings-editions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.place-results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Fields as wide as they need, not the whole column (the brand's forms). */
+.work-place .settings-fields {
+  align-items: flex-start;
+  max-width: 34rem;
+}
+
+.work-place .settings-fields > .settings-field,
+.work-place .settings-levels {
+  align-self: stretch;
+}
+
 /* Focus hides the chrome: only the text and its way out are left. */
 .work[data-focus] .work-rail,
 .work[data-focus] .work-scrim {
@@ -178,10 +354,17 @@
 
 /* The rail's outline: Word's navigation pane, driven by keys (ADR 0536). */
 .rail-heading {
-  margin: var(--space-2) var(--space-2) var(--space-1);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-1) var(--space-2);
   font-size: var(--fs-micro);
   font-weight: 500;
   color: var(--text-tertiary);
+}
+
+.rail-heading .grow {
+  flex: 1;
 }
 
 .rail-tree {
@@ -636,6 +819,18 @@ textarea.ls-hl-text {
 }
 
 @media (max-width: 720px) {
+  .settings-level {
+    grid-template-columns: minmax(0, 1fr) 6rem;
+  }
+
+  .settings-level-name {
+    grid-column: 1 / -1;
+  }
+
+  .work-place {
+    padding-inline: var(--space-3);
+  }
+
   .review-toggle {
     display: inline-flex;
     position: sticky;
