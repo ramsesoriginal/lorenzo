@@ -68,6 +68,22 @@ async function everything() {
   return { w, pages, honor };
 }
 
+/**
+ * Axe, once what is fading in has finished: a form or a panel that is still appearing blends its
+ * colours with what is behind it, and axe would measure those instead of the ones it ends with.
+ */
+async function axe(page: Page) {
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
+  return (await new AxeBuilder({ page }).analyze()).violations;
+}
+
 for (const theme of ['light', 'dark'] as const) {
   test(`every page has no axe violations in ${theme}, with its dialogs and panel open`, async ({
     browser,
@@ -80,26 +96,26 @@ for (const theme of ['light', 'dark'] as const) {
       // The page's own heading, not the welcome's while the page is still being drawn.
       await expect(page.locator('[data-page]:not([hidden]) h1').first()).toBeVisible();
       await page.waitForTimeout(600);
-      const found = (await new AxeBuilder({ page }).analyze()).violations;
+      const found = await axe(page);
       expect(found.map((v) => `${name}: ${v.id}`)).toEqual([]);
     }
     // States that are not a page of their own: the panel, a dialog.
     await page.goto(pages[1][1]);
     await page.getByRole('button', { name: 'Notes', exact: true }).click();
-    expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([]);
+    expect((await axe(page)).map((v) => v.id)).toEqual([]);
     await page.getByRole('button', { name: 'Members' }).click();
     await expect(page.getByRole('group', { name: 'Members' })).toBeVisible();
-    expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([]);
+    expect((await axe(page)).map((v) => v.id)).toEqual([]);
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     // The date lens' Event chooser, with its list and the shared time filter.
     await page.getByRole('button', { name: 'As of an Event' }).click();
     await expect(page.getByRole('group', { name: 'As of this Event' })).toBeVisible();
-    expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([]);
+    expect((await axe(page)).map((v) => v.id)).toEqual([]);
     await page.getByRole('button', { name: 'Connect' }).click();
     await expect(page.getByRole('form', { name: 'Connect two entries' })).toBeVisible();
     // What is wrong is named with where it is, so a failure says which element.
     expect(
-      (await new AxeBuilder({ page }).analyze()).violations.map(
+      (await axe(page)).map(
         (v) =>
           `${v.id}: ${v.nodes.map((n) => `${n.target} ${n.any[0]?.message ?? ''}`).join(' | ')}`,
       ),
