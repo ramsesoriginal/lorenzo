@@ -249,6 +249,11 @@ async def extract_elements(
                     confidence=knowledge.confidence,
                 )
             )
+        from lorenzo_api.routers.information_links import copy_verdicts
+
+        await copy_verdicts(
+            session, tenant_id=tenant_id, source_id=info.id, target_id=target_info.id
+        )
         if as_scene:
             await session.flush()
             await session.refresh(target_info, ["knowledge_links"])

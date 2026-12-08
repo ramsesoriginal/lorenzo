@@ -51,6 +51,8 @@ Further rules:
 
 - A verdict that any other verdict supersedes cannot be deleted. Verdicts come off the top of the stack.
 - An `information` delete that would cascade away any verdict the caller cannot see is refused. If every verdict it would remove is visible to the caller, the delete cascades as usual.
+- Deleting an entry follows the same rule for the verdicts on all of its information rows.
+- When a manuscript join, extraction or block move puts text on a new information row, the new row gets a copy of each verdict on the source row, as claim and as evidence, with its supersession chain. The source row keeps its own verdicts.
 
 **Activity log.** Creating or deleting a verdict or a derivation writes an entry with the ids and the verdict value only ([ADR 0084](0084-activity-log-coverage-and-member-removal-notice.md)).
 

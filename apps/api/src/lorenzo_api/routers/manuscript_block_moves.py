@@ -137,6 +137,11 @@ async def move_block(
                     confidence=grant.confidence,
                 )
             )
+        from lorenzo_api.routers.information_links import copy_verdicts
+
+        await copy_verdicts(
+            session, tenant_id=tenant_id, source_id=source_info.id, target_id=destination_info.id
+        )
     rest = [x for x in outlines[id] if x != payload_id]
     target = list(outlines[destination_id])
     target.insert(target.index(before) if before is not None else len(target), payload_id)
