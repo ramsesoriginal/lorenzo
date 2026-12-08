@@ -472,6 +472,12 @@ async def undo_extraction(
         )
     place(session, tenant_id, id, before, set(wanted))
     await session.flush()
+    from lorenzo_api.routers.information_links import require_verdicts_visible_for_delete
+
+    gone = {target_id} if telling_id is None else {target_id, telling_id}
+    await require_verdicts_visible_for_delete(
+        session, tenant_id=tenant_id, user=user, entity_ids=gone
+    )
     if telling_id is not None:
         await session.delete(await session.get_one(Entity, telling_id))
         await session.flush()

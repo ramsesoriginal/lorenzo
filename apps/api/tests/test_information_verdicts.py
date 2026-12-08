@@ -7,9 +7,15 @@ from contextlib import asynccontextmanager
 
 from _admin_db import admin_session_factory
 from _content_fixtures import full_content
-from conftest import delete_tenant, make_character, make_plain_participant, make_tenant
+from conftest import (
+    delete_tenant,
+    make_character,
+    make_opted_out_admin,
+    make_plain_participant,
+    make_tenant,
+)
 from httpx import AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 from lorenzo_api import release_document as rd
 from lorenzo_api.models import (
@@ -22,6 +28,7 @@ from lorenzo_api.models import (
     Membership,
     MembershipRole,
     Player,
+    TenantAdminCampaignOptOut,
 )
 from lorenzo_api.repository_content import VerdictData
 
@@ -415,3 +422,39 @@ async def test_a_copy_of_a_repository_keeps_verdict_chains_and_derivations(
     finally:
         await delete_tenant(target)
         await delete_tenant(source)
+
+
+async def test_deleting_an_entry_is_refused_when_it_takes_a_hidden_verdict_with_it(
+    client: AsyncClient, test_user_id: uuid.UUID
+) -> None:
+    """ADR 0549 D3 holds for an entry's delete too: its information goes with it."""
+    async with _tenant(test_user_id) as tenant:
+        duke, mira = await _world(tenant)
+        base = f"/tenants/{tenant}"
+        claim = await _info(client, tenant, mira, "The Duke smuggles", public=True)
+        hidden = await _info(client, tenant, duke, "GM: the barrels were empty")
+        verdict = await client.post(
+            f"{base}/information/{claim}/verdicts",
+            json={"evidence_information_id": hidden, "verdict": "refutes"},
+        )
+        assert verdict.status_code == 201
+
+        # An administrator who opted out of GM sight may delete the cellar, but not the GM's
+        # verdict they cannot see along with it.
+        await make_opted_out_admin(tenant, test_user_id)
+        refused = await client.delete(f"{base}/entities/{duke}")
+        assert refused.status_code == 409
+        assert refused.json()["type"].endswith("epistemic-link-in-use")
+        refused = await client.delete(f"{base}/items/{duke}")
+        assert refused.status_code == 409
+
+        async with admin_session_factory() as session:
+            await session.execute(
+                delete(TenantAdminCampaignOptOut).where(
+                    TenantAdminCampaignOptOut.tenant_id == tenant
+                )
+            )
+            await session.commit()
+        assert (await client.delete(f"{base}/entities/{duke}")).status_code == 204
+        links = (await client.get(f"{base}/information/{claim}/links")).json()
+        assert links["verdicts_on_claim"] == []
