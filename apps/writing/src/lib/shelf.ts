@@ -3,8 +3,10 @@
 // search, then what has been shared with them.
 import { openMenu, pageState, regionState } from '@lorenzo/app-shell';
 import { client, fetchAllPages, unwrap } from './api';
+import { outlineOf } from './composition';
 import { BRANDING_CSS_URL } from './config';
 import { importDocuments, readDocument, sortFiles } from './formats/import';
+import { railRows, readOutlineTexts } from './outline-texts';
 import {
   byRecent,
   editedWords,
@@ -16,6 +18,27 @@ import {
   shown,
   type Work,
 } from './shelf-list';
+
+const ICONS: Record<string, string> = {
+  scene: 'kind-scene',
+  scene_telling: 'kind-telling',
+  book: 'kind-book',
+  chapter: 'kind-chapter',
+  carrier: 'kind-books',
+  biography: 'kind-being',
+};
+
+const svg = (name: string) => {
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  icon.setAttribute('class', 'icon');
+  icon.setAttribute('aria-hidden', 'true');
+  use.setAttribute('href', `${BRANDING_CSS_URL}/icons.svg#icon-${name}`);
+  icon.append(use);
+  return icon;
+};
+
+const fmt = (n: number) => n.toLocaleString(document.documentElement.lang || undefined);
 
 const KIND_WORDS: Record<string, string> = {
   scene: 'Scene',
@@ -151,13 +174,18 @@ export async function shelf(host: HTMLElement, tenant: string) {
     })();
   };
 
-  const write = el('button', 'Write a book', 'btn btn-primary');
+  const write = el('button', '', 'btn btn-primary');
   write.type = 'button';
+  write.append(svg('add'), 'Write a book');
   write.addEventListener('click', writeBook);
 
-  const more = el('button', 'Start something else', 'btn btn-secondary');
+  // "Write a book ▾": the other ways to start are its second half (the prototype's split button).
+  const more = el('button', '', 'btn btn-primary');
   more.type = 'button';
   more.setAttribute('aria-haspopup', 'menu');
+  more.setAttribute('aria-label', 'Start something else');
+  more.title = 'Start something else';
+  more.append(svg('expand'));
   // Bring documents in (ADR 0521): Markdown files, or a whole folder of them from a vault.
   const picker = el('input');
   picker.type = 'file';
@@ -220,11 +248,18 @@ export async function shelf(host: HTMLElement, tenant: string) {
   );
   controls.push(write, more);
 
-  const row = el('div', '', 'row');
-  row.append(title, write, more, picker);
+  const split = el('div', '', 'shelf-split');
+  split.append(write, more);
+  const row = el('div', '', 'shelf-start');
+  row.append(title, split, picker);
+  const head = el('div', '', 'shelf-head');
+  head.append(heading, row);
 
   const body = el('div', '', 'stack');
-  host.replaceChildren(heading, row, status, body);
+  // Home is one centred column, as wide as a page and its gutters (the prototype's shelf).
+  const page = el('div', '', 'shelf stack');
+  page.append(head, status, body);
+  host.replaceChildren(page);
   body.append(regionState(`${BRANDING_CSS_URL}/icons.svg`, { kind: 'loading' }));
 
   const [entities, biographies, shared] = await Promise.all([
@@ -252,24 +287,49 @@ export async function shelf(host: HTMLElement, tenant: string) {
     unwrap(await client.GET('/me/writing-reviews')).catch(() => []),
   ]);
 
+  // A Book's Chapters and tellings are in the Book, not on the shelf beside it: what each Book's
+  // Editions hold is read together, with the Book's words (RFC 0058 Q1).
+  const placed = new Set<string>();
+  const words = new Map<string, number>();
+  await Promise.all(
+    entities
+      .filter((e) => e.kinds.includes('book'))
+      .map(async (book) => {
+        try {
+          const editions = (await outlineOf(tenant, book.id)).editions;
+          const read = await Promise.all(
+            editions.map(async (edition) => railRows(await readOutlineTexts(tenant, edition.id))),
+          );
+          read.forEach((rows, index) => {
+            for (const row of rows.slice(1)) placed.add(row.id);
+            if (index === 0 && rows[0]) words.set(book.id, rows[0].words);
+          });
+        } catch {
+          // A Book that can't be read now is listed alone, as before.
+        }
+      }),
+  );
+
   const works: Work[] = [
-    ...entities.map((e) => ({
-      id: e.id,
-      name: e.name,
-      kind: e.kinds[0] ?? 'scene',
-      edited: e.updated_at,
-    })),
+    ...entities
+      .filter((e) => !placed.has(e.id))
+      .map((e) => ({
+        id: e.id,
+        name: e.name,
+        kind: e.kinds[0] ?? 'scene',
+        edited: e.updated_at,
+      })),
     ...biographies.map((b) => ({ id: b.id, name: b.name, kind: 'biography' })),
   ];
 
   let filter = 'all';
   let query = '';
 
-  const bar = el('div', '', 'row');
+  const bar = el('div', '', 'segmented-control');
   bar.setAttribute('role', 'group');
   bar.setAttribute('aria-label', 'Show');
   const chips = FILTERS.map((f) => {
-    const chip = el('button', f.label, 'btn btn-secondary');
+    const chip = el('button', f.label);
     chip.type = 'button';
     chip.addEventListener('click', () => {
       filter = f.id;
@@ -288,9 +348,13 @@ export async function shelf(host: HTMLElement, tenant: string) {
     paint();
   });
 
-  const list = el('ul', '', 'list');
+  const tools = el('div', '', 'shelf-tools');
+  tools.append(bar, search);
+
+  const list = el('ul', '', 'shelf-list');
   list.setAttribute('aria-label', 'Your works');
-  const count = el('p', '', 'caption');
+  // Read out, and said in the status bar's place; the list itself shows how many.
+  const count = el('p', '', 'visually-hidden');
   count.setAttribute('role', 'status');
   count.setAttribute('aria-label', 'Works shown');
   const empty = el('div');
@@ -315,12 +379,17 @@ export async function shelf(host: HTMLElement, tenant: string) {
     for (const { f, chip } of chips) chip.setAttribute('aria-pressed', String(f.id === filter));
     list.replaceChildren(
       ...byRecent(shown(works, filter, query)).map((w) => {
-        const item = el('li');
-        const link = el('a', w.name);
+        // The row is the link's to click, but only the name is the link's name.
+        const item = el('li', '', 'shelf-row');
+        const link = el('a', w.name, 'shelf-name');
         link.href = address(tenant, w.id);
-        item.append(link, el('span', ` ${KIND_WORDS[w.kind] ?? w.kind}`, 'caption'));
+        item.append(svg(ICONS[w.kind] ?? 'kind-chapter'), link);
+        item.append(el('span', ` ${KIND_WORDS[w.kind] ?? w.kind}`, 'visually-hidden'));
+        const n = words.get(w.id);
+        if (n !== undefined)
+          item.append(el('span', ` ${fmt(n)} ${n === 1 ? 'word' : 'words'}`, 'shelf-meta'));
         const edited = editedWords(w.edited);
-        if (edited) item.append(el('span', ` · ${edited}`, 'caption'));
+        if (edited) item.append(el('span', ` ${edited}`, 'shelf-meta'));
         return item;
       }),
     );
@@ -342,12 +411,12 @@ export async function shelf(host: HTMLElement, tenant: string) {
       heading,
       el('p', 'Editions other people ask you to read and review.', 'caption'),
     );
-    const reviewList = el('ul', '', 'list');
+    const reviewList = el('ul', '', 'shelf-list');
     for (const share of shared) {
-      const item = el('li');
-      const link = el('a', share.name);
+      const item = el('li', '', 'shelf-row');
+      const link = el('a', share.name, 'shelf-name');
       link.href = `/?${new URLSearchParams({ tenant: share.tenant_id, review: share.edition_id })}`;
-      item.append(link, el('span', ' To review', 'caption'));
+      item.append(svg('kind-book'), link, el('span', ' To review', 'shelf-meta'));
       reviewList.append(item);
     }
     reviews.append(reviewList);
@@ -367,6 +436,6 @@ export async function shelf(host: HTMLElement, tenant: string) {
     );
     return;
   }
-  body.replaceChildren(...(resume ? [resumeRow] : []), bar, search, count, list, empty, reviews);
+  body.replaceChildren(...(resume ? [resumeRow] : []), tools, count, list, empty, reviews);
   paint();
 }

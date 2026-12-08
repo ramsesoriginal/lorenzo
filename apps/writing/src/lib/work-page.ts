@@ -62,6 +62,8 @@ export type PageHooks = {
   renamed(name: string): void;
   /** The part's own text has `words` words now, as the writer types. */
   counted(words: number): void;
+  /** The part's number, if the work is numbered (ADR 0380), as "Chapter 2". */
+  number(): string | undefined;
 };
 
 export type MountPart = (
@@ -126,6 +128,8 @@ export async function workPage(
     outline: boolean;
     shell: Shell;
     mount: MountPart;
+    /** Start the reads that opening the part `id` will make, before it is chosen. */
+    warm?: (id: string) => void;
   },
 ) {
   const { tenant, shell } = options;
@@ -261,6 +265,7 @@ export async function workPage(
         shell?.toast({ kind: 'error', title: text });
       },
       settings: () => void openSettings(),
+      warm: (id) => options.warm?.(id),
     }).catch(() => null);
     if (!next) return;
     rail = next;
@@ -290,8 +295,17 @@ export async function workPage(
     }
   };
   const drawPart = async () => {
-    mounted?.destroy();
+    // The part shown stays, inert, until the next one is drawn over it: the page never goes blank
+    // while the next part is read.
+    const previous = mounted;
     mounted = null;
+    try {
+      await drawNext();
+    } finally {
+      previous?.destroy();
+    }
+  };
+  const drawNext = async () => {
     drawHead();
     rail?.current(node);
     const hooks: PageHooks = {
@@ -304,6 +318,12 @@ export async function workPage(
         if (node === work.id) crumb.textContent = name;
       },
       counted: (words) => rail?.count(node, words),
+      number: () => {
+        const n = rail?.number(node);
+        if (!n) return undefined;
+        const kind = rail?.kind(node);
+        return kind === 'chapter' ? `Chapter ${n}` : n;
+      },
     };
     if (place === 'settings') {
       await compositionScreen(body, tenant, node, false, {
@@ -808,22 +828,33 @@ export async function workPage(
       { separator: true },
       {
         label: 'Find in work',
+        icon: 'search',
         keys: `${mod()} F`,
         run: () => void openOver('find', { query: selected() }),
       },
       { label: 'Replace', keys: `${mod()} H`, run: () => void openOver('find', { replace: true }) },
-      { label: 'History and compare', run: () => void openOver('history') },
+      { label: 'History and compare', icon: 'history', run: () => void openOver('history') },
       { separator: true },
       {
         label: frame.hasAttribute('data-focus') ? 'Leave focus' : 'Focus',
+        icon: 'layout-write',
         keys: `${mod()} ⇧ F`,
         run: toggleFocus,
       },
       { label: 'Print', keys: `${mod()} P`, run: () => void print() },
       ...(mode === 'write' && !place && mounted
-        ? [{ label: 'Details', keys: `${mod()} Alt I`, run: () => mounted?.details() }]
+        ? [
+            {
+              label: 'Details',
+              icon: 'layout-inspect',
+              keys: `${mod()} Alt I`,
+              run: () => mounted?.details(),
+            },
+          ]
         : []),
-      ...(hasSettings() ? [{ label: 'Outline and settings', run: () => void openSettings() }] : []),
+      ...(hasSettings()
+        ? [{ label: 'Outline and settings', icon: 'settings', run: () => void openSettings() }]
+        : []),
       ...(work.kind === 'edition'
         ? [
             {

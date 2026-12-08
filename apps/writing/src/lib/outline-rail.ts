@@ -31,6 +31,8 @@ export type RailHooks = {
   refuse(text: string): void;
   /** The work's own settings: its outline, numbering, contents and Editions. */
   settings(): void;
+  /** The part `id` is about to be chosen: under the pointer, or the focused row. */
+  warm?(id: string): void;
 };
 
 export type Rail = {
@@ -42,6 +44,8 @@ export type Rail = {
   kind(id: string): string | undefined;
   /** The words of a part and everything below it, as of the last read. */
   words(id: string): number | undefined;
+  /** A part's number, if the work is numbered (ADR 0380). */
+  number(id: string): string | undefined;
   /** Mark the part the page shows. */
   current(id: string): void;
   /** The part `id` has `own` words of its own now: its row and the rows above it say so. */
@@ -104,7 +108,17 @@ export async function outlineRail(
   const work = outlines.get(root.id) ?? root;
   const labels = numbering?.labels ?? {};
   const name = (id: string) => names.get(id) ?? 'Untitled';
-  const title = (id: string) => numberedTitle(name(id), labels[id]);
+  // Without numbering, a row still shows its place in the outline (1, 2, 2.1), as a way to find
+  // it: the parts' names don't change, and Read and print number nothing.
+  const places = new Map<string, string>();
+  const placeAll = (id: string, trail: string) =>
+    (byId.get(id)?.children ?? []).forEach((child, index) => {
+      const place = trail ? `${trail}.${index + 1}` : String(index + 1);
+      places.set(child, place);
+      placeAll(child, place);
+    });
+  placeAll(root.id, '');
+  const shownNumber = (id: string) => labels[id] ?? places.get(id) ?? '';
 
   const nav = el('nav', '', 'work-rail-in');
   nav.setAttribute('aria-label', 'Outline');
@@ -363,7 +377,7 @@ export async function outlineRail(
   // A flat tree: every row is a sibling and `aria-level` says how deep it is, so a row's name holds
   // only what it shows, not its children's (WCAG 2.5.3).
   const label = (row: RailRow) =>
-    `${title(row.id)}, ${fmt(row.words)} ${row.words === 1 ? 'word' : 'words'}`;
+    `${numberedTitle(name(row.id), shownNumber(row.id))}, ${fmt(row.words)} ${row.words === 1 ? 'word' : 'words'}`;
   const draw = (row: RailRow, into: HTMLElement, at = 1, of = 1) => {
     const item = el('li', '', 'rail-item');
     item.setAttribute('role', 'treeitem');
@@ -375,10 +389,9 @@ export async function outlineRail(
     item.dataset.row = row.id;
     item.tabIndex = -1;
     const line = el('div', '', `rail-row${row.id === root.id ? ' rail-root' : ''}`);
-    const number = labels[row.id];
     // Spaces between the parts, so that what the row shows reads as words of its name.
     line.append(
-      el('span', number ?? '', 'n'),
+      el('span', shownNumber(row.id), 'n'),
       ' ',
       el('span', name(row.id), 't'),
       ' ',
@@ -395,6 +408,9 @@ export async function outlineRail(
       menuFor(more, row.id);
     });
     line.append(more);
+    line.addEventListener('pointerenter', () => {
+      if (row.id !== current) hooks.warm?.(row.id);
+    });
     line.addEventListener('click', () => {
       focusRow(row.id);
       hooks.open(row.id, 'row');
@@ -484,7 +500,8 @@ export async function outlineRail(
     nav.append(label, group);
   }
 
-  const visible = () => drawn.filter((item) => item.isConnected);
+  // In the tree now (a folded part's rows are taken out), even before the rail is on the page.
+  const visible = () => drawn.filter((item) => tree.contains(item));
   const focusRow = (id: string) => {
     for (const item of visible()) item.tabIndex = item.dataset.row === id ? 0 : -1;
     itemOf(id)?.focus();
@@ -585,6 +602,7 @@ export async function outlineRail(
       }
     },
     words: (id) => byId.get(id)?.words,
+    number: (id) => labels[id] ?? undefined,
     current: mark,
   };
 }

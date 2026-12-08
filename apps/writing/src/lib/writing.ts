@@ -24,7 +24,12 @@ import {
   splitAtCaret,
   undoSplit,
 } from './blocks';
-import { compositionScreen, outlineOf, writingAddress } from './composition';
+import {
+  compositionScreen,
+  entityRead as entityOf,
+  outlineOf,
+  writingAddress,
+} from './composition';
 import { API_BASE_URL, BRANDING_CSS_URL } from './config';
 import {
   draftKey,
@@ -43,9 +48,9 @@ import { exportControls } from './manuscript-export';
 import { Refused, type TextAccess } from './page-history';
 import { reviewAddress, reviewScreen } from './review';
 import { selectionBar } from './selection-bar';
+import { sharedRead } from './shared-read';
 import { shelf } from './shelf';
 import {
-  LAYOUTS,
   rememberBar,
   rememberLayout,
   rememberMarkup,
@@ -235,6 +240,7 @@ export async function start() {
         mode: at.mode,
         outline: at.outline,
         shell,
+        warm: (id) => warmPart(tenant, id),
         mount: async (body, id, page) => {
           try {
             return await manuscript(body, me.id, tenant, id, shell, page);
@@ -255,6 +261,28 @@ export async function start() {
   }
 }
 
+// A part's first reads, shared (ADR 0536): what the rail starts under the pointer, the page then
+// takes up instead of asking again, so a part opens as soon as it is chosen.
+const editorOf = (tenant: string, information: string) =>
+  sharedRead(`editor:${tenant}:${information}`, async () =>
+    unwrap(
+      await client.GET('/tenants/{tenant_id}/information/{information_id}/editor', {
+        params: { path: { tenant_id: tenant, information_id: information } },
+      }),
+    ),
+  );
+
+/** Start the reads that opening the part `id` will make. */
+function warmPart(tenant: string, id: string) {
+  void outlineOf(tenant, id).catch(() => {});
+  void entityOf(tenant, id)
+    .then(({ entity }) => {
+      const text = entity.information.find((i) => i.type === 'manuscript');
+      if (text) void editorOf(tenant, text.id).catch(() => {});
+    })
+    .catch(() => {});
+}
+
 async function manuscript(
   host: HTMLElement,
   account: string,
@@ -265,12 +293,19 @@ async function manuscript(
 ): Promise<Mounted | null> {
   const path = { tenant_id: tenant, entity_id: entry };
 
-  // Read together: each is a round trip before the text can show.
-  const [entityResult, writingEntry] = await Promise.all([
-    client.GET('/tenants/{tenant_id}/entities/{entity_id}', { params: { path } }),
+  // Read together: each is a round trip before the text can show. The text itself is asked for
+  // as soon as the entry names it, alongside the outline.
+  const entityRead = entityOf(tenant, entry);
+  void entityRead
+    .then(({ entity: found }) => {
+      const text = found.information.find((i) => i.type === 'manuscript');
+      if (text) void editorOf(tenant, text.id).catch(() => {});
+    })
+    .catch(() => {});
+  const [{ entity, etag: entityEtag }, writingEntry] = await Promise.all([
+    entityRead,
     outlineOf(tenant, entry),
   ]);
-  const entity = await unwrap(entityResult);
   if (writingEntry.joined) {
     await compositionScreen(host, tenant, entry, true, { embedded: true });
     const drafts = await readDrafts(draftKey(API_BASE_URL, account, tenant, entry)).catch(() => []);
@@ -390,7 +425,7 @@ async function manuscript(
   // Authorization precedes every local draft read, including reload and account changes.
 
   try {
-    info = await read();
+    info = await editorOf(tenant, informationId);
   } catch (error) {
     if (error instanceof LorenzoApiError && [401, 403, 404].includes(error.status))
       await forgetDrafts(key);
@@ -481,7 +516,7 @@ async function manuscript(
   title.maxLength = 300;
   title.setAttribute('aria-label', 'Draft title');
 
-  let sceneVersion = entityResult.response.headers.get('etag') ?? '';
+  let sceneVersion = entityEtag;
 
   /** Rename the work: the title in its Details and the one in its head both come here. */
   const saveTitle = async (name: string) => {
@@ -571,7 +606,14 @@ async function manuscript(
   saveNow.hidden = true;
   const saveLine = element('div', '', 'work-save');
   saveLine.append(status, saveNow);
-  main.append(heading, saveLine, warning, conflicts, area);
+  // Under the title, as on paper: its number and its words (the prototype's meta line).
+  const meta = element('p', '', 'work-meta');
+  const metaWords = element('span', '');
+  const number = page.number();
+  if (number) meta.append(element('span', number), element('span', '·'), metaWords);
+  else meta.append(metaWords);
+  meta.lastElementChild?.previousElementSibling?.setAttribute('aria-hidden', 'true');
+  main.append(heading, meta, saveLine, warning, conflicts, area);
   const frame = element('div', '', 'work-frame');
   frame.append(main, drawer);
   host.replaceChildren(frame);
@@ -611,6 +653,7 @@ async function manuscript(
         editor.read().flatMap((p) => (p.kind === 'description' ? [p.content] : [])),
       );
       const words = `${n.toLocaleString()} ${n === 1 ? 'word' : 'words'}`;
+      metaWords.textContent = words;
       page.counted(n);
       // The count is a part of the status bar that opens Count (ADR 0541).
       shell?.statusBar({
@@ -941,7 +984,7 @@ async function manuscript(
         caption.htmlFor = text.id;
         container.append(caption, text);
 
-        // One set of options for every layout: Source, Split and Live differ in the import only.
+        // One set of options for both layouts: formatted and Source differ in the import only.
         const control = (layout === 'live' ? createLiveEditor : createEditor)({
           textarea: text,
           reviewEntitySelection: () => review.open(),
@@ -957,7 +1000,7 @@ async function manuscript(
           pasteFromWord: true,
           // Find and replace is the page's, over the whole work (RFC 0058 M15).
           findReplace: false,
-          layout: layout === 'split' ? 'split' : 'tabs',
+          layout: 'tabs',
           // No toolbar row: the page's formatting bar appears over a selection (ADR 0537).
           toolbar: [],
 
@@ -1305,9 +1348,10 @@ async function manuscript(
       if (parts.get(entry) === self) parts.delete(entry);
     },
     menu: () => [
-      { label: 'Save now', run: () => void save() },
+      { label: 'Save now', icon: 'save', run: () => void save() },
       {
         label: 'Rename',
+        icon: 'edit',
         run: () =>
           void askTitle('Rename this writing', 'Rename', heading.textContent ?? '').then((name) => {
             if (name) return saveTitle(name);
@@ -1315,19 +1359,21 @@ async function manuscript(
       },
       {
         label: 'Export',
+        icon: 'export',
         run: () => showDetails(true, exports.querySelector<HTMLElement>('summary, button, select')),
       },
       { separator: true },
-      { heading: 'Layout' },
-      ...LAYOUTS.map(([id, label]) => ({
-        label,
-        checked: layout === id,
+      {
+        label: 'Show the source',
+        icon: 'code',
+        checked: layout === 'source',
+        toggle: true,
         run: () => {
-          layout = id;
-          rememberLayout(id);
+          layout = layout === 'source' ? 'live' : 'source';
+          rememberLayout(layout);
           mount(editor.read());
         },
-      })),
+      },
       ...(layout === 'live'
         ? [
             {

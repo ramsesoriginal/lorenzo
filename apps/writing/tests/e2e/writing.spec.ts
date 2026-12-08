@@ -13,7 +13,11 @@ async function addTextAtEnd(page: Page) {
 /** The signed-in writer's API client for each page `world` opens, for the helpers below. */
 const apis = new WeakMap<Page, Awaited<ReturnType<typeof apiAs>>>();
 
-async function world(browser: Browser, { start = true } = {}) {
+/** Most tests type into the source, so their accounts are set to Show the source; a new account
+ * opens formatted (ADR 0538). */
+const SOURCE = { name: 'lorenzo:writing:layout', value: 'source' };
+
+async function world(browser: Browser, { start = true, source = true } = {}) {
   const subject = `writer-${randomUUID()}`;
   const owner = await apiAs(`owner-${randomUUID()}`, ['tenant_creator']);
   const tenant = await ok(
@@ -33,7 +37,10 @@ async function world(browser: Browser, { start = true } = {}) {
       origins: [
         {
           origin: SITE_URL,
-          localStorage: [{ name: REFRESH_TOKEN_KEY, value: await refreshTokenFor(subject) }],
+          localStorage: [
+            { name: REFRESH_TOKEN_KEY, value: await refreshTokenFor(subject) },
+            ...(source ? [SOURCE] : []),
+          ],
         },
       ],
     },
@@ -425,11 +432,12 @@ test('changing accounts in the same browser does not load another author draft',
     );
     const token = await refreshTokenFor(subject);
     await page.evaluate(
-      ({ key, token }) => {
+      ({ key, token, source }) => {
         localStorage.clear();
         localStorage.setItem(key, token);
+        localStorage.setItem(source.name, source.value);
       },
-      { key: REFRESH_TOKEN_KEY, token },
+      { key: REFRESH_TOKEN_KEY, token, source: SOURCE },
     );
     await page.reload();
     await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toHaveValue('');
@@ -627,7 +635,10 @@ test('an invited reviewer reads one Edition, writes private notes and loses acce
       origins: [
         {
           origin: SITE_URL,
-          localStorage: [{ name: REFRESH_TOKEN_KEY, value: await refreshTokenFor(subject) }],
+          localStorage: [
+            { name: REFRESH_TOKEN_KEY, value: await refreshTokenFor(subject) },
+            SOURCE,
+          ],
         },
       ],
     },
@@ -2872,7 +2883,9 @@ test('old addresses open the new ones and a work has a head, a drawer and a stat
     await expect(page).toHaveURL(new RegExp(`/write/\\?tenant=${tenant.id}&entry=${entry}$`));
     await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toBeVisible();
     await page.getByRole('textbox', { name: 'Manuscript', exact: true }).fill('Three little words');
-    await expect(page.getByText('3 words', { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: '3 words, open Count', exact: true }),
+    ).toBeVisible();
     await expect(page.getByText(/^Synced/)).toBeVisible();
     // Details is closed until asked for; a pane from 1200px, a sheet below it (ADR 0536).
     const details = page.getByRole('complementary', { name: 'Details' });
@@ -2965,6 +2978,24 @@ test('a text block splits from its menu at the section the cursor is in, and say
   }
 });
 
+test('a new account writes formatted, and Show the source is remembered', async ({ browser }) => {
+  test.setTimeout(120000);
+  const { page, context } = await world(browser, { start: false, source: false });
+  try {
+    await startAs(page, 'scene', 'Across the water');
+    await expect(page.locator('.ls-semilive')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toBeHidden();
+    await more(page, 'Show the source');
+    await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toBeVisible();
+    await more(page, 'Show the source');
+    await expect(page.locator('.ls-semilive')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
 test('the Live layout shows paragraphs formatted and opens the one clicked to write in', async ({
   browser,
 }) => {
@@ -2974,7 +3005,7 @@ test('the Live layout shows paragraphs formatted and opens the one clicked to wr
     const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
     await text.fill('# A heading\n\nA *slanted* paragraph.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
-    await more(page, 'Live');
+    await more(page, 'Show the source');
     await expect(page.locator('.ls-block h1')).toHaveText('A heading');
     await expect(page.locator('.ls-block em')).toHaveText('slanted');
     await page.locator('.ls-block').nth(1).click();
@@ -3000,7 +3031,7 @@ test('the paragraph being written stays formatted, its markup only at the caret,
     const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
     await text.fill('A *slanted* start.\n\nNext.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
-    await more(page, 'Live');
+    await more(page, 'Show the source');
     await page.locator('.ls-block').first().click();
     const open = page.getByRole('textbox', { name: 'Edit this part' });
     await open.press('End');
@@ -3226,7 +3257,7 @@ test('in Live, Ctrl+Z undoes typing a step at a time, a new paragraph ending one
     const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
     await text.fill('First paragraph.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
-    await more(page, 'Live');
+    await more(page, 'Show the source');
     await page.locator('.ls-block').first().click();
     const open = page.getByRole('textbox', { name: 'Edit this part' });
     await open.press('End');
@@ -3664,10 +3695,10 @@ test('a Chapter dropped on a rail row is nested there', async ({ browser }) => {
     });
     await expect(page.getByRole('button', { name: /^Drag: Dusk/ })).toHaveCount(0);
     // In the rail, Dusk is a row inside Dawn now, one level deeper, straight after it.
-    const dawn = page.getByRole('treeitem', { name: /^Dawn, / });
+    const dawn = page.getByRole('treeitem', { name: /^[\d.]+ Dawn, / });
     await expect(dawn).toHaveAttribute('aria-level', '2');
     await expect(dawn).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.getByRole('treeitem', { name: /^Dusk, / })).toHaveAttribute(
+    await expect(page.getByRole('treeitem', { name: /^[\d.]+ Dusk, / })).toHaveAttribute(
       'aria-level',
       '3',
     );
