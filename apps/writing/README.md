@@ -44,7 +44,7 @@ with the Layout menu (Source, Split, Live, the last from `@lorenzo/lorenzoscript
 paste from Word, and the outline of the work beside its pages, where parts
 and Chapters can be dragged; closed, it gives its room back to the page. The name in the page head
 names the work: a Book and its Edition together while they share the name. The ⋯ menu deletes it,
-and keeps its chapters on Home, each on its own. Chapters are added from the book's row in the
+and asks whether its chapters are kept on Home, each on its own (the default), or deleted too. Chapters are added from the book's row in the
 outline, from a row's ⋯ (Add a chapter after), or from the plus at the end of a page, which also
 places a chapter written before or a Scene from elsewhere. A chapter opens with its title ready to
 type, and a title is written on its page like its text. A part's page lists the parts inside it,

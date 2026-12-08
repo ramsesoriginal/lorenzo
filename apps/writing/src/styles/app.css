@@ -230,6 +230,19 @@
   min-height: var(--target-min);
 }
 
+/* Deleting a work: what becomes of what is in it, a choice of two. */
+.delete-choice {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.delete-choice > legend {
+  margin-bottom: var(--space-1);
+  padding: 0;
+  font-weight: 600;
+}
+
 /* The numbering: a row a level, its name, its style, where it starts, and the number above. */
 .settings-levels {
   display: flex;

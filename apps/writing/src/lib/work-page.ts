@@ -3,13 +3,14 @@
 // redraws in place and puts focus where the action says (ADR 0539).
 
 import type { bindShell, MenuItem, PaletteCommand } from '@lorenzo/app-shell';
-import { confirmDialog, openMenu } from '@lorenzo/app-shell';
+import { openMenu } from '@lorenzo/app-shell';
 import type { DraftPayload } from '@lorenzo/information-editor';
 import { LorenzoApiError } from './api';
 import { askTitle } from './blocks';
 import { deleteWork, namedTogether, renameEntry, whatDeleteTakes } from './book';
 import { CHAPTER_DRAG, compositionScreen, outlineOf, writingAddress } from './composition';
 import { BRANDING_CSS_URL } from './config';
+import { askDelete } from './delete-dialog';
 import type { Hit } from './find-in-work';
 import { findPlace } from './find-place';
 import { describeFocus, type FocusPlace, keepFocus, restore } from './focus-place';
@@ -1096,28 +1097,16 @@ export async function workPage(
       const top = book ?? work;
       const takes = await whatDeleteTakes(tenant, top);
       const name = book?.name ?? work.name;
-      const body = [
-        book
-          ? `“${name}” and its ${takes.editions === 1 ? 'edition' : `${takes.editions} editions`} are deleted. This cannot be undone.`
-          : `“${name}” and its own text are deleted. This cannot be undone.`,
-        ...(takes.parts
-          ? [
-              takes.parts === 1
-                ? 'The chapter in it is kept, on its own on Home, where you can place it in another book or delete it.'
-                : `The ${takes.parts} chapters and scenes in it are kept, each on its own on Home, where you can place them in another book or delete them.`,
-            ]
-          : []),
-      ];
-      if (
-        !(await confirmDialog({
-          title: `Delete “${name}”?`,
-          body,
-          confirm: `Delete the ${kindWord}`,
-          danger: true,
-        }))
-      )
-        return;
-      await deleteWork(tenant, top, false);
+      const chosen = await askDelete({
+        name,
+        kind: kindWord,
+        takes: book
+          ? `“${name}” and its ${takes.editions === 1 ? 'edition' : `${takes.editions} editions`} are deleted.`
+          : `“${name}” and its own text are deleted.`,
+        parts: takes.parts,
+      });
+      if (!chosen) return;
+      await deleteWork(tenant, top, chosen.withParts);
       location.assign(`/?${new URLSearchParams({ tenant })}`);
     } catch (error) {
       tell(

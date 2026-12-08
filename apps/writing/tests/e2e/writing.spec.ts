@@ -3776,11 +3776,36 @@ test('a book is named from its crumb, its chapter titled in place, and deleted k
     await page.getByRole('link', { name: 'Named at last', exact: true }).click();
     await more(page, 'Delete this book…');
     const sure = page.getByRole('dialog', { name: 'Delete “Named at last”?' });
-    await expect(sure).toContainText('The chapter in it is kept, on its own on Home');
+    // Keeping what is in it is the default.
+    await expect(sure.getByRole('radio', { name: /^Keep it on Home/ })).toBeChecked();
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
     await sure.getByRole('button', { name: 'Delete the book', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Write a book', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Named at last', exact: true })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Kept still', exact: true })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test('a book is deleted with its chapters when the writer chooses to', async ({ browser }) => {
+  test.setTimeout(120000);
+  const { page, context, tenant } = await world(browser);
+  try {
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'book', 'Short lived');
+    for (const name of ['Gone one', 'Gone two']) await addChapter(page, name);
+    await more(page, 'Delete this book…');
+    const sure = page.getByRole('dialog', { name: 'Delete “Short lived”?' });
+    await sure.getByRole('radio', { name: 'Delete them too', exact: true }).check();
+    await sure
+      .getByRole('button', { name: 'Delete the book and the 2 chapters and scenes', exact: true })
+      .click();
+    await expect(page.getByRole('button', { name: 'Write a book', exact: true })).toBeVisible();
+    for (const name of ['Short lived', 'Gone one', 'Gone two'])
+      await expect(page.getByRole('link', { name, exact: true })).toHaveCount(0);
   } finally {
     await context.close();
   }
