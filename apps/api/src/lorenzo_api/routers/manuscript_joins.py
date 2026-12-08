@@ -246,6 +246,11 @@ async def join(
                     confidence=grant.confidence,
                 )
             )
+        from lorenzo_api.routers.information_links import copy_verdicts
+
+        await copy_verdicts(
+            session, tenant_id=tenant_id, source_id=source_info.id, target_id=destination_info.id
+        )
     combined = (
         parent_order[:at] + source_ids + parent_order[at + 1 :]
         if into_parent
