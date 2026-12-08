@@ -1,6 +1,6 @@
 # 0546 - A restricted passage is a text of its own, in its place
 
-Status: proposed, 2026-12-08. [RFC 0058](../rfcs/0058-the-writing-app-reworked.md) S3, the first stack after the rework. Decision 3 of the RFC and the maintainer's correction (2026-12-04) fix what it must do: a restricted passage stays inside its Scene or Chapter, "another text about the same Scene, in its place, with all of LorenzoScript". This ADR chooses the model, which the RFC leaves open: an audience on each block of the manuscript, or several texts of one entry in one order. Four questions for the maintainer are at the end.
+Status: proposed, 2026-12-08, with three of the maintainer's four answers (below). [RFC 0058](../rfcs/0058-the-writing-app-reworked.md) S3, the first stack after the rework. Decision 3 of the RFC and the maintainer's correction (2026-12-04) fix what it must do: a restricted passage stays inside its Scene or Chapter, "another text about the same Scene, in its place, with all of LorenzoScript". This ADR chooses the model, which the RFC leaves open: an audience on each block of the manuscript, or several texts of one entry in one order. The maintainer's answers, and the one question still open, are at the end.
 
 ## Context
 
@@ -41,7 +41,10 @@ This ADR takes the second.
 
 The table has row-level security with `FORCE`, and its keys include `tenant_id` (`db.same_tenant_fk`). It is a content table in `copyable_tables.py`, carried by its Information. A passage stands only before a block of the manuscript itself, never before a block of another passage. Two passages side by side are two rows at the same place.
 
-**One rule decides who reads a passage:** whoever can read both the entry's manuscript and the passage. A passage can narrow who reads; it can never add a reader the work doesn't have. So no rule is needed for what happens when the two audiences are changed one after the other.
+**A passage is read by its own readers,** whether or not they read the rest of the work (answer 3). The rule is the one every Information bundle has: its audience, and those who read past it. A passage can therefore narrow the work's readers ("GMs and Authors only") or reach someone the work doesn't ("only Mira"), such as a letter only one player receives, inside a Chapter nobody else is given.
+
+- **The entry still has to be visible to them.** As for any Information, a passage is never read by someone the entry itself is hidden from. Who can see this… says so when a chosen reader can't see the entry ("Mira can't see this Chapter, so she wouldn't read this").
+- **The two audiences are independent.** Changing who reads the work doesn't change who reads a passage, and the other way round. Share says when a work holds passages with readers of their own ("2 passages have readers of their own"), so that narrowing the work never quietly leaves a passage wider than it.
 
 **The outline gains an element kind, `passage`.** Its `id` is the passage's Information id. Its blocks are listed with it, in the passage's own order.
 
@@ -72,11 +75,13 @@ A move into another entry is checked like any other move, so it cannot add reade
 - **Revisions:** a passage keeps its own, as every bundle does.
 - **Copies:** copying an Edition, making a telling independent, or copying a repository copies the passage and its place, but not its grants, as ADR 0341 has it for every bundle. A copied passage is therefore read by GMs and Authors only until its readers are chosen again. A copy can make it narrower, never wider. A telling that shares its Scene's manuscript shares the Scene's passages with it.
 
+**Reviewers.** A reviewer's grant (ADR 0343) covers the Edition's manuscripts, not its passages (answer 1). A reviewer reads a passage only if its own audience names them.
+
 **Carriers.** A Carrier that points at a block of a passage gives no access to it (ADR 0379). The block is drawn only for a reader of the passage.
 
 ### In Writing
 
-**The Share button comes first.** ADR 0536 puts Share in the head, naming who reads the work in words, but the rework did not build it. The work's readers are what a passage narrows, so this stack starts by building Share over the manuscript's audience, with the audience endpoint the API already serves.
+**Share.** ADR 0536 puts Share in the head, naming who reads the work in words, but the rework did not build it. Passages are badged where their readers differ from the work's, and Share says when a work holds passages with readers of their own, so Share is needed before passages are. It is built over the manuscript's audience, with the audience endpoint the API already serves. Whether as R3 of this stack or as a slice of its own before it is question 4.
 
 **Who can see this…** sits on the block's menu (ADR 0536) and on the formatting bar (ADR 0537), as the RFC lists them:
 
@@ -90,11 +95,15 @@ A move into another entry is checked like any other move, so it cannot add reade
 **On the page, to those who read a passage:**
 
 - **The page:** it stands in its place and is edited like any other text.
-- **The margin:** a neutral badge in words beside it ("GMs and Authors only", "Mira and the GMs") marks where its readers differ from the work's (decision 3).
+- **The margin:** a neutral badge in words beside it ("GMs and Authors only", "Mira and the GMs") marks where its readers differ from the work's (decision 3). When it reaches someone the work doesn't, the dialog says so before it is saved ("Mira doesn't read the rest of this work; she will read this passage on its own").
 - **The rail:** a part that holds a passage carries the same badge.
 - **Read and print:** the passage is drawn without any badge. A player who reads the passage sees the same badge in Write.
 
-**To a reader outside a passage,** the page, the rail, the counts, Read, Find, print and export show the work as if the passage were not there. "Read as…" (S10) will let an Author check exactly that.
+**To a reader outside a passage,** the page, the rail, the counts, Read, Find, print and export show the work as if the passage were not there.
+
+**To a reader of a passage who doesn't read the rest of the work,** the same reads show only what they read: the entry's name, its passages that are theirs, and the parts below it they read. There's no sign of other text, and its counts are their passages' counts. They reach it as they reach anything they read: Home lists a work they read any part of, passages included. R1 adds what the shelf's read needs for that, if it doesn't serve it already.
+
+"Read as…" (S10) will let an Author check both.
 
 ### Slices
 
@@ -106,23 +115,27 @@ A move into another entry is checked like any other move, so it cannot add reade
 | R4  | Who can see this… on the block menu and the formatting bar; passages drawn and badged; undo            | `apps/writing`                    |
 | R5  | Passages in Read, print, counts, Find, History and export; the manifest; the end-to-end test of a leak | `apps/writing`                    |
 
-R5's end-to-end test reads a work as a player outside a passage, through every read named above. It checks that the passage's words, its badge and any count that would include it never reach that player.
+R5's end-to-end tests read a work through every read named above, twice:
+
+- as a player outside a passage: the passage's words, its badge and any count that would include it never reach them;
+- as a player who reads only a passage: nothing of the rest of the work's text, and no count of it, reaches them.
 
 ## Consequences
 
-- No second audience mechanism. Every read that already filters Information by its readers keeps passages from the people outside them. The new work is in the places that order an entry's elements and carry them through restructuring.
+- No second audience mechanism. Every read that already filters Information by its readers keeps passages from the people outside them, and gives them to the people they name. The new work is in the places that order an entry's elements and carry them through restructuring.
 - Every place in the API that reads `type == "manuscript"` has to be checked for passages: about a dozen modules (`manuscript_*.py`, `routers/writing*.py`, `routers/manuscript_*.py`, carriers, chapter numbering, export). R1 and R2 list each one in their pull requests, with a test.
 - A passage made from a selection inside a block leaves that block as two blocks. A reader who doesn't read the passage sees two paragraphs where the writer once had one block, which is what they would see after any split.
-- A passage cannot start in the middle of a paragraph. Hiding a sentence inside a paragraph is not offered.
+- A passage cannot start in the middle of a paragraph (answer 2). Hiding a sentence inside a paragraph is not offered.
+- A passage that adds readers is a deliberate widening, chosen in its dialog with the reader named. It is the one way a text inside a work reaches someone the work doesn't, and the badge, the dialog's sentence and Share's count of such passages are what keep an Author aware of it.
 - Passages are not a general way to hide parts of any entry's description or notes. Those already repeat as Information bundles with their own audiences.
 - The generated clients gain the element kind and the fields, and the OpenAPI check sees additions. A client that does not know `passage` would show a passage's blocks nowhere, which errs on the safe side.
 
-## Questions for the maintainer
+## The maintainer's answers (2026-12-08)
 
-1. **Reviewers.** A reviewer reads an Edition's manuscripts past their audience (ADR 0343). Should that grant reach restricted passages too?
-   - **(a) No:** a reviewer reads what the work's readers read. This draft assumes (a), the safe choice.
-   - **(b) Yes:** the grant covers every passage of the Edition.
-   - **(c) Per passage:** "and its reviewers" is offered as a choice in Who can see this….
-2. **Whole paragraphs.** Is it enough that a passage starts and ends at a paragraph boundary? Or must a sentence inside a paragraph be hideable too? That would need inline markup and a second mechanism, so this draft says no.
-3. **No new readers.** A passage is read only by those who read the work too, so it can narrow the readers but never widen them. Is that right? Or should a passage be able to reach a player who doesn't read the rest of the work, such as a letter only Mira receives, inside a Chapter nobody else is given?
-4. **Share first.** Should Share (R3) be built in this stack, as the draft has it, or as a small slice of its own before it?
+1. **Reviewers: no.** A reviewer's grant covers an Edition's manuscripts, not its passages. A reviewer reads a passage only if its own audience names them.
+2. **Whole paragraphs.** A passage starts and ends at a paragraph boundary; a selection widens to the paragraphs it touches. Hiding a sentence inside a paragraph is not offered.
+3. **A passage may add readers.** It is read by its own readers, whether or not they read the rest of the work, so a letter only Mira receives can stand inside a Chapter nobody else is given. The entry itself still has to be visible to them. (First answered "only narrow", then changed the same day.)
+
+Still open:
+
+- **4. Share first.** Should Share (R3) be built in this stack, as the draft has it, or as a small slice of its own before it?
