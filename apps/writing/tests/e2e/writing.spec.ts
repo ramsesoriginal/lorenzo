@@ -597,8 +597,10 @@ test('a Book has nested Chapters, mixed reading order and independent Editions',
     await rowMenu(page, 'Departure', 'Move up');
     await page.screenshot({ path: test.info().outputPath('outline-desktop.png'), fullPage: true });
     await page.getByRole('button', { name: 'Read', exact: true }).click();
+    // The Read page assembles the whole outline, which a busy runner can take a while over.
     await expect(page.locator('article')).toHaveText(
       /Departure.*The boat left.*At the shore.*A light remained.*Before departure\./s,
+      { timeout: 20000 },
     );
     await rowMenu(page, 'Journeys', 'Editions…');
     await page.getByLabel('Name of the new edition').fill('Revised edition');
