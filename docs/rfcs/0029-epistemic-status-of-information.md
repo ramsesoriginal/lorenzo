@@ -1,6 +1,6 @@
 # RFC: How should Lorenzo record what kind of claim a piece of information is, and how confidently it's held, without costing a plain note anything?
 
-Status: accepted, 2026-12-08, decided with the maintainer, as [ADR 0547](../adr/0547-epistemic-kind-on-information.md) to [ADR 0550](../adr/0550-epistemic-data-in-repositories.md). The [Decision](#decision) section records what was amended. The slices follow.
+Status: accepted, 2026-12-08, decided with the maintainer, as [ADR 0547](../adr/0547-epistemic-kind-on-information.md) to [ADR 0551](../adr/0551-a-tenant-wide-information-list-and-epistemic-filters.md). The [Decision](#decision) section records what was amended. The slices follow.
 
 ## Context
 
