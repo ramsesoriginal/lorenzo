@@ -1,6 +1,6 @@
 # 0518 - Undo a join
 
-Status: accepted, the last part of the undo operation of [ADR 0494](0494-writing-moves-into-the-web-shell.md) (its Q2), after [ADR 0513](0513-undo-a-manuscript-split.md), [ADR 0515](0515-undo-a-chapter-extraction.md) and [ADR 0517](0517-undo-a-scene-extraction.md).
+Status: accepted, the last part of the undo operation of [ADR 0494](0494-writing-moves-into-the-web-shell.md) (its Q2), after [ADR 0513](0513-undo-a-manuscript-split.md), [ADR 0515](0515-undo-a-chapter-extraction.md) and [ADR 0517](0517-undo-a-scene-extraction.md). Amended by [ADR 0543](0543-structural-undo-refuses-only-when-its-own-text-changed.md): its undo needs no `If-Match`, and refuses only when the texts it recorded changed.
 
 ## Context
 

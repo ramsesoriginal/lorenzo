@@ -12,22 +12,33 @@ export const FILTERS: { id: string; label: string; kinds: string[] }[] = [
   { id: 'biography', label: 'Biographies', kinds: ['biography'] },
 ];
 
-/** The other four ways to start, each with one plain line (WR12, A1). */
+/**
+ * The other ways to start, beside "Write a book", each in plain words with one line (RFC 0058 Q1,
+ * M20): a word like Scene or Carrier is shown only once the thing is in use.
+ */
 export const STARTS: { kind: Kind; label: string; line: string }[] = [
-  { kind: 'chapter', label: 'Chapter', line: 'A part of a story, with Scenes or text in it' },
-  { kind: 'book', label: 'Book', line: 'Chapters in order, with Editions and contents' },
-  { kind: 'carrier', label: 'Carrier', line: 'A letter, a song, a sign: writing inside the world' },
-  { kind: 'biography', label: 'Character biography', line: 'What is known of one being' },
+  { kind: 'scene', label: 'A single scene', line: 'A piece you can use in more than one place' },
+  { kind: 'chapter', label: 'A chapter on its own', line: 'Place it in a book later' },
+  {
+    kind: 'carrier',
+    label: 'An in-world document',
+    line: 'A letter, a song, a sign: writing the characters can hold',
+  },
+  { kind: 'biography', label: 'A character’s account', line: 'What is known of one being' },
 ];
 
 const LAST = 'lorenzo:writing:last';
 
-export type Last = { tenant: string; entry: string };
+/**
+ * Where the person stopped: the part last opened (`entry`), and the work the shelf lists it under
+ * (`work`, a Book for its Editions and Chapters) with the names to show, as they were then.
+ */
+export type Last = { tenant: string; entry: string; work?: string; name?: string; part?: string };
 
-/** The work last opened in this browser, which the shelf offers to continue. */
-export function rememberWork(tenant: string, entry: string) {
+/** The part last opened in this browser, which the shelf offers to continue. */
+export function rememberWork(last: Last) {
   try {
-    localStorage.setItem(LAST, JSON.stringify({ tenant, entry }));
+    localStorage.setItem(LAST, JSON.stringify(last));
   } catch {
     // Remembering is a convenience.
   }
@@ -36,11 +47,39 @@ export function rememberWork(tenant: string, entry: string) {
 export function lastWork(): Last | null {
   try {
     const value = JSON.parse(localStorage.getItem(LAST) ?? 'null');
-    return value && typeof value.tenant === 'string' && typeof value.entry === 'string'
-      ? value
-      : null;
+    if (!value || typeof value.tenant !== 'string' || typeof value.entry !== 'string') return null;
+    const text = (key: string) => (typeof value[key] === 'string' ? value[key] : undefined);
+    return {
+      tenant: value.tenant,
+      entry: value.entry,
+      work: text('work'),
+      name: text('name'),
+      part: text('part'),
+    };
   } catch {
     return null;
+  }
+}
+
+const FRESH = 'lorenzo:writing:fresh';
+
+/** A work just made on the shelf: its page opens with the caret in its first text (Q1). */
+export function markFresh(entry: string) {
+  try {
+    sessionStorage.setItem(FRESH, entry);
+  } catch {
+    // Without it, the page opens with focus on its title, as any other.
+  }
+}
+
+/** Whether `entry` was just made, answered once. */
+export function takeFresh(entry: string): boolean {
+  try {
+    const fresh = sessionStorage.getItem(FRESH) === entry;
+    if (fresh) sessionStorage.removeItem(FRESH);
+    return fresh;
+  } catch {
+    return false;
   }
 }
 
@@ -78,6 +117,49 @@ export function savedLayout(): Layout {
 export function rememberLayout(layout: Layout) {
   try {
     localStorage.setItem(LAYOUT, layout);
+  } catch {
+    // A convenience only.
+  }
+}
+
+/**
+ * Where markup shows in the Live layout's open paragraph (ADR 0538): only at the caret, or all of
+ * it, as the paragraph's source.
+ */
+export type Markup = 'caret' | 'paragraph';
+
+const MARKUP = 'lorenzo:writing:markup';
+
+export function savedMarkup(): Markup {
+  try {
+    return localStorage.getItem(MARKUP) === 'paragraph' ? 'paragraph' : 'caret';
+  } catch {
+    return 'caret';
+  }
+}
+
+export function rememberMarkup(markup: Markup) {
+  try {
+    localStorage.setItem(MARKUP, markup);
+  } catch {
+    // A convenience only.
+  }
+}
+
+const BAR = 'lorenzo:writing:selection-bar';
+
+/** Whether the formatting bar shows over a selection (ADR 0537); on unless turned off. */
+export function savedBar(): boolean {
+  try {
+    return localStorage.getItem(BAR) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+export function rememberBar(on: boolean) {
+  try {
+    localStorage.setItem(BAR, on ? 'on' : 'off');
   } catch {
     // A convenience only.
   }

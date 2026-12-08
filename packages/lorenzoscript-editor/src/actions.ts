@@ -76,6 +76,27 @@ export const heading: Action = ({ text, start, end }) => {
   return splice(text, from, to, next, Math.max(from, start + shift), Math.max(from, end + shift));
 };
 
+/** What a text block can be made: a paragraph, a heading of a level, or a quote. */
+export type BlockKind = 'paragraph' | 1 | 2 | 3 | 4 | 5 | 6 | 'quote';
+
+/**
+ * Makes every line the selection touches a `kind`: its heading or quote marker is replaced by
+ * the new one, or removed for a paragraph. The selection keeps to the same words.
+ */
+export const blockKind =
+  (kind: BlockKind): Action =>
+  ({ text, start, end }) => {
+    const from = lineStart(text, start);
+    const to = lineEnd(text, end);
+    const prefix = kind === 'paragraph' ? '' : kind === 'quote' ? '> ' : `${'#'.repeat(kind)} `;
+    const old = text.slice(from, to).split('\n');
+    const next = old.map((line) => prefix + line.replace(/^ {0,3}(?:#{1,6}(?: |$)|> ?)/, ''));
+    const block = next.join('\n');
+    const first = (next[0] as string).length - (old[0] as string).length;
+    const last = block.length - (to - from);
+    return splice(text, from, to, block, Math.max(from, start + first), Math.max(from, end + last));
+  };
+
 /** `make(selection)` on lines of its own, with blank lines around it; `select` is within it. */
 const block =
   (make: (selected: string) => { body: string; select?: [number, number] }): Action =>

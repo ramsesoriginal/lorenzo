@@ -108,3 +108,41 @@ it('opens an empty text as one block to type into', async () => {
   await flush();
   expect(field()).not.toBeNull();
 });
+
+it('applies an action to the open block, opening one when none is', async () => {
+  const { blockKind } = await import('@lorenzo/lorenzoscript-editor');
+  textarea.value = 'One.\n\nTwo.';
+  const editor = createEditor({ textarea });
+  await flush();
+  key(blocks()[1] as HTMLElement, 'Enter');
+  editor.apply(blockKind('quote'));
+  expect(textarea.value).toBe('One.\n\n> Two.');
+});
+
+it('puts the focus back in the open block, its caret where it was', async () => {
+  textarea.value = 'One.\n\nTwo.';
+  const editor = createEditor({ textarea });
+  await flush();
+  key(blocks()[1] as HTMLElement, 'Enter');
+  const open = field() as HTMLTextAreaElement;
+  open.setSelectionRange(1, 2);
+  (document.activeElement as HTMLElement).blur();
+  editor.focus();
+  expect(document.activeElement).toBe(open);
+  expect([open.selectionStart, open.selectionEnd]).toEqual([1, 2]);
+});
+
+it('puts the caret at a source offset, in the block that holds it, after the text was set', async () => {
+  textarea.value = 'One.\n\nTwo.';
+  const editor = createEditor({ textarea });
+  await flush();
+  textarea.value = 'One.\n\nTwo, again.';
+  editor.select(11);
+  const open = field() as HTMLTextAreaElement;
+  expect(document.activeElement).toBe(open);
+  expect(open.value).toBe('Two, again.');
+  expect(open.selectionStart).toBe(5);
+  // Between the blocks: the end of the one before.
+  editor.select(5);
+  expect((field() as HTMLTextAreaElement).value).toBe('One.');
+});

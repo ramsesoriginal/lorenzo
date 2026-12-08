@@ -23,6 +23,7 @@ from lorenzo_api.exceptions import (
     ManuscriptMoveConflictError,
 )
 from lorenzo_api.manuscript_access import require_no_new_readers
+from lorenzo_api.manuscript_digests import payload_digests, require_unchanged
 from lorenzo_api.models import (
     Chapter,
     Edition,
@@ -73,6 +74,10 @@ class ExtractionAcknowledgement(BaseModel):
     operation_id: uuid.UUID
     source_id: uuid.UUID
     chapter_id: uuid.UUID
+
+
+class UndoneExtraction(ExtractionAcknowledgement):
+    version: str = Field(description="The source's version, for the next save or undo (ADR 0543).")
 
 
 class ExtractionCheckpoint(ExtractionAcknowledgement):
@@ -276,9 +281,12 @@ async def extract_elements(
     for row in (source, new):
         row.updated_at = datetime.now(UTC)
         row.updated_by = user.id
+    await session.flush()
     checkpoint_data = {
         "before": {str(id): [str(x) for x in ids]},
         "after": {str(id): [str(x) for x in after], str(target_id): [str(x) for x in selected]},
+        # What the moved texts were, for the undo to check (ADR 0543).
+        "digests": await payload_digests(session, taken),
     }
     if isinstance(body, ExtractScene):
         receipt = ManuscriptSceneExtraction(
@@ -380,11 +388,14 @@ async def undo_extraction(
     session: SessionDep,
     user: CurrentUser,
     if_match: Annotated[str | None, Header()] = None,
-) -> ExtractionAcknowledgement:
+) -> UndoneExtraction:
     """Puts an extracted Chapter's writing back where it was and removes the Chapter (ADR 0515).
 
-    For a Chapter or a Scene extraction by the caller, while the source is as the caller last read
-    it and the new Chapter or Scene is still exactly what the extraction made (ADR 0517).
+    For a Chapter or a Scene extraction by the caller (ADR 0517), while both outlines are as the
+    extraction left them and the texts it moved are unchanged: an edit to another text of the
+    source does not block it (ADR 0543). `If-Match` is optional; when it still matches the source,
+    the moved texts are not checked. An extraction recorded before its texts were needs
+    `If-Match`, as before. The answer carries the source's new version.
     """
     await author(session, tenant_id, user)
     source = await entry(session, tenant_id, id, user, lock=True)
@@ -407,7 +418,9 @@ async def undo_extraction(
         await authorize_information_edit(session, tenant_id=tenant_id, user=user, information=info)
     current = await result(session, tenant_id, id, user, response)
     response.headers["Cache-Control"] = "private, no-store"
-    require_version(if_match, current.version)
+    digests: dict[str, str] | None = receipt.checkpoint.get("digests")
+    if digests is None:
+        require_version(if_match, current.version)
     target = await result(session, tenant_id, target_id, user, Response())
     before = [uuid.UUID(x) for x in receipt.checkpoint["before"][str(id)]]
     after_source = [uuid.UUID(x) for x in receipt.checkpoint["after"][str(id)]]
@@ -419,6 +432,15 @@ async def undo_extraction(
     ] != after_target:
         raise ManuscriptMoveConflictError(
             detail="The page or the new Chapter changed since, so the extraction cannot be undone."
+        )
+    if digests is not None:
+        await require_unchanged(
+            session,
+            if_match,
+            current.version,
+            digests,
+            f"A text moved into the new {'Scene' if telling_id else 'Chapter'} was edited since, "
+            "so the extraction cannot be undone.",
         )
     target_info, target_payloads = await manuscript_payloads(
         session, tenant_id, target_id, lock=True
@@ -457,4 +479,9 @@ async def undo_extraction(
     await session.commit()
     await set_tenant_rls_context(session, tenant_id)
     del response.headers["ETag"]
-    return ExtractionAcknowledgement(operation_id=operation_id, source_id=id, chapter_id=target_id)
+    return UndoneExtraction(
+        operation_id=operation_id,
+        source_id=id,
+        chapter_id=target_id,
+        version=(await result(session, tenant_id, id, user, Response())).version,
+    )

@@ -1,7 +1,7 @@
 // The DOM layer (ADR 0106): enhances an existing <textarea> with a toolbar, keyboard
 // helpers, and a live preview. Every edit itself is a pure action from ./actions.
 import { parse, render as renderScript } from '@lorenzo/lorenzoscript';
-import { ACTIONS, type ActionName, type State } from './actions';
+import { ACTIONS, type Action, type ActionName, type State } from './actions';
 import { complete, completionContext } from './complete';
 import { findAll, replaceMatches } from './find';
 import { highlightSource } from './highlight';
@@ -35,6 +35,12 @@ export type EditorOptions = {
 
 export type Editor = {
   replaceSelection: (replacement: string) => void;
+  /** Run an action on the text and its selection, as a toolbar button does. */
+  apply: (action: Action) => void;
+  /** Put the focus back in the text, its selection as it was. */
+  focus: () => void;
+  /** Put the focus in the text with these characters of the source selected, as an undo does. */
+  select: (start: number, end?: number) => void;
   element: HTMLElement;
   refresh: () => Promise<void>;
   destroy: () => void;
@@ -102,6 +108,11 @@ export function createEditor(options: EditorOptions): Editor {
     textarea.setSelectionRange(next.start, next.end);
   }
 
+  // With no buttons, the bar is no toolbar: it holds the Write and Preview tabs, if any.
+  if (!toolbar.length) {
+    bar.removeAttribute('role');
+    bar.removeAttribute('aria-label');
+  }
   for (const tool of toolbar) {
     if (tool === '|') {
       bar.append(make('span', 'divider'));
@@ -437,6 +448,12 @@ export function createEditor(options: EditorOptions): Editor {
 
   return {
     element: root,
+    apply: (action) => apply(action(state())),
+    focus: () => textarea.focus(),
+    select(start, end = start) {
+      textarea.focus();
+      textarea.setSelectionRange(start, end);
+    },
     replaceSelection(replacement) {
       const current = state();
       const end = current.start + replacement.length;

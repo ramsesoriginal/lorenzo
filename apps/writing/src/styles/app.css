@@ -1,9 +1,10 @@
 /*
- * Writing's own arrangement of a work's page (ADR 0494, W2). Everything else is the brand's;
- * this sheet uses tokens only. The drawer is docked from 1100px, which the brand's one breakpoint
- * cannot say, so the page sets data-docked from the script and the sheet reads that.
+ * Writing's own arrangement of a work's page (ADRs 0494, 0536). Everything else is the brand's;
+ * this sheet uses tokens only. The rail is pinned from 1100px and Details from 1200px, which the
+ * brand's one breakpoint cannot say, so the page sets data attributes from the script and the
+ * sheet reads them.
  */
-[data-page] :is(.stack, .stack-tight, .page-head, .row) > p {
+[data-page] :is(.stack, .stack-tight, .work-head, .work-save, .row) > p {
   margin: 0;
 }
 
@@ -11,27 +12,234 @@
   overflow-wrap: anywhere;
 }
 
-.page-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
+/* One page per work (ADR 0536): the rail, then the page with its head. */
+.work {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
   gap: var(--space-4);
-  padding-bottom: var(--space-4);
-  border-bottom: 1px solid var(--border-subtle);
 }
 
+.work-rail {
+  position: sticky;
+  top: var(--space-2);
+  width: 16rem;
+  max-height: calc(100vh - 8rem);
+  overflow: auto;
+  padding: var(--space-2);
+  border-inline-end: 1px solid var(--border-subtle);
+  background: var(--surface-canvas);
+}
+
+.work:is([data-rail="closed"], [data-rail="none"]) .work-rail {
+  display: none;
+}
+
+/* Below 1100px the open rail is a sheet from the left, over a scrim. */
+.work[data-rail="sheet"] .work-rail {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-start: 0;
+  z-index: 21;
+  width: min(20rem, 86vw);
+  max-height: none;
+  border-inline-end: 1px solid var(--border-strong);
+}
+
+.work-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: color-mix(in srgb, var(--brand-ink) 32%, transparent);
+}
+
+.work-scrim[hidden] {
+  display: none;
+}
+
+.work-main {
+  min-width: 0;
+}
+
+/* The page head: back, Outline, the title, Write/Read and ⋯. Quiet, as wide as the page. */
+.work-head {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  margin-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-canvas);
+}
+
+.work-head .grow {
+  flex: 1;
+}
+
+.work-crumb {
+  min-height: var(--target-min);
+  max-width: 40%;
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--fs-meta);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.work-crumb:hover {
+  background: var(--fill-soft);
+  color: var(--text-primary);
+}
+
+.work-crumb[hidden] {
+  display: none;
+}
+
+/* Focus hides the chrome: only the text and its way out are left. */
+.work[data-focus] .work-rail,
+.work[data-focus] .work-scrim {
+  display: none;
+}
+
+/* The text, ink on paper, in one column of at most 720px. */
+.work-text {
+  max-width: 45rem;
+}
+
+/* The save status, and Save now beside it while something waits. */
+.work-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.work-title {
+  margin: 0;
+  font-family: var(--font-display);
+}
+
+.work-title:focus {
+  outline: none;
+}
+
+/* The rail's outline: Word's navigation pane, driven by keys (ADR 0536). */
+.rail-heading {
+  margin: var(--space-2) var(--space-2) var(--space-1);
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+
+.rail-tree {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The tree is flat: a row's depth, from its aria-level, is its indent. */
+.rail-item {
+  --level: 1;
+  padding-inline-start: calc(var(--space-3) * (var(--level) - 1));
+}
+
+.rail-item:focus {
+  outline: none;
+}
+
+.rail-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.25rem;
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border-radius: var(--radius-control);
+  color: var(--text-primary);
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.rail-row:hover {
+  background: var(--fill-soft);
+}
+
+.rail-row[aria-current="page"] {
+  background: var(--surface-muted);
+  font-weight: 500;
+}
+
+.rail-row .n {
+  min-width: 1.6em;
+  color: var(--text-tertiary);
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.rail-row .t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rail-row .w {
+  color: var(--text-tertiary);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+}
+
+.rail-item:focus-visible > .rail-row {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.rail-root {
+  font-family: var(--font-display);
+}
+
+.rail-row[data-drop="before"] {
+  border-top: 2px solid var(--text-primary);
+}
+
+.rail-row[data-drop="after"] {
+  border-bottom: 2px solid var(--text-primary);
+}
+
+.rail-row[data-drop="inside"] {
+  background: var(--surface-selected);
+}
+
+.rail-row[data-dragging] {
+  opacity: 0.4;
+}
+
+/* Details: a right pane from 1200px, a sheet below it, closed until asked for (ADR 0536). */
 .work-frame {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-6);
 }
 
+.work-frame:has(.side-drawer[data-docked="true"][data-open="true"]) {
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
+}
+
 .side-drawer {
   display: none;
 }
 
-.side-drawer[data-docked="true"] {
+.side-drawer[data-open="true"][data-docked="true"] {
   display: block;
   padding-inline-start: var(--space-4);
   border-inline-start: 1px solid var(--border-subtle);
@@ -41,29 +249,19 @@
   display: block;
   position: fixed;
   inset-inline: 0;
-  bottom: 0;
+  /* Above the docked formatting bar, which would otherwise cover its last controls. */
+  bottom: var(--docked-bar);
   /* Above the status bar and the tab bar (18), which would cover its last controls. */
   z-index: 19;
   max-height: 70vh;
   overflow-y: auto;
   padding: var(--space-4);
-  background: var(--fill-soft);
-  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-canvas);
+  border-top: 1px solid var(--border-strong);
 }
 
 .side-drawer > * + * {
   margin-top: var(--space-4);
-}
-
-.side-drawer[data-docked="true"] .side-close,
-.side-toggle[hidden] {
-  display: none;
-}
-
-@media (min-width: 721px) {
-  .work-frame:has(.side-drawer[data-docked="true"]) {
-    grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
-  }
 }
 
 /* The Live layout: formatted paragraphs, the open one a text area (ADR 0511). */
@@ -93,50 +291,83 @@
   resize: none;
 }
 
-/* The outline beside a work's pages (ADR 0494, W4). Pinned from 1100px by the script. */
-.outline-frame {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-6);
+/* The formatted field (ADR 0538): the open paragraph stays formatted, and a mark's markup shows
+   only while the caret touches it. Hidden markup is display: none, so it is not read either. */
+.ls-semilive-text {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  min-height: 1lh;
 }
 
-.outline-panel {
+.ls-semilive-text:focus-visible {
+  outline: none;
+}
+
+.ls-block-open:focus-within {
+  outline: 2px solid var(--focus-ring);
+}
+
+.ls-semilive-text .ls-mk {
+  color: var(--text-secondary);
+  font-weight: normal;
+  font-style: normal;
+}
+
+.ls-semilive-text [data-m]:not([data-open]) > .ls-mk {
   display: none;
 }
 
-.outline-panel[data-docked="true"],
-.outline-panel[data-open="true"] {
-  display: block;
+.ls-semilive-text [data-m="link"],
+.ls-semilive-text [data-m="image"] {
+  color: var(--action);
+  text-decoration: underline;
 }
 
-.outline-panel[data-docked="false"][data-open="true"] {
-  padding-bottom: var(--space-4);
-  border-bottom: 1px solid var(--border-subtle);
+.ls-semilive-text [data-m="footnote"]:not([data-open])::after {
+  content: attr(data-n);
 }
 
-.outline-tree ul {
-  margin: 0;
-  padding-inline-start: var(--space-4);
-  list-style: none;
+/* The formatting bar (ADR 0537): over a selection on a desktop, docked above the keyboard on a
+   phone, where toasts move up above it. The script sets --docked-bar to its height. */
+:root {
+  --docked-bar: 0px;
 }
 
-.outline-tree > ul {
-  padding-inline-start: 0;
+.selection-bar {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background: var(--surface-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
 }
 
-.outline-tree .row {
-  gap: var(--space-2);
-  align-items: center;
+.selection-bar[data-docked] {
+  inset-inline: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  border-radius: 0;
+  border-inline: 0;
+  border-bottom: 0;
 }
 
-.outline-tree [aria-current="page"] {
-  font-weight: 600;
+/* Toasts stand above the status bar; above the docked bar too, while it is there. */
+:root [data-shell-toasts] {
+  margin-bottom: calc(var(--space-2) + var(--docked-bar));
 }
 
-@media (min-width: 721px) {
-  .outline-frame[data-outline="true"]:has(.outline-panel[data-docked="true"]) {
-    grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr);
-  }
+/* One grip: on the part being worked in, or under the pointer (ADR 0536). It stays in the tab
+   order, and shows when it has the focus. */
+[data-payload]:not([data-current], :hover) [data-grip]:not(:focus-visible) {
+  opacity: 0;
+}
+
+/* No toolbar row in a text: the page's formatting bar is used instead. */
+.work-text .editor-toolbar:empty {
+  display: none;
 }
 
 /* A part dragged on the outline page, and where it would land (ADR 0494, W5). */
@@ -214,7 +445,7 @@ textarea.ls-hl-text {
     display: block;
     position: fixed;
     inset-inline: 0;
-    bottom: 0;
+    bottom: var(--docked-bar);
     z-index: 19;
     max-height: 80vh;
     overflow-y: auto;
@@ -222,19 +453,6 @@ textarea.ls-hl-text {
     background: var(--fill-soft);
     border-top: 1px solid var(--border-subtle);
   }
-}
-
-/* A Chapter dragged over a Chapter or Edition of the outline tree: it would be nested there. */
-.outline-tree [data-drop="into"] {
-  background: var(--fill-soft);
-}
-
-.outline-tree [data-drop="before"] {
-  border-top: 2px solid var(--border-subtle);
-}
-
-.outline-tree [data-drop="after"] {
-  border-bottom: 2px solid var(--border-subtle);
 }
 
 /* A card of a page: a bordered section with its own heading (ADR 0494, W6). */
@@ -246,4 +464,220 @@ details.card {
 
 details.card > summary {
   cursor: pointer;
+}
+
+/* Places drawn over the part (ADR 0536): History and compare, and Find in work. The part stays
+   open beneath, hidden. */
+.work-over[hidden] {
+  display: none;
+}
+
+.work-place {
+  max-width: 72rem;
+  padding-block: var(--space-4);
+}
+
+.work-place > h1 {
+  margin: 0;
+  font-family: var(--font-display);
+}
+
+.history-pick label,
+.find-option {
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.history-two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
+.history-column > h2 {
+  font-size: var(--fs-sub);
+}
+
+.history-block + .history-block {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* The source as written, its lines kept. */
+.history-p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: var(--fs-code);
+  border-radius: var(--radius-control);
+}
+
+.history-p:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Removed words struck through, added words underlined: not by colour alone. */
+.history-p del {
+  text-decoration: line-through;
+  color: var(--danger);
+  background: var(--danger-surface);
+}
+
+.history-p ins {
+  text-decoration: underline;
+  color: var(--success);
+  background: var(--success-surface);
+}
+
+.find-box .text-input {
+  flex: 1 1 16rem;
+}
+
+.find-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.find-hit {
+  display: grid;
+  gap: var(--space-1);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  text-align: start;
+  color: var(--text-primary);
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  font: inherit;
+  cursor: pointer;
+}
+
+.find-hit:hover,
+.find-hit:focus-visible {
+  background: var(--surface-muted);
+}
+
+.find-where {
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+}
+
+.find-words mark {
+  background: var(--surface-selected);
+  color: inherit;
+}
+
+@media (max-width: 720px) {
+  .history-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Read's notes: each chapter ends with its notes, numbered through it (ADR 0536). */
+.ls-content .read-notes {
+  margin-top: var(--space-5);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.875em;
+}
+
+.ls-content .read-notes > :is(h2, h3) {
+  margin-top: 0;
+  font-size: var(--fs-sub);
+}
+
+/* A note opened in place, beside the words it belongs to, and closed again by its number. */
+.ls-content .read-note-open {
+  display: inline;
+  margin-inline: var(--space-1);
+  padding: 0 var(--space-1);
+  border-inline-start: 2px solid var(--border-strong);
+  font-size: 0.875em;
+  color: var(--text-secondary);
+}
+
+/* Focus: the chrome is gone, Read's type one step larger, and one way out that fades in on any
+   pointer, touch or Tab, above the docked bar on a phone. */
+.work[data-focus] .ls-content {
+  font-size: 1.125em;
+}
+
+.work-leave {
+  position: fixed;
+  inset-inline-end: var(--space-4);
+  bottom: calc(var(--space-4) + var(--docked-bar));
+  z-index: 20;
+  opacity: 0;
+  transition: opacity var(--dur-med) var(--ease);
+}
+
+.work-leave[hidden] {
+  display: none;
+}
+
+.work-leave[data-awake],
+.work-leave:focus-visible {
+  opacity: 1;
+}
+
+/* Print: Read as it shows, and nothing else of the screen; each chapter starts a page. */
+@media print {
+  .skip-link,
+  :root [data-site-header][data-shell],
+  :root :has(> [data-shell-status]),
+  :root [data-shell-sheet],
+  .work .work-rail,
+  .work .work-scrim,
+  .work .work-head,
+  .work .work-leave,
+  .work .side-drawer,
+  .work[data-mode="read"] .work-body > :not(h1, article),
+  .read-note-open {
+    display: none;
+  }
+
+  .work-body,
+  .work-body .ls-content {
+    color: var(--brand-ink);
+    background: var(--brand-paper);
+  }
+
+  .work-body .ls-content > h2:not(:first-child) {
+    break-before: page;
+  }
+
+  .work-body .ls-content :is(h2, h3) {
+    break-after: avoid-page;
+  }
+}
+
+/* Home's first row: Continue where you stopped (RFC 0058 Q1). */
+.shelf-continue {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.shelf-continue:hover {
+  border-color: var(--border-strong);
+}
+
+.shelf-continue .grow {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.shelf-continue-name {
+  font-family: var(--font-display);
+  font-size: var(--fs-heading);
 }

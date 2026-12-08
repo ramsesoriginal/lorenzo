@@ -12,6 +12,7 @@ export type {
   PaletteOptions,
   Shell,
   ShellOptions,
+  StatusPart,
   StatusTone,
   StripState,
   SyncState,

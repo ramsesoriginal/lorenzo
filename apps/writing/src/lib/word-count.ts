@@ -50,7 +50,10 @@ export function readingCount(
   article: HTMLElement,
   passages: readonly HTMLElement[],
   context?: GoalContext,
+  /** The notes taken out of each passage to the end of its chapter, counted with it. */
+  notes: ReadonlyMap<HTMLElement, readonly Element[]> = new Map(),
 ) {
+  const withNotes = (passage: HTMLElement) => [passage, ...(notes.get(passage) ?? [])];
   const element = disclosure('Word count', true);
   const updateGoal = lengthGoal(element, context);
   const total = document.createElement('p');
@@ -68,7 +71,9 @@ export function readingCount(
       return;
     }
     const range = selected.getRangeAt(0);
-    const count = passages.reduce((sum, passage) => sum + words(prose(passage, range)), 0);
+    const count = passages
+      .flatMap(withNotes)
+      .reduce((sum, part) => sum + words(prose(part, range)), 0);
     const label = `Highlighted passage · ${amount(count)}`;
     if (selection.textContent !== label) selection.textContent = label;
   };
@@ -78,7 +83,9 @@ export function readingCount(
   element.addEventListener('toggle', () => {
     if (!element.open) return;
     counts ??= passages.map((passage) => {
-      const text = prose(passage);
+      const text = withNotes(passage)
+        .map((part) => prose(part))
+        .join(' ');
       return { text, count: words(text) };
     });
     updateGoal(counts.reduce((sum, item) => sum + item.count, 0));

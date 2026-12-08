@@ -1,7 +1,7 @@
 // The pure actions (ADR 0106). In each case `[…]` is the selection and `|` the cursor,
 // before and after: `he[llo]` selects "llo", `he|llo` has the cursor after "he".
 import { describe, expect, test } from 'vitest';
-import { ACTIONS, type Action, date, indent, newline, type State } from '../src';
+import { ACTIONS, type Action, blockKind, date, indent, newline, type State } from '../src';
 
 /** `text` without the character at `i`. */
 const cut = (text: string, i: number) => text.slice(0, i) + text.slice(i + 1);
@@ -49,6 +49,21 @@ describe('line prefixes', () => {
       ['# Ti|tle', '## Ti|tle'],
       ['### Ti|tle', 'Ti|tle'],
     ]);
+  });
+  describe('block kinds set every touched line, whatever it was', () => {
+    describe('heading 2', () =>
+      check(blockKind(2), [
+        ['Ti|tle', '## Ti|tle'],
+        ['# Ti|tle', '## Ti|tle'],
+        ['> Ti|tle', '## Ti|tle'],
+      ]));
+    describe('paragraph', () =>
+      check(blockKind('paragraph'), [
+        ['### Ti|tle', 'Ti|tle'],
+        ['> [a\n> b]', '[a\nb]'],
+        ['Ti|tle', 'Ti|tle'],
+      ]));
+    describe('quote', () => check(blockKind('quote'), [['## [a\nb]', '> [a\n> b]']]));
   });
   describe('bullets', () => {
     check(ACTIONS.bullets.run, [

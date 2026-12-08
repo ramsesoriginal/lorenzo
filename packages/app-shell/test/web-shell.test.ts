@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AppPage from '../src/AppPage.astro';
 import type { Shell, ShellOptions } from '../src/index';
-import { bindShell, initials, isCurrentPage, placeMenu } from '../src/index';
+import { bindShell, initials, isCurrentPage, openMenu, placeMenu } from '../src/index';
 import { createToastTimer } from '../src/toast-timer';
 
 const nav = [
@@ -249,6 +249,85 @@ describe('the status bar', () => {
     shell.statusBar({ sync: 'synced', syncedAt: new Date(2026, 10, 6, 19, 40) });
     expect(document.querySelector('[data-shell-sync-text]')?.textContent).toBe('Synced 19:40');
   });
+
+  describe('its parts (ADR 0541)', () => {
+    const parts = () => [...document.querySelectorAll<HTMLElement>('[data-shell-parts] > *')];
+
+    it('draws a part with onActivate as a quiet button, and one without as text, in order', async () => {
+      const shell = mount(await render());
+      const open = vi.fn();
+
+      expect((document.querySelector('[data-shell-parts]') as HTMLElement).hidden).toBe(true);
+      shell.statusBar({
+        parts: [
+          { id: 'words', text: '1,204 words', label: '1,204 words, open Count', onActivate: open },
+          { id: 'links', text: '3 links here', icon: 'link', phone: true },
+        ],
+      });
+      expect((document.querySelector('[data-shell-parts]') as HTMLElement).hidden).toBe(false);
+      const [words, links] = parts() as [HTMLElement, HTMLElement];
+
+      expect(parts().map((part) => part.textContent)).toEqual(['1,204 words', '3 links here']);
+      expect(words.tagName).toBe('BUTTON');
+      expect((words as HTMLButtonElement).type).toBe('button');
+      expect(words.getAttribute('aria-label')).toBe('1,204 words, open Count');
+      words.click();
+      expect(open).toHaveBeenCalledOnce();
+      expect(links.tagName).toBe('SPAN');
+      expect(links.querySelector('use')?.getAttribute('href')).toBe(
+        'https://brand.example/icons.svg#icon-link',
+      );
+      // Below the phone width only the parts flagged for it show.
+      expect(words.classList.contains('wide')).toBe(true);
+      expect(links.classList.contains('wide')).toBe(false);
+    });
+
+    it('does not use a label that does not start with the visible text', async () => {
+      const shell = mount(await render());
+
+      shell.statusBar({
+        parts: [{ id: 'words', text: '12 words', label: 'Open Count', onActivate() {} }],
+      });
+      expect(parts()[0]?.hasAttribute('aria-label')).toBe(false);
+    });
+
+    it('replaces the parts on each call, keeps a focused button, and clears with an empty list', async () => {
+      const shell = mount(await render());
+      const first = vi.fn();
+      const second = vi.fn();
+
+      shell.statusBar({
+        meta: 'kept',
+        parts: [{ id: 'words', text: '1 word', onActivate: first }],
+      });
+      const button = parts()[0] as HTMLElement;
+
+      button.focus();
+      shell.statusBar({
+        parts: [
+          { id: 'words', text: '2 words', onActivate: second },
+          { id: 'goal', text: 'Goal 10%' },
+        ],
+      });
+      expect(parts()[0]).toBe(button);
+      expect(document.activeElement).toBe(button);
+      expect(parts().map((part) => part.textContent)).toEqual(['2 words', 'Goal 10%']);
+      button.click();
+      expect(first).not.toHaveBeenCalled();
+      expect(second).toHaveBeenCalledOnce();
+
+      // A call that does not name the parts leaves them; meta still works beside them.
+      shell.statusBar({ sync: 'synced' });
+      expect(parts()).toHaveLength(2);
+      expect(document.querySelector('[data-shell-meta]')?.textContent).toBe('kept');
+
+      shell.statusBar({ parts: [{ id: 'goal', text: 'Goal 10%' }] });
+      expect(parts().map((part) => part.dataset.part)).toEqual(['goal']);
+      shell.statusBar({ parts: [] });
+      expect(parts()).toHaveLength(0);
+      expect((document.querySelector('[data-shell-parts]') as HTMLElement).hidden).toBe(true);
+    });
+  });
 });
 
 describe('the apps sheet', () => {
@@ -441,6 +520,26 @@ describe('the palette and the keys', () => {
       expect.arrayContaining(['Home', 'Sessions', 'Beings', 'Change theme', 'New being…']),
     );
     expect(palette.querySelector('.p-opt[aria-selected="true"]')).not.toBeNull();
+  });
+
+  it('asks a function for the commands each time it opens, a pinned one first', async () => {
+    const shell = mount(await render());
+    let last = 'Text split';
+
+    shell.palette({
+      commands: () => [{ id: 'w.undo', name: `Undo: ${last}`, pinned: true, run: () => {} }],
+    });
+    const first = () => {
+      press('k', { ctrlKey: true });
+      const palette = document.querySelector('dialog.palette') as HTMLDialogElement;
+      const text = palette.querySelector('.p-opt .grow')?.textContent;
+      palette.close();
+      return [palette.querySelector('.p-group')?.textContent, text];
+    };
+
+    expect(first()).toEqual(['Suggested', 'Undo: Text split']);
+    last = 'Moved to “Two”';
+    expect(first()).toEqual(['Suggested', 'Undo: Moved to “Two”']);
   });
 
   it('types to find, arrows to move, Enter to run, and remembers it', async () => {
@@ -717,6 +816,33 @@ describe('placing a menu', () => {
 
     expect(at.left).toBeGreaterThanOrEqual(8);
     expect(at.top).toBeGreaterThanOrEqual(8);
+  });
+});
+
+describe('a menu’s choices', () => {
+  it('marks one of a set as a radio and one on its own as a checkbox', async () => {
+    mount(await render());
+    const anchor = document.createElement('button');
+    document.body.append(anchor);
+    openMenu(
+      anchor,
+      [
+        { heading: 'Layout' },
+        { label: 'Source', checked: false, run() {} },
+        { label: 'Live', checked: true, run() {} },
+        { label: 'Show markup', checked: true, toggle: true, run() {} },
+      ],
+      { label: 'More', sprite: '/sprite.svg' },
+    );
+    const roles = [...document.querySelectorAll('.menu [role^="menuitem"]')].map((n) => [
+      n.getAttribute('role'),
+      n.getAttribute('aria-checked'),
+    ]);
+    expect(roles).toEqual([
+      ['menuitemradio', 'false'],
+      ['menuitemradio', 'true'],
+      ['menuitemcheckbox', 'true'],
+    ]);
   });
 });
 

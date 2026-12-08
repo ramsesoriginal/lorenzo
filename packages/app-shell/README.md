@@ -61,9 +61,12 @@ It draws a global bar over an app bar, the state strip, a status bar with the sy
 ```ts
 shell?.apps(registry); // the sheet: every deployed app by job (Play, World, Build, You), from GET /app-links
 shell?.statusBar({ sync: 'waiting', meta: '12 beings' }); // nothing is claimed until the app says something
+shell?.statusBar({ parts: [{ id: 'words', text: '1,204 words', onActivate: openCount }] }); // parts: text, or quiet buttons (ADR 0541)
 shell?.strip({ kind: 'conflict', text: 'Two edits met.', action: { label: 'Review', run } }); // null closes it
 shell?.notifications({ count: 3, href: hubUrl + '/notifications/' }); // the bell exists only when an app supplies this
 ```
+
+A status-bar part with `onActivate` is a quiet button, reached by Tab; without it, it is text. `label` names a short part for a screen reader and must start with its text. Below the phone width only the parts with `phone: true` show. Each call replaces the parts, `parts: []` clears them, and a call that does not name them leaves them. A part is never the only way to what it does.
 
 `AppPage` also takes `icon` (the app's icon in the web shell's header, an icon of the brand's sprite) and `lang` (`'en'` by default, or `'de'`: it sets `<html lang>` and the labels of the legal links).
 
@@ -75,7 +78,7 @@ The legal notice, the privacy policy and the support link ([ADR 0439](../../docs
 
 `shell.palette({ commands, entries, navigate })` ([ADR 0414](../../docs/adr/0414-the-palette-and-the-keyboard-model.md)) mounts one palette and the keys; without the call there are none, and the palette buttons in the header stay hidden.
 
-- **What it lists:** the apps by job from `apps(registry)` ("Go to", with their `G` chords), the shell's own actions (Home, Change theme, Switch library…, Show keyboard shortcuts) and the app's `commands`, which have the shape of [`palette-command.schema.json`](../../apps/brand/palette-command.schema.json) plus a `run`. **Entries across apps** come from the app's `entries(query)`: the shell does not know how to search; a late answer to an older query is ignored. Scopes (Everything, Entries, Apps, Actions) narrow with Tab; the last three opened are remembered in this browser.
+- **What it lists:** the apps by job from `apps(registry)` ("Go to", with their `G` chords), the shell's own actions (Home, Change theme, Switch library…, Show keyboard shortcuts) and the app's `commands`, which have the shape of [`palette-command.schema.json`](../../apps/brand/palette-command.schema.json) plus a `run`. **Entries across apps** come from the app's `entries(query)`: the shell does not know how to search; a late answer to an older query is ignored. Scopes (Everything, Entries, Apps, Actions) narrow with Tab; the last three opened are remembered in this browser. `commands` may be a function, asked each time the palette opens, for an entry whose name changes ("Undo: Text split"); a command marked `pinned` comes first when nothing is typed, under "Suggested", and in its own group otherwise.
 - **Keys:** Ctrl or Cmd K opens it (also in a field); `?` lists the shortcuts; `G` then H, S, B, I, C, M, W, O, R, A goes to Home or an app, L focuses the library switcher and T changes the theme. A key typed into a field is the field's. The single keys can be switched off in the `?` list (WCAG 2.1.4); the Ctrl and Cmd ones stay.
 - **Pure parts:** `search`, `matchRanges`, `nextScope`, `moveSelection` (`palette.ts`) and `createKeymap` (`keys.ts`) need no page and are tested without one; the dialog is `palette-ui.ts`.
 

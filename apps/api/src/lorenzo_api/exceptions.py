@@ -1852,3 +1852,18 @@ class ManuscriptExportError(UnprocessableProblem):
     """A selected manuscript cannot form a bounded export snapshot (ADR 0478)."""
 
     title = "This writing cannot be exported"
+
+
+class OutlineChangedError(ConflictProblem):
+    """GET .../writing/entries/{id}/texts with a cursor from a read whose outline or texts have
+    since changed: the pages already read no longer fit together, so the caller reads it again from
+    the first page (ADR 0542).
+    """
+
+    title = "The outline changed while it was being read"
+
+
+class InvalidOutlineCursorError(UnprocessableProblem):
+    """GET .../writing/entries/{id}/texts with a cursor this API did not give out (ADR 0542)."""
+
+    title = "Invalid outline cursor"

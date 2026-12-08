@@ -1,0 +1,90 @@
+// @vitest-environment jsdom
+import { parse, render } from '@lorenzo/lorenzoscript';
+import { expect, test } from 'vitest';
+import { gatherNotes, notesInPlace } from './read-notes';
+
+/** An article as Read assembles it: a section per text, a heading per part below the work. */
+function article(parts: (string | { heading: string })[]) {
+  const box = document.createElement('article');
+  box.className = 'ls-content';
+  for (const [k, part] of parts.entries()) {
+    if (typeof part === 'string') {
+      const section = document.createElement('section');
+      section.id = `element-${k}`;
+      section.innerHTML = render(parse(part), { externalImages: false });
+      box.append(section);
+    } else {
+      const heading = document.createElement('h2');
+      heading.textContent = part.heading;
+      box.append(heading);
+    }
+  }
+  document.body.replaceChildren(box);
+  return box;
+}
+
+const notesOf = (box: HTMLElement) =>
+  [...box.querySelectorAll('.read-notes')].map((notes) => ({
+    heading: notes.querySelector('h2, h3')?.textContent,
+    items: [...notes.querySelectorAll('li')].map((li) => li.textContent?.replace('↩', '').trim()),
+  }));
+
+test('each chapter ends with its notes, numbered through the chapter', () => {
+  const box = article([
+    'Before the first chapter.[^w]\n\n[^w]: A note of the work.',
+    { heading: 'One' },
+    'First text.[^a]\n\n[^a]: One a.',
+    'Second text.[^b] And again.[^x]\n\n[^b]: One b.\n\n[^x]: One c.',
+    { heading: 'Two' },
+    'Third text.[^a]\n\n[^a]: Two a.',
+  ]);
+  const taken = gatherNotes(box);
+  expect(notesOf(box)).toEqual([
+    { heading: 'Notes', items: ['A note of the work.'] },
+    { heading: 'Notes', items: ['One a.', 'One b.', 'One c.'] },
+    { heading: 'Notes', items: ['Two a.'] },
+  ]);
+  expect(box.querySelectorAll('.ls-footnotes')).toHaveLength(0);
+  // The references are numbered through the chapter, and each leads to its note and back.
+  const refs = [...box.querySelectorAll<HTMLAnchorElement>('sup.ls-fnref a')];
+  expect(refs.map((a) => a.textContent)).toEqual(['1', '1', '2', '3', '1']);
+  for (const ref of refs) {
+    const note = box.querySelector(ref.hash);
+    expect(note?.tagName).toBe('LI');
+    const back = note?.querySelector<HTMLAnchorElement>('.ls-backref');
+    expect(back?.hash).toBe(`#${ref.id}`);
+  }
+  const ids = [...box.querySelectorAll('[id]')].map((node) => node.id);
+  expect(new Set(ids).size).toBe(ids.length);
+  // What was taken out of each text, so that its words are still counted with it.
+  expect([...taken.values()].map((notes) => notes.length)).toEqual([1, 1, 2, 1]);
+  // A chapter's notes come before the next chapter's heading.
+  const two = [...box.children].findIndex((node) => node.textContent === 'Two');
+  expect(box.children[two - 1]?.className).toBe('read-notes');
+});
+
+test('a chapter without notes ends with nothing', () => {
+  const box = article([{ heading: 'Plain' }, 'No notes here.']);
+  gatherNotes(box);
+  expect(box.querySelector('.read-notes')).toBeNull();
+});
+
+test('a note number opens the note in place, and closes it again', () => {
+  const box = article(['The ford.[^f] The bridge.\n\n[^f]: *Shallow* at dawn.']);
+  gatherNotes(box);
+  notesInPlace(box);
+  const ref = box.querySelector<HTMLAnchorElement>('sup.ls-fnref a') as HTMLAnchorElement;
+  ref.click();
+  const open = box.querySelector('.read-note-open');
+  expect(open?.getAttribute('role')).toBe('note');
+  expect(open?.textContent).toBe('Shallow at dawn.');
+  expect(open?.querySelector('em')?.textContent).toBe('Shallow');
+  expect(open?.querySelector('.ls-backref')).toBeNull();
+  expect(ref.getAttribute('aria-expanded')).toBe('true');
+  expect(ref.getAttribute('aria-controls')).toBe(open?.id);
+  // The note at the end stays where it is.
+  expect(box.querySelectorAll('.read-notes li')).toHaveLength(1);
+  ref.click();
+  expect(box.querySelector('.read-note-open')).toBeNull();
+  expect(ref.getAttribute('aria-expanded')).toBe('false');
+});

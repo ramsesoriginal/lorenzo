@@ -1,4 +1,4 @@
-"""Private acknowledgements for lossless paragraph splits (ADR 0346)."""
+"""Private acknowledgements for lossless paragraph splits (ADRs 0346, 0543)."""
 
 import uuid
 
@@ -26,3 +26,6 @@ class ManuscriptSplit(Base):
     actor_id: Mapped[CreatedBy]
     created_at: Mapped[CreatedAt]
     request_hash: Mapped[str]
+    # What each text was once split, for the undo to check (ADR 0543); none on older receipts.
+    first_digest: Mapped[str | None]
+    second_digest: Mapped[str | None]
