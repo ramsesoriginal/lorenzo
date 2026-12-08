@@ -309,6 +309,7 @@ ADD_INFORMATION_KNOWER: Op[InformationOut] = Op(
     "add_information_knower",
     "PUT",
     f"{_TENANT}/information/{{information_id}}/knowers/{{knower_entity_id}}",
+    request_type="KnowerBody",
     response_type="InformationOut",
 )
 LIST_ITEM_INSTANCES: Op[PageItemInstanceOut] = Op(
