@@ -547,6 +547,40 @@ async function manuscript(
     void saveTitle(title.value);
   });
 
+  // The title is renamed where it is, as the prototype's is: Enter or leaving it keeps the new
+  // name, Escape puts the old one back. Its name stays its words, not "Title".
+  heading.contentEditable = 'plaintext-only';
+  heading.spellcheck = true;
+  heading.title = 'The title: type to rename';
+  let named = scene.name;
+  heading.addEventListener('focus', () => {
+    named = heading.textContent ?? '';
+  });
+  // Typed in, the title undoes its own typing; untouched, Ctrl+Z is the page's (work-page.ts).
+  heading.addEventListener('input', () => {
+    heading.dataset.edited = '';
+  });
+  heading.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      heading.blur();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      heading.textContent = named;
+      heading.blur();
+    }
+  });
+  heading.addEventListener('blur', () => {
+    delete heading.dataset.edited;
+    const typed = (heading.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (!typed) heading.textContent = named;
+    else if (typed !== named) {
+      named = typed;
+      void saveTitle(typed);
+    }
+  });
+
   details.append(
     title,
     rename,
@@ -932,12 +966,30 @@ async function manuscript(
       textLabel: 'Manuscript',
       loadFile,
       blocks: {
+        // The parts below this one, listed after its text and before the last Add.
+        tail: page.parts(),
         // Grouped under Move, Make, and Readers and versions, each entry with its keys (ADR 0536).
+        // Add, between parts and at the end, offers text, a picture, and what the page can place
+        // here: a chapter, or a Scene (the prototype's "+ Add").
         openMenu: (anchor, items) =>
-          openMenu(anchor, groupedMenu(paragraphMoves(anchor, items).filter((i) => !i.disabled)), {
-            label: 'Block options',
-            sprite: `${BRANDING_CSS_URL}/icons.svg`,
-          }),
+          anchor.hasAttribute('data-gap')
+            ? openMenu(
+                anchor,
+                [
+                  ...items.map((item) => ({
+                    label: item.label === 'Add text' ? 'Text' : 'Picture…',
+                    icon: item.label === 'Add text' ? 'edit' : 'picture',
+                    run: item.run,
+                  })),
+                  ...(page.adds().length ? [{ separator: true as const }, ...page.adds()] : []),
+                ],
+                { label: 'Add', sprite: `${BRANDING_CSS_URL}/icons.svg` },
+              )
+            : openMenu(
+                anchor,
+                groupedMenu(paragraphMoves(anchor, items).filter((i) => !i.disabled)),
+                { label: 'Block options', sprite: `${BRANDING_CSS_URL}/icons.svg` },
+              ),
         extraItems: (payload, caret) => [
           ...(payload.kind === 'description'
             ? [

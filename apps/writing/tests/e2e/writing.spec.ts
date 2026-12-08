@@ -4,10 +4,10 @@ import { type Browser, expect, type Page, test } from '@playwright/test';
 import { apiAs, ok, refreshTokenFor } from './support/api.ts';
 import { API_URL, REFRESH_TOKEN_KEY, SITE_URL } from './support/env.ts';
 
-/** The plus after the last part of a page, where "Add text" and "Add picture" are. */
+/** The plus after the last part of a page, whose menu adds Text, a Picture or a chapter. */
 async function addTextAtEnd(page: Page) {
   await page.getByRole('button', { name: 'Add a block here' }).last().click();
-  await page.getByRole('menuitem', { name: 'Add text' }).click();
+  await page.getByRole('menuitem', { name: 'Text', exact: true }).click();
 }
 
 /** The signed-in writer's API client for each page `world` opens, for the helpers below. */
@@ -72,8 +72,68 @@ async function more(page: Page, item: string) {
   await page.getByRole('menu').getByText(item, { exact: true }).click();
 }
 
-/** The work's outline and its settings, a place on the page reached from ⋯ (ADR 0536). */
-const outlineSettings = (page: Page) => more(page, 'Contents and numbering…');
+/** The work's numbering, contents and Editions, a place on the page reached from ⋯ (ADR 0536). */
+const outlineSettings = async (page: Page) => {
+  // The menu offers what the part on the page has: it is shown first.
+  await expect(page.getByRole('button', { name: 'Block options' }).first()).toBeVisible();
+  await more(page, 'Contents and numbering…');
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Contents and numbering', exact: true }),
+  ).toBeVisible();
+};
+
+/** A setting of Contents and numbering is saved as it is changed; its status says when. */
+const settingSaved = (page: Page) => expect(page.locator('.settings-status')).toHaveText('Saved');
+
+/** An item of the menu of the rail's row for `name`; the row's ⋯ shows on hover. */
+async function rowMenu(page: Page, name: string, item: string | RegExp) {
+  const row = railRow(page, name);
+  await row.hover();
+  await row.locator('.more').click();
+  // An item's name ends with its keys, as "Move up Alt ↑".
+  await page.getByRole('menuitem', { name: item }).first().click();
+}
+
+/**
+ * Add a chapter named `name` and open it: at the end of the book, from its row's ⋯, or inside the
+ * part shown, from its Add menu. It opens as "Untitled chapter" with its title selected, to type.
+ */
+async function addChapter(page: Page, name: string, where: 'book' | 'here' = 'book') {
+  if (where === 'book') {
+    const top = page.locator('.rail-root');
+    await top.hover();
+    await top.locator('.more').click();
+    await page.getByRole('menuitem', { name: 'Add a chapter', exact: true }).click();
+  } else {
+    await page.getByRole('button', { name: 'Add a block here' }).last().click();
+    await page.getByRole('menuitem', { name: /^A chapter( inside this one)?$/ }).click();
+  }
+  const title = page.getByRole('heading', { level: 1, name: 'Untitled chapter', exact: true });
+  // The chapter is made, the outline read again and the new page drawn: a while on a busy runner.
+  await expect(title).toBeFocused({ timeout: 20000 });
+  await page.keyboard.type(name);
+  await page.keyboard.press('Enter');
+  await expect(railRow(page, name)).toBeVisible();
+}
+
+/** Place what was written elsewhere at the end of the part shown, from its Add menu. */
+async function placeHere(page: Page, kind: 'chapter' | 'scene', name: string) {
+  await page.getByRole('button', { name: 'Add a block here' }).last().click();
+  await page
+    .getByRole('menuitem', {
+      name: kind === 'chapter' ? 'A chapter you wrote before…' : 'A Scene from elsewhere…',
+      exact: true,
+    })
+    .click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('searchbox').fill(name);
+  await dialog.getByRole('button', { name: 'Find', exact: true }).click();
+  await dialog
+    .getByRole('list', { name: 'Found' })
+    .getByRole('button', { name, exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+}
 
 /**
  * Details is a context helper, closed until asked for with Ctrl+Alt+I or from ⋯ (ADR 0536). The
@@ -110,15 +170,8 @@ async function bookWith(page: Page, tenant: string, names: string[]) {
   await startAs(page, 'book', 'One page book');
   const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
   await expect(text).toBeVisible();
-  await outlineSettings(page);
   for (const name of names) {
-    await page.getByLabel('New chapter title').fill(name);
-    await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
-    await expect(railRow(page, name)).toBeVisible();
-  }
-  for (const name of names) {
-    await railRow(page, name).click();
-    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    await addChapter(page, name);
     await text.fill(`${name} words here.`);
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
   }
@@ -509,7 +562,7 @@ test('a long manuscript keeps the caret and saves without replacing the editor',
 test('a Book has nested Chapters, mixed reading order and independent Editions', async ({
   browser,
 }) => {
-  test.setTimeout(90000);
+  test.setTimeout(150000);
   const { page, context, tenant } = await world(browser);
   try {
     await page.goto(`/?tenant=${tenant.id}`);
@@ -518,41 +571,40 @@ test('a Book has nested Chapters, mixed reading order and independent Editions',
     await manuscript.fill('Before departure.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     const firstEdition = new URL(page.url()).searchParams.get('entry');
-    await outlineSettings(page);
-    await page.getByLabel('New chapter title').fill('Departure');
-    await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
-    await page.getByRole('link', { name: 'Departure', exact: true }).click();
+    // The book's row adds a chapter at its end; the Add menu of a chapter adds one inside it.
+    await addChapter(page, 'Departure');
     await manuscript.fill('The boat left.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
-    await outlineSettings(page);
-    await page.getByLabel('New chapter title').fill('At the shore');
-    await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
-    await page.getByRole('link', { name: 'At the shore', exact: true }).click();
+    await addChapter(page, 'At the shore', 'here');
     await manuscript.fill('A light remained.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
-    await page.goto(`/?tenant=${tenant.id}&entry=${firstEdition}&view=outline`);
-    await page.getByRole('button', { name: 'Up: Departure', exact: true }).click();
-    await expect(page.locator('ol > li').first()).toContainText('Departure');
-    // Removing a Chapter preserves its subtree, which can be found and placed again.
-    await page.getByRole('button', { name: 'Remove from outline', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'Departure', exact: true })).toHaveCount(0);
-    await page.getByText('Place an existing Chapter', { exact: true }).click();
-    await page.getByLabel('Find a Chapter', { exact: true }).fill('Departure');
-    await page.getByRole('button', { name: 'Find Chapters', exact: true }).click();
-    await page.getByRole('button', { name: 'Departure', exact: true }).click();
-    await page.getByRole('button', { name: 'Up: Departure', exact: true }).click();
-    await expect(page.locator('ol > li').first()).toContainText('Departure');
+    // The book's page lists its parts under its own text.
+    await railRow(page, 'Journeys').click();
+    await expect(page.getByRole('list', { name: 'In this part' }).getByRole('button')).toHaveText([
+      /Departure/,
+    ]);
+    // The first part moves up past the book's own text: the reading order mixes them.
+    await rowMenu(page, 'Departure', 'Move up');
+    await expect(
+      page.getByRole('status').filter({ hasText: 'before the text' }).first(),
+    ).toBeVisible();
+    // Taking a Chapter out keeps it and what is in it, and it can be placed again.
+    await rowMenu(page, 'Departure', 'Take out of the outline (keeps the text)');
+    await expect(railRow(page, 'Departure')).toHaveCount(0);
+    await railRow(page, 'Journeys').click();
+    await placeHere(page, 'chapter', 'Departure');
+    await expect(railRow(page, 'At the shore')).toBeVisible();
+    await rowMenu(page, 'Departure', 'Move up');
     await page.screenshot({ path: test.info().outputPath('outline-desktop.png'), fullPage: true });
     await page.getByRole('button', { name: 'Read', exact: true }).click();
     await expect(page.locator('article')).toHaveText(
       /Departure.*The boat left.*At the shore.*A light remained.*Before departure\./s,
     );
-    await outlineSettings(page);
-    await page.getByText('Editions', { exact: true }).click();
-    await page.getByLabel('New edition title').fill('Revised edition');
-    await page.getByRole('button', { name: 'Create independent edition', exact: true }).click();
+    await rowMenu(page, 'Journeys', 'Editions…');
+    await page.getByLabel('Name of the new edition').fill('Revised edition');
+    await page.getByRole('button', { name: 'Make another edition', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Revised edition', exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'Departure', exact: true }).click();
+    await railRow(page, 'Departure').click();
     await expect(manuscript).toHaveValue('The boat left.');
     await manuscript.fill('The boat waited.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
@@ -589,17 +641,11 @@ test('reusing a Scene keeps tellings independent and supports a viewpoint biogra
     await startAs(page, 'book', 'River book');
     await expect(page.getByRole('heading', { name: 'River book', exact: true })).toBeVisible();
     const edition = new URL(page.url()).searchParams.get('entry');
-    await outlineSettings(page);
     for (let n = 0; n < 2; n++) {
-      await page.getByText('Use a Scene', { exact: true }).click();
-      await page.getByLabel('Find a Scene', { exact: true }).fill('Across the water');
-      await page.getByRole('button', { name: 'Find Scenes', exact: true }).click();
-      await page.getByRole('button', { name: 'Across the water', exact: true }).click();
-      await expect(page.getByRole('link', { name: 'Across the water', exact: true })).toHaveCount(
-        n + 1,
-      );
+      await placeHere(page, 'scene', 'Across the water');
+      await expect(railRow(page, 'Across the water')).toHaveCount(n + 1);
     }
-    await page.getByRole('link', { name: 'Across the water', exact: true }).first().click();
+    await railRow(page, 'Across the water').first().click();
     await expect(page.locator('article')).toContainText('The river remembers.');
     // A telling that uses the Scene's manuscript has its Details on the page, not in a drawer.
     await page.getByText('Details', { exact: true }).click();
@@ -778,47 +824,46 @@ test('move a Chapter into another Chapter, promote it and recover an unassigned 
     await startAs(page, 'book', 'Moving book');
     await expect(page.getByRole('heading', { name: 'Moving book', exact: true })).toBeVisible();
     const edition = new URL(page.url()).searchParams.get('entry');
-    await outlineSettings(page);
-    for (const title of ['Arrival', 'Departure']) {
-      await page.getByLabel('New chapter title').fill(title);
-      await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
-      await expect(page.getByRole('link', { name: title, exact: true })).toBeVisible();
-    }
-    await page.getByRole('link', { name: 'Arrival', exact: true }).click();
-    const arrival = new URL(page.url()).searchParams.get('entry');
+    for (const title of ['Arrival', 'Departure']) await addChapter(page, title);
+    await railRow(page, 'Arrival').click();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Arrival', exact: true }),
+    ).toBeVisible();
     await page
       .getByRole('textbox', { name: 'Manuscript', exact: true })
       .fill('The harbour is quiet.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
-    await page.goto(`/?tenant=${tenant.id}&entry=${edition}&view=outline`);
-    await page.getByLabel('Move: Arrival', { exact: true }).click();
-    await page.getByLabel('Destination for Arrival').fill('Departure');
-    await page.getByRole('button', { name: 'Find destination', exact: true }).click();
-    await page.getByRole('button', { name: 'Departure', exact: true }).click();
-    await page.getByRole('button', { name: 'Move here', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'Arrival', exact: true })).toHaveCount(0);
-    await page.getByRole('link', { name: 'Departure', exact: true }).click();
-    await outlineSettings(page);
-    await page.getByLabel('Move: Arrival', { exact: true }).click();
-    await page.getByRole('button', { name: 'Promote one level', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'Arrival', exact: true })).toHaveCount(0);
-    await page.goto(`/?tenant=${tenant.id}&entry=${edition}&view=outline`);
-    await page.getByLabel('Move: Arrival', { exact: true }).click();
-    await page.getByRole('button', { name: 'Make unassigned', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'Arrival', exact: true })).toHaveCount(0);
-    await page.goto(`/?tenant=${tenant.id}&entry=${arrival}&view=outline`);
-    await page.getByLabel('Move: Arrival', { exact: true }).click();
-    await page.getByLabel('Destination for Arrival').fill('Moving book');
-    await page.getByRole('button', { name: 'Find destination', exact: true }).click();
-    await page.getByRole('button', { name: 'Moving book', exact: true }).click();
+    const level = (n: number) =>
+      page.locator(`.rail-item[aria-level="${n}"]`, { hasText: 'Arrival' });
+    // A row's ⋯ moves it elsewhere: into another chapter or book, up a level, or out on its own.
+    await rowMenu(page, 'Arrival', 'Move to another book…');
+    let dialog = page.getByRole('dialog', { name: 'Move “Arrival” elsewhere' });
+    await dialog.getByLabel('Destination for Arrival').fill('Departure');
+    await dialog.getByRole('button', { name: 'Find destination', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Departure', exact: true }).click();
     await page.screenshot({ path: test.info().outputPath('move-desktop.png'), fullPage: true });
+    await dialog.getByRole('button', { name: 'Move here', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(level(3)).toBeVisible();
+    await rowMenu(page, 'Arrival', 'Move to another book…');
+    dialog = page.getByRole('dialog', { name: 'Move “Arrival” elsewhere' });
+    await dialog.getByRole('button', { name: 'Promote one level', exact: true }).click();
+    await expect(level(2)).toBeVisible();
+    await rowMenu(page, 'Arrival', 'Move to another book…');
+    dialog = page.getByRole('dialog', { name: 'Move “Arrival” elsewhere' });
     await page.setViewportSize({ width: 390, height: 844 });
     expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
       [],
     );
     await page.screenshot({ path: test.info().outputPath('move-phone.png'), fullPage: true });
-    await page.getByRole('button', { name: 'Move here', exact: true }).click();
-    await expect(page.getByLabel('Destination for Arrival')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Make unassigned', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(railRow(page, 'Arrival')).toHaveCount(0);
+    // On its own it can be placed again, from the Add menu of the book's page.
+    await railRow(page, 'Moving book').click();
+    await placeHere(page, 'chapter', 'Arrival');
+    await expect(railRow(page, 'Arrival')).toBeVisible();
     await page.goto(`/?tenant=${tenant.id}&entry=${edition}&view=read`);
     await expect(page.locator('article')).toContainText('The harbour is quiet.');
   } finally {
@@ -826,7 +871,7 @@ test('move a Chapter into another Chapter, promote it and recover an unassigned 
   }
 });
 
-test('extract complete prose and a child into a Chapter without changing the reading', async ({
+test('prose becomes a Chapter and the chapter after it nests inside, the reading unchanged', async ({
   browser,
 }) => {
   test.setTimeout(120000);
@@ -838,52 +883,61 @@ test('extract complete prose and a child into a Chapter without changing the rea
     const prose = 'A **whole** passage[^a].\n\n[^a]: The local footnote stays.';
     await manuscript.fill(prose);
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
-    const edition = new URL(page.url()).searchParams.get('entry');
-    await outlineSettings(page);
-    await page.getByLabel('New chapter title').fill('The crossing');
-    await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
-    await page.getByRole('link', { name: 'The crossing', exact: true }).click();
+    await addChapter(page, 'The crossing');
     await manuscript.fill('The boat reached the shore.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     await openDetails(page);
     await page.getByText('Word count', { exact: true }).click();
     await page.getByText('Writing session', { exact: true }).click();
     await page.getByRole('button', { name: 'Start session', exact: true }).click();
-    await page.goto(`/?tenant=${tenant.id}&entry=${edition}&view=outline`);
-    await page.getByText('Extract a Chapter', { exact: true }).click();
-    await page.getByLabel('First element', { exact: true }).selectOption('0');
-    await page.getByLabel('Last element', { exact: true }).selectOption('1');
-    await page.getByLabel('Extracted chapter title', { exact: true }).fill('At sea');
+    // The book's prose becomes a Chapter from the selection bar, and the chapter after it goes
+    // inside the new one, from the rail: the reading is the same.
+    await railRow(page, 'Collected journeys').click();
+    await expect(manuscript).toHaveValue(prose);
+    await page.getByRole('button', { name: 'Block options' }).first().click();
+    await page.getByRole('menuitem', { name: 'Select this block' }).click();
+    await page
+      .getByRole('region', { name: 'Selected blocks' })
+      .getByRole('button', { name: 'Make a Chapter' })
+      .click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Title').fill('At sea');
     await page.screenshot({
       path: test.info().outputPath('extraction-desktop.png'),
       fullPage: true,
     });
+    await dialog.getByRole('button', { name: 'Make a Chapter' }).click();
+    await expect(railRow(page, 'At sea')).toBeVisible();
+    await rowMenu(page, 'The crossing', 'Nest under the one above');
+    await expect(
+      page.locator('.rail-item[aria-level="3"]', { hasText: 'The crossing' }),
+    ).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
       [],
     );
     await page.screenshot({ path: test.info().outputPath('extraction-phone.png'), fullPage: true });
-    await page.getByRole('button', { name: 'Extract Chapter', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'At sea', exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'The crossing', exact: true })).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole('button', { name: 'Read', exact: true }).click();
-    await expect(page.locator('article')).toContainText('The local footnote stays.');
-    await expect(page.locator('article')).toContainText('The boat reached the shore.');
-    await outlineSettings(page);
-    await page.getByRole('link', { name: 'At sea', exact: true }).click();
+    await expect(page.locator('article')).toHaveText(
+      /At sea.*A whole passage.*The local footnote stays.*The crossing.*The boat reached the shore/s,
+    );
+    await page.getByRole('button', { name: 'Write', exact: true }).click();
+    await railRow(page, 'At sea').click();
     await expect(manuscript).toHaveValue(prose);
+    // Moving words is not writing them: the session counts none of them.
     await openDetails(page);
     await page.getByText('Word count', { exact: true }).click();
     await page.getByText('Writing session', { exact: true }).click();
     await expect(page.getByText('Session progress · 0 words', { exact: true })).toBeVisible();
-    await outlineSettings(page);
-    await expect(page.getByRole('link', { name: 'The crossing', exact: true })).toBeVisible();
   } finally {
     await context.close();
   }
 });
 
-test('split saved prose safely and extract its second part into a Chapter', async ({ browser }) => {
+test('split saved prose between sections and make its second part a Chapter', async ({
+  browser,
+}) => {
   test.setTimeout(120000);
   const { page, context, tenant } = await world(browser);
   try {
@@ -895,46 +949,44 @@ test('split saved prose safely and extract its second part into a Chapter', asyn
     const second = '# Dusk';
     await manuscript.fill(first + second);
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
-    await outlineSettings(page);
-    await page.getByText('Split text', { exact: true }).click();
-    const savedText = page.getByRole('textbox', { name: 'Text to split', exact: true });
-    await expect(savedText).toHaveValue(first + second);
-    await savedText.focus();
-    await savedText.evaluate((element: HTMLTextAreaElement) => {
+    // A split falls between whole sections, never inside a list: the block menu says so.
+    await manuscript.evaluate((element: HTMLTextAreaElement) => {
       element.setSelectionRange(element.value.indexOf('  Still'), element.value.indexOf('  Still'));
     });
-    await page.getByRole('button', { name: 'Choose section', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Split here', exact: true })).toBeHidden();
-    await expect(page.getByRole('status').filter({ hasText: 'Keep lists' })).toBeVisible();
-    await savedText.focus();
-    // Edge scrolls a readonly textarea on Ctrl+End without moving its selection.
-    // Set the selected location explicitly, as for the rejected list boundary above.
-    await savedText.evaluate((element: HTMLTextAreaElement) => {
+    await page.getByRole('button', { name: 'Block options' }).first().click();
+    await page.getByRole('menuitem', { name: 'Split at the cursor' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'never inside a list' })).toBeVisible();
+    await manuscript.evaluate((element: HTMLTextAreaElement) => {
       element.setSelectionRange(element.value.length, element.value.length);
     });
-    await page.getByRole('button', { name: 'Choose section', exact: true }).click();
-    await expect(
-      page.getByRole('status').filter({ hasText: 'The second text block will begin:' }),
-    ).toContainText(second);
+    await page.getByRole('button', { name: 'Block options' }).first().click();
+    await page.getByRole('menuitem', { name: 'Split at the cursor' }).click();
+    const secondText = page.getByRole('textbox', { name: 'Text 2', exact: true });
+    await expect(secondText).toHaveValue(second);
+    await expect(manuscript).toHaveValue(first);
     await page.screenshot({ path: test.info().outputPath('split-desktop.png'), fullPage: true });
+    // The second text becomes a Chapter of its own.
+    await page.getByRole('button', { name: 'Block options' }).nth(1).click();
+    await page.getByRole('menuitem', { name: 'Select this block' }).click();
+    await page
+      .getByRole('region', { name: 'Selected blocks' })
+      .getByRole('button', { name: 'Make a Chapter' })
+      .click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Title').fill('A new beginning');
+    await dialog.getByRole('button', { name: 'Make a Chapter' }).click();
+    await expect(railRow(page, 'A new beginning')).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
       [],
     );
     await page.screenshot({ path: test.info().outputPath('split-phone.png'), fullPage: true });
-    await page.getByRole('button', { name: 'Split here', exact: true }).click();
-    await expect(page.getByText('Split text', { exact: true })).toHaveCount(2);
-    await page.getByText('Extract a Chapter', { exact: true }).click();
-    await page.getByLabel('First element', { exact: true }).selectOption('1');
-    await page.getByLabel('Last element', { exact: true }).selectOption('1');
-    await page.getByLabel('Extracted chapter title', { exact: true }).fill('A new beginning');
-    await page.getByRole('button', { name: 'Extract Chapter', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'A new beginning', exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole('button', { name: 'Read', exact: true }).click();
     await expect(page.locator('article')).toContainText('A local note.');
     await expect(page.locator('article')).toContainText('Dusk');
-    await outlineSettings(page);
-    await page.getByRole('link', { name: 'A new beginning', exact: true }).click();
+    await page.getByRole('button', { name: 'Write', exact: true }).click();
+    await railRow(page, 'A new beginning').click();
     await expect(manuscript).toHaveValue(second);
   } finally {
     await context.close();
@@ -957,10 +1009,7 @@ test('join adjacent Chapters and follow the preserved source to its stable secti
       ['Dawn', 'The first **account**.'],
       ['Dusk', 'The second account[^a].\n\n[^a]: A local note.'],
     ]) {
-      await page.goto(`/?tenant=${tenant.id}&entry=${edition}&view=outline`);
-      await page.getByLabel('New chapter title').fill(name);
-      await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
-      await page.getByRole('link', { name, exact: true }).click();
+      await addChapter(page, name);
       await expect(text).toBeVisible();
       const entryId = new URL(page.url()).searchParams.get('entry');
       if (!entryId) throw new Error('The Chapter address is missing.');
@@ -980,8 +1029,8 @@ test('join adjacent Chapters and follow the preserved source to its stable secti
         },
       }),
     );
-    await page.goto(`/?tenant=${tenant.id}&entry=${edition}&view=outline`);
-    await page.getByText('Join with previous', { exact: true }).click();
+    await page.goto(`/?tenant=${tenant.id}&entry=${edition}`);
+    await rowMenu(page, 'Dusk', 'Join with the one above…');
     await expect(page.getByRole('button', { name: 'Join chapters', exact: true })).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('join-desktop.png'), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
@@ -990,7 +1039,8 @@ test('join adjacent Chapters and follow the preserved source to its stable secti
     );
     await page.screenshot({ path: test.info().outputPath('join-phone.png'), fullPage: true });
     await page.getByRole('button', { name: 'Join chapters', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'Dusk', exact: true })).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(railRow(page, 'Dusk')).toHaveCount(0);
     await page.goto(`/?tenant=${tenant.id}&entry=${ids[1]}`);
     await expect(text).toHaveCount(0);
     await expect(page.getByText('Keep this source note.', { exact: true })).toBeVisible();
@@ -1025,10 +1075,7 @@ test('join a Chapter into its parent without moving the surrounding prose', asyn
     if (!parent) throw new Error('The Edition address is missing.');
     await text.fill('Before the encounter.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
-    await page.goto(`/?tenant=${tenant.id}&entry=${parent}&view=outline`);
-    await page.getByLabel('New chapter title').fill('Encounter');
-    await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
-    await page.getByRole('link', { name: 'Encounter', exact: true }).click();
+    await addChapter(page, 'Encounter');
     await expect(text).toBeVisible();
     const source = new URL(page.url()).searchParams.get('entry');
     await text.fill('Inside the encounter.');
@@ -1070,8 +1117,9 @@ test('join a Chapter into its parent without moving the surrounding prose', asyn
         body: { elements: [...original.elements.map((e) => e.id), after.id] },
       }),
     );
-    await page.goto(`/?tenant=${tenant.id}&entry=${parent}&view=outline`);
-    await page.getByText('Join into parent', { exact: true }).click();
+    // The first chapter's "one above" is the book it is in.
+    await page.goto(`/?tenant=${tenant.id}&entry=${parent}`);
+    await rowMenu(page, 'Encounter', 'Join with the one above…');
     await expect(page.getByRole('button', { name: 'Join chapters', exact: true })).toBeVisible();
     await page.screenshot({
       path: test.info().outputPath('parent-join-desktop.png'),
@@ -1086,7 +1134,8 @@ test('join a Chapter into its parent without moving the surrounding prose', asyn
       fullPage: true,
     });
     await page.getByRole('button', { name: 'Join chapters', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'Encounter', exact: true })).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(railRow(page, 'Encounter')).toHaveCount(0);
     await page.goto(`/?tenant=${tenant.id}&entry=${source}`);
     await expect(text).toHaveCount(0);
     await page
@@ -1125,9 +1174,18 @@ test('extract a reusable Scene and make its second telling independent', async (
     await expect(page.getByRole('button', { name: 'Block options' }).last()).toBeVisible();
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     const edition = new URL(page.url()).searchParams.get('entry');
-    await outlineSettings(page);
-    await page.getByText('Extract a Scene', { exact: true }).click();
-    await page.getByLabel('Extracted scene title', { exact: true }).fill('At the crossing');
+    // The text and the picture become a Scene, from the selection.
+    for (const at of ['first', 'last'] as const) {
+      await page.getByRole('button', { name: 'Block options' })[at]().click();
+      await page.getByRole('menuitem', { name: 'Select this block' }).click();
+    }
+    await expect(page.getByText('2 blocks selected')).toBeVisible();
+    await page
+      .getByRole('region', { name: 'Selected blocks' })
+      .getByRole('button', { name: 'Make a Scene' })
+      .click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Title').fill('At the crossing');
     await page.screenshot({
       path: test.info().outputPath('scene-extraction-desktop.png'),
       fullPage: true,
@@ -1141,14 +1199,13 @@ test('extract a reusable Scene and make its second telling independent', async (
       path: test.info().outputPath('scene-extraction-phone.png'),
       fullPage: true,
     });
-    await page.getByRole('button', { name: 'Extract Scene', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'At the crossing', exact: true })).toHaveCount(1);
-    await page.getByText('Use a Scene', { exact: true }).click();
-    await page.getByLabel('Find a Scene', { exact: true }).fill('At the crossing');
-    await page.getByRole('button', { name: 'Find Scenes', exact: true }).click();
-    await page.getByRole('button', { name: 'At the crossing', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'At the crossing', exact: true })).toHaveCount(2);
-    await page.getByRole('link', { name: 'At the crossing', exact: true }).last().click();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await dialog.getByRole('button', { name: 'Make a Scene' }).click();
+    await expect(railRow(page, 'At the crossing')).toHaveCount(1);
+    // The same Scene, told again: from the Add menu, found by its name.
+    await placeHere(page, 'scene', 'At the crossing');
+    await expect(railRow(page, 'At the crossing')).toHaveCount(2);
+    await railRow(page, 'At the crossing').last().click();
     await expect(page.locator('article')).toContainText('The river remembers.');
     await page.getByRole('button', { name: 'Make independent', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Block options' }).last()).toBeVisible();
@@ -1182,7 +1239,7 @@ test('a Carrier inherits several forms and reads selected writing alongside its 
     await manuscript.fill('A note on this binding.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     const carrier = new URL(page.url()).searchParams.get('entry');
-    await outlineSettings(page);
+    await more(page, 'Form and covered writing…');
     for (const name of ['Vellum', 'Coptic']) {
       await page.getByText('Carrier form', { exact: true }).click();
       await page.getByText('Carrier prototypes', { exact: true }).click();
@@ -1224,7 +1281,7 @@ test('a Carrier inherits several forms and reads selected writing alongside its 
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     await page.goto(`/?tenant=${tenant.id}&entry=${carrier}&view=read`);
     await expect(page.locator('article')).toContainText('The river changed.');
-    await outlineSettings(page);
+    await more(page, 'Form and covered writing…');
     await page.getByRole('button', { name: 'Remove coverage', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Remove coverage', exact: true })).toHaveCount(0);
     await page.goto(`/?tenant=${tenant.id}&entry=${scene}`);
@@ -1271,40 +1328,50 @@ test('Chapter numbering follows the outline without changing titles', async ({ b
     };
     await arrange(edition, [first.id, second.id]);
     await arrange(first.id, [nested.id]);
-    await page.goto(`/?tenant=${tenant.id}&entry=${edition}&view=outline`);
-    await page.getByLabel('Number Chapters', { exact: true }).check();
-    await page.getByRole('combobox', { name: 'Number style', exact: true }).selectOption('roman');
-    await page.getByRole('button', { name: 'Add level', exact: true }).click();
-    const levelTwo = page.getByRole('group', { name: 'Level 2', exact: true });
-    await levelTwo.getByLabel('Number style').selectOption('alphabetic_lower');
-    await page.getByRole('button', { name: 'Save numbering', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'I Departure', exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'II Arrival', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Up: Arrival', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'I Arrival', exact: true })).toBeVisible();
+    await page.goto(`/?tenant=${tenant.id}&entry=${edition}`);
+    await outlineSettings(page);
+    await page
+      .getByRole('combobox', { name: 'Style: Chapters', exact: true })
+      .selectOption('roman');
+    await settingSaved(page);
+    await page
+      .getByRole('combobox', { name: 'Style: Inside chapters', exact: true })
+      .selectOption('alphabetic_lower');
+    await settingSaved(page);
+    await expect(page.getByText('Example: II, II.a', { exact: true })).toBeVisible();
+    const numbered = (name: string) =>
+      page.getByRole('treeitem', { name: new RegExp(`^${name},`) });
+    await expect(numbered('I Departure')).toBeVisible();
+    await expect(numbered('II Arrival')).toBeVisible();
+    await rowMenu(page, 'Arrival', 'Move up');
+    await expect(numbered('I Arrival')).toBeVisible();
     await page.getByRole('button', { name: 'Read', exact: true }).click();
     // The Read page assembles the whole outline, which a busy runner can take a while over.
     await expect(page.getByRole('heading', { name: 'II.a The ferry', exact: true })).toBeVisible({
       timeout: 20000,
     });
-    await page.goto(`/?tenant=${tenant.id}&entry=${first.id}&view=outline`);
-    await page.getByLabel('Use this number (optional)', { exact: true }).fill('5');
-    await page.getByRole('button', { name: 'Save numbering', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'V Departure', exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'V.a The ferry', exact: true })).toBeVisible();
+    await page.goto(`/?tenant=${tenant.id}&entry=${first.id}`);
+    await outlineSettings(page);
+    const own = page.getByLabel('Use this number', { exact: true });
+    await own.fill('5');
+    await own.press('Tab');
+    await settingSaved(page);
+    await expect(numbered('V Departure')).toBeVisible();
+    await expect(numbered('V\\.a The ferry')).toBeVisible();
     await page.screenshot({
       path: test.info().outputPath('numbering-desktop.png'),
       fullPage: true,
     });
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole('button', { name: 'Save numbering', exact: true })).toBeVisible();
+    await expect(own).toBeVisible();
     expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
       [],
     );
     await fits(page);
     await page.screenshot({ path: test.info().outputPath('numbering-phone.png'), fullPage: true });
+    await page.setViewportSize({ width: 1280, height: 720 });
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'V Departure', exact: true })).toBeVisible();
+    await expect(numbered('V Departure')).toBeVisible();
     const unchanged = await ok(
       api.GET('/tenants/{tenant_id}/writing/entries/{id}', {
         params: { path: { tenant_id: tenant.id, id: first.id } },
@@ -1368,22 +1435,20 @@ test('structural contents link Chapters while special Chapters keep authored tex
       }),
     );
     const outline = async (id: string) => {
-      await page.goto(`/?tenant=${tenant.id}&entry=${id}&view=outline`);
-      await expect(page.locator('details.card > summary', { hasText: /^Contents$/ })).toBeVisible();
+      await page.goto(`/?tenant=${tenant.id}&entry=${id}`);
+      await outlineSettings(page);
     };
-    // The save is done when its button is usable again: reading before that shows the old settings.
-    const saveContents = async () => {
-      const save = page.getByRole('button', { name: 'Save contents settings', exact: true });
-      await save.click();
-      // The button is disabled while the settings are saved, and gone or usable again when they are.
-      await expect(
-        page.getByRole('button', { name: 'Save contents settings', exact: true, disabled: true }),
-      ).toHaveCount(0);
+    // A text setting is saved when it is left, as any change is.
+    const type = async (label: string, value: string) => {
+      const input = page.getByLabel(label, { exact: true });
+      await input.fill(value);
+      await input.press('Tab');
+      await settingSaved(page);
     };
     await outline(edition);
-    await page.getByLabel('Show contents before the manuscript').check();
-    await page.getByLabel('Contents label template').fill('{title}');
-    await saveContents();
+    await page.getByLabel('Show a contents list at the start').check();
+    await settingSaved(page);
+    await type('Each line', '{title}');
     await page.getByRole('button', { name: 'Read', exact: true }).click();
     let navigation = page.getByRole('navigation', { name: 'Contents', exact: true });
     await expect(navigation.getByRole('link')).toHaveText([
@@ -1396,31 +1461,27 @@ test('structural contents link Chapters while special Chapters keep authored tex
     await expect(page).toHaveURL(new RegExp(`#element-${nested.id}$`));
     await expect(page.locator(`#element-${nested.id}`)).toBeInViewport();
     await outline(chapter.id);
-    await page.getByLabel('Include in contents', { exact: true }).uncheck();
-    await saveContents();
+    await page.getByLabel('List it in the contents', { exact: true }).uncheck();
+    await settingSaved(page);
     await outline(guide.id);
-    await page
-      .getByRole('combobox', { name: 'Chapter type', exact: true })
-      .selectOption('contents');
-    await page.getByLabel('Include in contents', { exact: true }).uncheck();
-    await saveContents();
+    await page.getByRole('combobox', { name: 'What it is', exact: true }).selectOption('contents');
+    await settingSaved(page);
+    await page.getByLabel('List it in the contents', { exact: true }).uncheck();
+    await settingSaved(page);
     await outline(glossary.id);
-    await page
-      .getByRole('combobox', { name: 'Chapter type', exact: true })
-      .selectOption('glossary');
-    await saveContents();
+    await page.getByRole('combobox', { name: 'What it is', exact: true }).selectOption('glossary');
+    await settingSaved(page);
     await outline(edition);
-    await page.getByLabel('Show contents before the manuscript').uncheck();
-    await page.getByLabel('Chapter levels to include').fill('1');
-    await saveContents();
+    await page.getByLabel('Show a contents list at the start').uncheck();
+    await settingSaved(page);
+    await type('Levels it lists', '1');
     await page.getByRole('button', { name: 'Read', exact: true }).click();
     navigation = page.getByRole('navigation', { name: 'Contents', exact: true });
     await expect(navigation.getByRole('link')).toHaveText(['Glossary']);
     await expect(page.locator('article')).toContainText('Ferry: a boat crossing the river.');
     await outline(edition);
-    await page.getByLabel('Chapter levels to include').fill('3');
-    await page.getByLabel('Contents label template').fill('<b>{title}</b>');
-    await saveContents();
+    await type('Levels it lists', '3');
+    await type('Each line', '<b>{title}</b>');
     await page.getByRole('button', { name: 'Read', exact: true }).click();
     await expect(navigation.getByRole('link')).toHaveText(['<b>Ferry</b>', '<b>Glossary</b>']);
     await expect(navigation.locator('b')).toHaveCount(0);
@@ -2538,9 +2599,8 @@ test("composition updates preserve stable elements and protect another tab's dra
       fullPage: true,
     });
     await reviewPage.getByRole('button', { name: 'Apply selected updates' }).click();
-    await expect(
-      reviewPage.getByRole('link', { name: 'Extracted passage', exact: true }),
-    ).toBeVisible({ timeout: 15000 });
+    // The page reloads with the outline as updated; on a phone the outline is a closed sheet.
+    await expect(railRow(reviewPage, 'Extracted passage')).toHaveCount(1, { timeout: 15000 });
     const after = await ok(
       api.GET('/tenants/{tenant_id}/writing/entries/{id}', {
         params: { path: { tenant_id: tenant.id, id: local } },
@@ -2941,7 +3001,7 @@ test('blocks move by Alt and the arrow keys, are selected, and become a Chapter'
     );
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     await page.getByRole('button', { name: 'Add a block here' }).first().click();
-    await page.getByRole('menuitem', { name: 'Add text' }).click();
+    await page.getByRole('menuitem', { name: 'Text', exact: true }).click();
     await expect(page.getByRole('textbox', { name: /^(Manuscript|Text \d)$/ })).toHaveCount(3);
     await page.getByRole('button', { name: 'Block options' }).nth(1).click();
     await page.getByRole('menuitem', { name: 'Remove text' }).click();
@@ -2959,8 +3019,7 @@ test('blocks move by Alt and the arrow keys, are selected, and become a Chapter'
     await dialog.getByLabel('Title').fill('Carved out');
     await dialog.getByRole('button', { name: 'Make a Chapter' }).click();
     await expect(page.getByText('1 block selected')).toHaveCount(0);
-    await outlineSettings(page);
-    await expect(page.getByRole('link', { name: 'Carved out', exact: true })).toBeVisible();
+    await expect(railRow(page, 'Carved out')).toBeVisible();
   } finally {
     await context.close();
   }
@@ -3107,10 +3166,7 @@ test('the outline is a rail beside a Book’s pages and a sheet below 1100px', a
   try {
     await page.goto(`/?tenant=${tenant.id}`);
     await startAs(page, 'book', 'Tree book');
-    await outlineSettings(page);
-    await page.getByLabel('New chapter title').fill('First chapter');
-    await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
-    await page.getByRole('link', { name: 'First chapter', exact: true }).click();
+    await addChapter(page, 'First chapter');
     // The rail: the outline beside the page from 1100px, with the part on the page marked.
     const tree = page.getByRole('tree', { name: 'Outline' });
     await expect(tree).toBeVisible();
@@ -3132,28 +3188,19 @@ test('the outline is a rail beside a Book’s pages and a sheet below 1100px', a
   }
 });
 
-test('a reorder can be undone from the outline page', async ({ browser }) => {
+test('a reorder can be undone from the outline', async ({ browser }) => {
   test.setTimeout(120000);
   const { page, context, tenant } = await world(browser);
   try {
     await page.goto(`/?tenant=${tenant.id}`);
     await startAs(page, 'book', 'Undo book');
-    await outlineSettings(page);
-    for (const name of ['One', 'Two']) {
-      await page.getByLabel('New chapter title').fill(name);
-      await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
-      await expect(
-        page.getByRole('link', { name: new RegExp(`^(\\d+\\.? )?${name}$`) }).first(),
-      ).toBeVisible();
-    }
-    const chapters = page
-      .locator('ol > li')
-      .filter({ has: page.getByRole('link', { name: /One|Two/ }) });
-    await expect(chapters.first()).toContainText('One');
-    await page.getByRole('button', { name: /^Down: One/ }).click();
-    await expect(chapters.first()).toContainText('Two');
-    await page.getByRole('button', { name: 'Undo', exact: true }).click();
-    await expect(chapters.first()).toContainText('One');
+    for (const name of ['One', 'Two']) await addChapter(page, name);
+    const chapters = page.locator('.rail-item[aria-level="2"] .t');
+    await expect(chapters).toHaveText(['One', 'Two']);
+    await rowMenu(page, 'One', 'Move down');
+    await expect(chapters).toHaveText(['Two', 'One']);
+    await undoToast(page, 'Moved “One” down').click();
+    await expect(chapters).toHaveText(['One', 'Two']);
   } finally {
     await context.close();
   }
@@ -3684,7 +3731,98 @@ test('a work is renamed from its page head', async ({ browser }) => {
   }
 });
 
-test('a part dragged on the outline page lands where it is dropped, and can be undone', async ({
+test('a book is named from its crumb, its chapter titled in place, and deleted keeping it', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { page, context, tenant } = await world(browser);
+  try {
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'book', 'Untitled book');
+    const crumb = page.locator('.work-crumb');
+    await expect(page.getByRole('button', { name: 'Block options' })).toBeVisible();
+    // A book not named yet offers it, even beside the rail.
+    await expect(crumb.getByText('Name it', { exact: true })).toBeVisible();
+    await crumb.click();
+    const dialog = page.getByRole('dialog', { name: 'Name this book' });
+    await dialog.getByRole('textbox').fill('Named at last');
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(crumb).toHaveText('Named at last');
+    await expect(railRow(page, 'Named at last')).toBeVisible();
+
+    // A chapter's title is written on its page, as its text is.
+    await addChapter(page, 'Kept chapter');
+    const title = page.getByRole('heading', { level: 1, name: 'Kept chapter', exact: true });
+    await title.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('Kept still');
+    await page.keyboard.press('Enter');
+    await expect(railRow(page, 'Kept still')).toBeVisible();
+
+    // Closed, the outline gives its room back: the page is centred in the window, not squeezed.
+    const text = page.locator('.work-text');
+    await page.getByRole('button', { name: 'Outline', exact: true }).click();
+    await expect(page.getByRole('tree', { name: 'Outline' })).toBeHidden();
+    const box = await text.boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThan(600);
+    expect(Math.abs((box?.x ?? 0) + (box?.width ?? 0) / 2 - 640)).toBeLessThan(40);
+    await page.getByRole('button', { name: 'Outline', exact: true }).click();
+    await expect(page.getByRole('tree', { name: 'Outline' })).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1, name: 'Kept still' })).toBeVisible();
+    await page.goto(`/?tenant=${tenant.id}`);
+    await expect(page.getByRole('link', { name: 'Named at last', exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Named at last', exact: true }).click();
+    await more(page, 'Delete this book…');
+    const sure = page.getByRole('dialog', { name: 'Delete “Named at last”?' });
+    await expect(sure).toContainText('The chapter in it is kept, on its own on Home');
+    await sure.getByRole('button', { name: 'Delete the book', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Write a book', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Named at last', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Kept still', exact: true })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+/**
+ * Drag the part `dragged` onto the rail's row `target`, at its top edge, its middle or its bottom
+ * edge: from the list of parts on the page, or from its own row of the rail. The native drag
+ * events, driven directly.
+ */
+async function dragOnto(
+  page: Page,
+  dragged: string,
+  target: string,
+  at: 'top' | 'middle' | 'bottom',
+  options: { alt?: boolean; from?: 'page' | 'rail' } = {},
+) {
+  const source =
+    options.from === 'rail'
+      ? railRow(page, dragged)
+      : page.locator('.work-part').filter({ hasText: new RegExp(`${dragged}`) });
+  await expect(source).toHaveCount(1);
+  const onto = page
+    .locator('.rail-row')
+    .filter({ has: page.locator('.t', { hasText: new RegExp(`^${target}$`) }) })
+    .or(page.locator('a.rail-row', { hasText: new RegExp(`^${target}$`) }));
+  await expect(onto).toHaveCount(1);
+  const data = await page.evaluateHandle(() => new DataTransfer());
+  await source.dispatchEvent('dragstart', { dataTransfer: data });
+  const box = await onto.boundingBox();
+  if (!box) throw new Error(`${target} is not shown`);
+  const y = { top: box.y + 1, middle: box.y + box.height / 2, bottom: box.y + box.height - 1 }[at];
+  const event = { dataTransfer: data, clientY: y, altKey: options.alt ?? false };
+  await onto.dispatchEvent('dragover', event);
+  await onto.dispatchEvent('drop', event);
+}
+
+/** The names of the rail's rows at `level`, in their order. */
+const railNames = (page: Page, level: number) =>
+  page.locator(`.rail-item[aria-level="${level}"] > .rail-row .t`);
+
+test('a part dragged from its parent’s page onto the rail lands there, and can be undone', async ({
   browser,
 }) => {
   test.setTimeout(120000);
@@ -3692,41 +3830,16 @@ test('a part dragged on the outline page lands where it is dropped, and can be u
   try {
     await page.goto(`/?tenant=${tenant.id}`);
     await startAs(page, 'book', 'Drag book');
-    await expect(page.getByRole('heading', { name: 'Drag book' })).toBeVisible();
-    await outlineSettings(page);
-    for (const name of ['One', 'Two']) {
-      await page.getByLabel('New chapter title').fill(name);
-      await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
-      await expect(page.getByRole('button', { name: new RegExp(`^Drag: ${name}`) })).toBeVisible();
-    }
-    const chapters = page
-      .locator('ol > li')
-      .filter({ has: page.getByRole('link', { name: /One|Two/ }) });
-    await expect(chapters.first()).toContainText('One');
-    // The native drag events, driven directly.
-    await page.evaluate(() => {
-      const items = [...document.querySelectorAll('ol > li')].filter((li) =>
-        /One|Two/.test(li.textContent ?? ''),
-      );
-      const [one, two] = items as HTMLElement[];
-      const data = new DataTransfer();
-      one?.dispatchEvent(new DragEvent('dragstart', { dataTransfer: data, bubbles: true }));
-      const box = two?.getBoundingClientRect();
-      two?.dispatchEvent(
-        new DragEvent('dragover', {
-          dataTransfer: data,
-          bubbles: true,
-          cancelable: true,
-          clientY: (box?.bottom ?? 0) - 1,
-        }),
-      );
-      two?.dispatchEvent(
-        new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }),
-      );
-    });
-    await expect(chapters.first()).toContainText('Two');
-    await page.getByRole('button', { name: 'Undo', exact: true }).click();
-    await expect(chapters.first()).toContainText('One');
+    for (const name of ['One', 'Two']) await addChapter(page, name);
+    await railRow(page, 'Drag book').click();
+    await expect(page.getByRole('list', { name: 'In this part' }).getByRole('button')).toHaveCount(
+      2,
+    );
+    await dragOnto(page, 'One', 'Two', 'bottom');
+    await expect(railNames(page, 2)).toHaveText(['Two', 'One']);
+    await expect(page.locator('.work-part .grow')).toHaveText(['Two', 'One']);
+    await undoToast(page, 'Moved “One”').click();
+    await expect(railNames(page, 2)).toHaveText(['One', 'Two']);
   } finally {
     await context.close();
   }
@@ -3738,36 +3851,10 @@ test('a Chapter dropped on a rail row is nested there', async ({ browser }) => {
   try {
     await page.goto(`/?tenant=${tenant.id}`);
     await startAs(page, 'book', 'Nest book');
-    await expect(page.getByRole('heading', { name: 'Nest book' })).toBeVisible();
-    await outlineSettings(page);
-    for (const name of ['Dawn', 'Dusk']) {
-      await page.getByLabel('New chapter title').fill(name);
-      await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
-      await expect(page.getByRole('button', { name: new RegExp(`^Drag: ${name}`) })).toBeVisible();
-    }
-    await page.reload();
-    await expect(railRow(page, 'Dawn')).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Drag: Dusk/ })).toBeVisible();
-    await page.evaluate(() => {
-      const item = [...document.querySelectorAll('ol > li')].find((li) =>
-        /Dusk/.test(li.textContent ?? ''),
-      ) as HTMLElement;
-      const target = [...document.querySelectorAll<HTMLElement>('.rail-row')].find(
-        (row) => row.querySelector('.t')?.textContent === 'Dawn',
-      ) as HTMLElement;
-      const box = target.getBoundingClientRect();
-      const data = new DataTransfer();
-      item.dispatchEvent(new DragEvent('dragstart', { dataTransfer: data, bubbles: true }));
-      const middle = {
-        dataTransfer: data,
-        bubbles: true,
-        cancelable: true,
-        clientY: box.top + box.height / 2,
-      };
-      target.dispatchEvent(new DragEvent('dragover', middle));
-      target.dispatchEvent(new DragEvent('drop', middle));
-    });
-    await expect(page.getByRole('button', { name: /^Drag: Dusk/ })).toHaveCount(0);
+    for (const name of ['Dawn', 'Dusk']) await addChapter(page, name);
+    await railRow(page, 'Nest book').click();
+    await dragOnto(page, 'Dusk', 'Dawn', 'middle');
+    await expect(page.locator('.work-part .grow')).toHaveText(['Dawn']);
     // In the rail, Dusk is a row inside Dawn now, one level deeper, straight after it.
     const dawn = page.getByRole('treeitem', { name: /^[\d.]+ Dawn, / });
     await expect(dawn).toHaveAttribute('aria-level', '2');
@@ -3787,43 +3874,14 @@ test('a Chapter dropped on the edge of a rail row lands before it', async ({ bro
   try {
     await page.goto(`/?tenant=${tenant.id}`);
     await startAs(page, 'book', 'Edge book');
-    await expect(page.getByRole('heading', { name: 'Edge book' })).toBeVisible();
-    const edition = new URL(page.url()).searchParams.get('entry');
-    const outline = `/?tenant=${tenant.id}&entry=${edition}&view=outline`;
-    await page.goto(outline);
-    for (const name of ['Dawn', 'Dusk']) {
-      await page.getByLabel('New chapter title').fill(name);
-      await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
-      await expect(page.getByRole('button', { name: new RegExp(`^Drag: ${name}`) })).toBeVisible();
-    }
-    await page.getByRole('link', { name: 'Dawn', exact: true }).first().click();
-    await outlineSettings(page);
-    await page.getByLabel('New chapter title').fill('Inner');
-    await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
-    await expect(page.getByRole('button', { name: /^Drag: Inner/ })).toBeVisible();
-    await page.goto(outline);
-    await expect(railRow(page, 'Inner')).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Drag: Dusk/ })).toBeVisible();
-    await page.evaluate(() => {
-      const item = [...document.querySelectorAll('ol > li')].find((li) =>
-        /Dusk/.test(li.textContent ?? ''),
-      ) as HTMLElement;
-      const target = [...document.querySelectorAll<HTMLElement>('.rail-row')].find(
-        (row) => row.querySelector('.t')?.textContent === 'Inner',
-      ) as HTMLElement;
-      const box = target.getBoundingClientRect();
-      const data = new DataTransfer();
-      item.dispatchEvent(new DragEvent('dragstart', { dataTransfer: data, bubbles: true }));
-      const at = { dataTransfer: data, bubbles: true, cancelable: true, clientY: box.top + 1 };
-      target.dispatchEvent(new DragEvent('dragover', at));
-      target.dispatchEvent(new DragEvent('drop', at));
-    });
-    await expect(page.getByRole('button', { name: /^Drag: Dusk/ })).toHaveCount(0);
-    await page.getByRole('link', { name: 'Dawn', exact: true }).first().click();
-    await outlineSettings(page);
-    const rows = page.locator('ol > li').filter({ has: page.getByRole('link') });
-    await expect(rows.first()).toContainText('Dusk');
-    await expect(rows.nth(1)).toContainText('Inner');
+    for (const name of ['Dawn', 'Dusk']) await addChapter(page, name);
+    await railRow(page, 'Dawn').click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Dawn' })).toBeVisible();
+    await addChapter(page, 'Inner', 'here');
+    await railRow(page, 'Edge book').click();
+    await dragOnto(page, 'Dusk', 'Inner', 'top');
+    await expect(railNames(page, 3)).toHaveText(['Dusk', 'Inner']);
+    await expect(railNames(page, 2)).toHaveText(['Dawn']);
   } finally {
     await context.close();
   }
@@ -3835,61 +3893,15 @@ test('the rail reorders within a parent and joins on an Alt drop', async ({ brow
   try {
     await page.goto(`/?tenant=${tenant.id}`);
     await startAs(page, 'book', 'Tree book');
-    await expect(page.getByRole('heading', { name: 'Tree book' })).toBeVisible();
-    const edition = new URL(page.url()).searchParams.get('entry');
-    const outline = `/?tenant=${tenant.id}&entry=${edition}&view=outline`;
-    await page.goto(outline);
-    for (const name of ['Dawn', 'Dusk', 'Dune']) {
-      await page.getByLabel('New chapter title').fill(name);
-      await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
-      await expect(page.getByRole('button', { name: new RegExp(`^Drag: ${name}`) })).toBeVisible();
-    }
-    await page.goto(outline);
-    await page.getByRole('link', { name: 'Dusk', exact: true }).first().click();
+    for (const name of ['Dawn', 'Dusk']) await addChapter(page, name);
     await page.getByRole('textbox', { name: 'Manuscript', exact: true }).fill('Dusk words.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
-    const drop = async (dragged: string, target: string, where: 'top' | 'middle', alt = false) => {
-      await page.goto(outline);
-      await expect(
-        page.getByRole('button', { name: new RegExp(`^Drag: ${dragged}`) }),
-      ).toBeVisible();
-      await expect(railRow(page, target)).toBeVisible();
-      await page.evaluate(
-        ([dragged, target, where, alt]) => {
-          const item = [...document.querySelectorAll('ol > li')].find((li) =>
-            (li.textContent ?? '').includes(dragged as string),
-          ) as HTMLElement;
-          const row = [...document.querySelectorAll<HTMLElement>('.rail-row')].find(
-            (line) => line.querySelector('.t')?.textContent === target,
-          ) as HTMLElement;
-          const box = row.getBoundingClientRect();
-          const data = new DataTransfer();
-          item.dispatchEvent(new DragEvent('dragstart', { dataTransfer: data, bubbles: true }));
-          const at = {
-            dataTransfer: data,
-            bubbles: true,
-            cancelable: true,
-            altKey: alt as boolean,
-            clientY: box.top + (where === 'top' ? 1 : box.height / 2),
-          };
-          row.dispatchEvent(new DragEvent('dragover', at));
-          row.dispatchEvent(new DragEvent('drop', at));
-        },
-        [dragged, target, where, alt] as const,
-      );
-    };
-    await drop('Dune', 'Dawn', 'top');
-    await expect(
-      page
-        .locator('ol > li')
-        .filter({ has: page.getByRole('link', { name: /Dawn|Dusk|Dune/ }) })
-        .first(),
-    ).toContainText('Dune', { timeout: 15000 });
-    await drop('Dusk', 'Dawn', 'middle', true);
+    await addChapter(page, 'Dune');
+    await dragOnto(page, 'Dune', 'Dawn', 'top', { from: 'rail' });
+    await expect(railNames(page, 2)).toHaveText(['Dune', 'Dawn', 'Dusk'], { timeout: 15000 });
+    await dragOnto(page, 'Dusk', 'Dawn', 'middle', { from: 'rail', alt: true });
     await page.getByRole('dialog').getByRole('button', { name: 'Join chapters' }).click();
-    await expect(page.getByRole('button', { name: /^Drag: Dusk/ })).toHaveCount(0, {
-      timeout: 15000,
-    });
+    await expect(railNames(page, 2)).toHaveText(['Dune', 'Dawn'], { timeout: 15000 });
   } finally {
     await context.close();
   }
@@ -3909,40 +3921,17 @@ test('a Chapter dropped on another Edition of its Book moves there', async ({ br
         body: { name: 'Second edition', source_edition_id: edition },
       }),
     );
-    const outline = `/?tenant=${tenant.id}&entry=${edition}&view=outline`;
-    await page.goto(outline);
-    await page.getByLabel('New chapter title').fill('Wanderer');
-    await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
-    await expect(page.getByRole('button', { name: /^Drag: Wanderer/ })).toBeVisible();
-    await page.goto(outline);
-    await expect(page.getByRole('button', { name: /^Drag: Wanderer/ })).toBeVisible();
+    await page.reload();
+    await addChapter(page, 'Wanderer');
     await expect(
       page
         .getByRole('list', { name: 'Other Editions' })
         .getByRole('link', { name: 'Second edition' }),
     ).toBeVisible();
-    await page.evaluate(() => {
-      const item = [...document.querySelectorAll('ol > li')].find((li) =>
-        /Wanderer/.test(li.textContent ?? ''),
-      ) as HTMLElement;
-      const target = [
-        ...document.querySelectorAll<HTMLElement>('[aria-label="Other Editions"] a.rail-row'),
-      ].find((line) => line.textContent === 'Second edition') as HTMLElement;
-      const box = target.getBoundingClientRect();
-      const data = new DataTransfer();
-      item.dispatchEvent(new DragEvent('dragstart', { dataTransfer: data, bubbles: true }));
-      const at = {
-        dataTransfer: data,
-        bubbles: true,
-        cancelable: true,
-        clientY: box.top + box.height / 2,
-      };
-      target.dispatchEvent(new DragEvent('dragover', at));
-      target.dispatchEvent(new DragEvent('drop', at));
-    });
-    await expect(page.getByRole('button', { name: /^Drag: Wanderer/ })).toHaveCount(0);
-    await page.goto(`/?tenant=${tenant.id}&entry=${other.id}&view=outline`);
-    await expect(page.getByRole('button', { name: /^Drag: Wanderer/ })).toBeVisible();
+    await dragOnto(page, 'Wanderer', 'Second edition', 'middle', { from: 'rail' });
+    await expect(railRow(page, 'Wanderer')).toHaveCount(0);
+    await page.goto(`/?tenant=${tenant.id}&entry=${other.id}`);
+    await expect(railRow(page, 'Wanderer')).toBeVisible();
   } finally {
     await context.close();
   }
@@ -4067,12 +4056,9 @@ test('Markdown files and a folder of them are imported as Chapters', async ({ br
       },
     );
     await page.getByRole('link', { name: /^Open “Imported writing”/ }).click();
-    await outlineSettings(page);
-    await expect(page.getByRole('link', { name: 'Dawn', exact: true }).first()).toBeVisible();
-    await expect(
-      page.getByRole('link', { name: 'Dusk at the ferry', exact: true }).first(),
-    ).toBeVisible();
-    await page.getByRole('link', { name: 'Dusk at the ferry', exact: true }).first().click();
+    await expect(railRow(page, 'Dawn')).toBeVisible();
+    await expect(railRow(page, 'Dusk at the ferry')).toBeVisible();
+    await railRow(page, 'Dusk at the ferry').click();
     await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toHaveValue(
       'Second words, see [[Ash]] and [[The Ferry]].',
     );
@@ -4177,26 +4163,20 @@ test('a join can be taken back from the outline it was made on', async ({ browse
     await startAs(page, 'book', 'Undone join');
     const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
     await expect(text).toBeVisible();
-    const edition = new URL(page.url()).searchParams.get('entry');
     for (const [name, prose] of [
       ['Dawn', 'Dawn words.'],
       ['Dusk', 'Dusk words.'],
-    ]) {
-      await page.goto(`/?tenant=${tenant.id}&entry=${edition}&view=outline`);
-      await page.getByLabel('New chapter title').fill(name);
-      await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
-      await page.getByRole('link', { name, exact: true }).click();
-      await expect(text).toBeVisible();
+    ] as const) {
+      await addChapter(page, name);
       await text.fill(prose);
       await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     }
-    await page.goto(`/?tenant=${tenant.id}&entry=${edition}&view=outline`);
-    await page.getByText('Join with previous', { exact: true }).click();
+    await rowMenu(page, 'Dusk', 'Join with the one above…');
     await page.getByRole('button', { name: 'Join chapters', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'Dusk', exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Undo join', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'Dusk', exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'Dusk', exact: true }).click();
+    await expect(railRow(page, 'Dusk')).toHaveCount(0);
+    await undoToast(page, 'Joined “Dusk” into “Dawn”').click();
+    await expect(railRow(page, 'Dusk')).toBeVisible();
+    await railRow(page, 'Dusk').click();
     await expect(text).toHaveValue('Dusk words.');
   } finally {
     await context.close();
@@ -4239,8 +4219,7 @@ test('the new pages pass axe in the dark theme and their controls are 44px on a 
     await page.goto(`/?tenant=${tenant.id}`);
     await startAs(page, 'chapter', 'Dark chapter');
     await outlineSettings(page);
-    await expect(page.getByLabel('New chapter title')).toBeVisible();
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByLabel('Use this number', { exact: true })).toBeVisible();
     await axe();
     await page.goto(`/?tenant=${tenant.id}`);
     await axe();
@@ -4250,17 +4229,16 @@ test('the new pages pass axe in the dark theme and their controls are 44px on a 
   }
 });
 
-test('the Edition menu opens a section of the outline page', async ({ browser }) => {
+test('the book’s row in the outline opens its Editions', async ({ browser }) => {
   test.setTimeout(120000);
   const { page, context, tenant } = await world(browser);
   try {
     await page.goto(`/?tenant=${tenant.id}`);
     await startAs(page, 'book', 'Menu book');
     await expect(page.getByRole('heading', { name: 'Menu book' })).toBeVisible();
-    await outlineSettings(page);
-    await page.getByRole('button', { name: 'Edition menu', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Numbering' }).click();
-    await expect(page.locator('details[open] > summary', { hasText: 'Numbering' })).toBeVisible();
+    await rowMenu(page, 'Menu book', 'Editions…');
+    await expect(page.getByRole('heading', { name: 'Editions', exact: true })).toBeInViewport();
+    await expect(page.getByRole('button', { name: 'Make another edition' })).toBeVisible();
   } finally {
     await context.close();
   }
