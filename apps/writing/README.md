@@ -132,7 +132,8 @@ to choose each level's style and start, and whether it shows the number above; "
 level ends the numbering there. On a Chapter, the same page can override
 a number, leave a Chapter unnumbered, restart or end a sequence. Outlines, continuous reading
 and Book reviews show the resulting labels. Moving Chapters recalculates them; copies retain
-the settings. Hidden Chapters do not leave numbering gaps.
+the settings. Hidden Chapters do not leave numbering gaps. A book from **Write a book** and a
+chapter on its own start numbered 1, 2, 3; anything else starts unnumbered (ADR 0380's Addendum).
 
 **Structural contents and special Chapters** ([ADR 0381](../../docs/adr/0381-structural-contents-and-special-chapters.md))
 are set in **Contents and numbering…**. An Edition or standalone Chapter tree chooses its
@@ -146,6 +147,11 @@ combine headings inside separate texts, and do not generate indexes, glossaries 
 select one name in manuscript prose, find accessible entries and choose by link name. The
 label keeps the exact selected wording. Undo, autosave and saved backlinks use the ordinary
 LorenzoScript editing path.
+
+A linked name opens **the entry card** ([ADR 0536's Addendum](../../docs/adr/0536-the-writing-page-the-margin.md)):
+a click, a tap or Alt+Enter at the caret shows the entry's kind, name, what the reader may see of
+it and how often the work names it, beside the line, with **Open in** the app that keeps it and
+**Close** (Esc). It is Writing's own dialog; the other apps keep `@lorenzo/entry-preview`'s tooltip.
 
 **Suggested Being references** ([ADR 0395](../../docs/adr/0395-reviewed-being-references.md))
 appear in Details when editing a Scene. Choose **Check names** to scan the current prose for

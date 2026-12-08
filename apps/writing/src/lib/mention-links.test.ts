@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pageFor, slugOf } from './mention-links';
+import { appFor, countMentions, kindIcon, namedTimes, pageFor, slugOf } from './mention-links';
 
 describe('pageFor', () => {
   it('opens a character in Beings and a place in Maps', () => {
@@ -32,5 +32,34 @@ describe('slugOf', () => {
   it('is null for a link to an address, or a name without brackets', () => {
     expect(slugOf('[the map](https://example.org)')).toBeNull();
     expect(slugOf('Wren')).toBeNull();
+  });
+});
+
+describe('the card', () => {
+  it('names the app that opens the entry, and none for an entry no app has', () => {
+    expect(appFor('being')).toBe('Beings');
+    expect(appFor('location')).toBe('Maps');
+    expect(appFor(null)).toBeNull();
+  });
+
+  it('draws the icon of the kind, or the entry one', () => {
+    expect(kindIcon(['being'])).toBe('kind-being');
+    expect(kindIcon(['faction'])).toBe('kind-entity');
+  });
+
+  it('counts the mentions of one entry across the texts, however they are written', () => {
+    const texts = [
+      '[[Wren]] waited. [[being/Wren|she]] did not need [[Taren Holt]].',
+      'Later, [[wren]] left.',
+      'Wren, unlinked, does not count.',
+    ];
+    expect(countMentions(texts, 'wren')).toBe(3);
+    expect(countMentions(texts, 'taren-holt')).toBe(1);
+    expect(countMentions(texts, 'nobody')).toBe(0);
+  });
+
+  it('says once, or how many times', () => {
+    expect(namedTimes(1)).toBe('Named once in this work');
+    expect(namedTimes(3)).toBe('Named 3 times in this work');
   });
 });

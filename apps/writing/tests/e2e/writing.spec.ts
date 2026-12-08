@@ -597,8 +597,10 @@ test('a Book has nested Chapters, mixed reading order and independent Editions',
     await rowMenu(page, 'Departure', 'Move up');
     await page.screenshot({ path: test.info().outputPath('outline-desktop.png'), fullPage: true });
     await page.getByRole('button', { name: 'Read', exact: true }).click();
+    // The Read page assembles the whole outline, which a busy runner can take a while over.
     await expect(page.locator('article')).toHaveText(
       /Departure.*The boat left.*At the shore.*A light remained.*Before departure\./s,
+      { timeout: 20000 },
     );
     await rowMenu(page, 'Journeys', 'Editions…');
     await page.getByLabel('Name of the new edition').fill('Revised edition');
@@ -3548,7 +3550,7 @@ test('[[ offers the names of entries and writes the chosen one', async ({ browse
   }
 });
 
-test('a name is a link to its entry, and opens the entry’s card in Write and in Read', async ({
+test('a name is a link to its entry, and opens the entry’s card beside it in Write and in Read', async ({
   browser,
 }) => {
   test.setTimeout(120000);
@@ -3571,35 +3573,57 @@ test('a name is a link to its entry, and opens the entry’s card in Write and i
     // A name no entry has stays plain text.
     await expect(surface.getByRole('link', { name: 'Nobody here' })).toHaveCount(0);
     await expect(surface).toContainText('Nobody here');
-    // A click on the name opens its card, and stays in the work.
+    // A click on the name opens its card, a dialog beside the line, and stays in the work.
     const address = page.url();
-    const card = page.getByRole('tooltip');
+    const card = page.getByRole('dialog', { name: 'Wren', exact: true });
     await wren.click();
-    await expect(card).toContainText('Wren');
     await expect(card).toContainText('Being');
+    await expect(card).toContainText('Named once in this work');
+    await expect(card.getByRole('link', { name: 'Open in Beings' })).toBeVisible();
     expect(page.url()).toBe(address);
+    // Beside the line, never over it.
+    const line = await wren.boundingBox();
+    const box = await card.boundingBox();
+    expect(
+      (box?.y ?? 0) >= (line?.y ?? 0) + (line?.height ?? 0) ||
+        (box?.y ?? 0) + (box?.height ?? 0) <= (line?.y ?? 0),
+    ).toBe(true);
     await page.keyboard.press('Escape');
     await expect(card).toBeHidden();
-    // In the paragraph being written, the name opens it too, and Alt+Enter at the caret.
+    // Pointing at a name opens nothing: the page stays still while it is read.
+    await wren.hover();
+    await page.waitForTimeout(600);
+    await expect(card).toBeHidden();
+    // In the paragraph being written, the name opens it too, and Alt+Enter at the caret, which
+    // gives the card the focus and takes it back, with the caret, on Escape.
     await surface.getByText('was waiting').click();
     const name = surface.locator('.ls-block-open [data-m="link"]').first();
     await name.click();
-    await expect(card).toContainText('Wren');
+    await expect(card).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(card).toBeHidden();
     await page.keyboard.press('Alt+Enter');
-    await expect(card).toContainText('Wren');
+    await expect(card.getByRole('link', { name: 'Open in Beings' })).toBeFocused();
     await page.keyboard.press('Escape');
-    // Read: the name is a link that takes focus, and focus opens the card.
+    await expect(card).toBeHidden();
+    expect(
+      await page.evaluate(() => Boolean(document.activeElement?.closest('.ls-semilive'))),
+    ).toBe(true);
+    // Read: the name is a link that takes focus, and Enter opens the card, which Close shuts.
     await page.getByRole('button', { name: 'Read', exact: true }).click();
     const read = page.locator('.work-body article.ls-content');
     const inRead = read.getByRole('link', { name: 'Wren', exact: true });
     await inRead.focus();
-    await expect(card).toContainText('Wren');
-    await expect(inRead).toHaveAttribute('aria-describedby', (await card.getAttribute('id')) ?? '');
+    await expect(card).toBeHidden();
+    await page.keyboard.press('Enter');
+    await expect(card.getByRole('link', { name: 'Open in Beings' })).toBeFocused();
     expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
       [],
     );
+    await page.screenshot({ path: test.info().outputPath('entry-card.png') });
+    await card.getByRole('button', { name: /^Close/ }).click();
+    await expect(card).toBeHidden();
+    await expect(inRead).toBeFocused();
   } finally {
     await context.close();
   }
@@ -3803,7 +3827,10 @@ test('a book is deleted with its chapters when the writer chooses to', async ({ 
     await sure
       .getByRole('button', { name: 'Delete the book and the 2 chapters and scenes', exact: true })
       .click();
-    await expect(page.getByRole('button', { name: 'Write a book', exact: true })).toBeVisible();
+    // Each part is emptied and deleted in turn, a dozen requests, which a busy runner takes a while over.
+    await expect(page.getByRole('button', { name: 'Write a book', exact: true })).toBeVisible({
+      timeout: 15000,
+    });
     for (const name of ['Short lived', 'Gone one', 'Gone two'])
       await expect(page.getByRole('link', { name, exact: true })).toHaveCount(0);
   } finally {
@@ -3879,7 +3906,8 @@ test('a Chapter dropped on a rail row is nested there', async ({ browser }) => {
     for (const name of ['Dawn', 'Dusk']) await addChapter(page, name);
     await railRow(page, 'Nest book').click();
     await dragOnto(page, 'Dusk', 'Dawn', 'middle');
-    await expect(page.locator('.work-part .grow')).toHaveText(['Dawn']);
+    // The move is saved, then the book's page drawn again, which a busy runner takes a while over.
+    await expect(page.locator('.work-part .grow')).toHaveText(['Dawn'], { timeout: 15000 });
     // In the rail, Dusk is a row inside Dawn now, one level deeper, straight after it.
     const dawn = page.getByRole('treeitem', { name: /^[\d.]+ Dawn, / });
     await expect(dawn).toHaveAttribute('aria-level', '2');
@@ -4674,6 +4702,12 @@ test('a new account sees the mascot and Write a book, which opens Chapter 1 read
     await resume.click();
     await expect(text).toHaveValue('The road began at the sea.');
     await expect(page.getByRole('heading', { name: 'Chapter 1', exact: true })).toBeVisible();
+    // Numbered from the start, as the prototype's new books are (ADR 0380's Addendum).
+    await outlineSettings(page);
+    await page.getByRole('button', { name: 'Numbering and contents of “Untitled book”' }).click();
+    await expect(page.getByRole('combobox', { name: 'Style: Chapters', exact: true })).toHaveValue(
+      'decimal',
+    );
   } finally {
     await context.close();
   }

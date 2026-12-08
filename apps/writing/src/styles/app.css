@@ -1313,3 +1313,57 @@ details.card > summary {
 .shelf > .shelf-head > h1 {
   margin: 0;
 }
+
+/* A name's card (RFC 0058 M11, the prototype's): beside the line, never over it. A surface with a
+   border, as every card has; it is a dialog, so it can be reached and closed by the keyboard. */
+.entry-dialog {
+  position: fixed;
+  z-index: 50;
+  width: min(20rem, calc(100vw - 1rem));
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface-default);
+  color: var(--text-primary);
+  font-size: var(--fs-ui);
+}
+
+.entry-dialog-name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-heading);
+  font-weight: 400;
+}
+
+.entry-dialog-kind {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+}
+
+.entry-dialog ul {
+  margin: var(--space-2) 0;
+  padding-inline-start: var(--space-4);
+}
+
+.entry-dialog-count {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--fs-meta);
+}
+
+.entry-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.entry-dialog-actions kbd {
+  margin-inline-start: var(--space-1);
+  color: var(--text-tertiary);
+  font-size: var(--fs-micro);
+}

@@ -1,7 +1,7 @@
 // [[Mentions]] in Writing (ADR 0536, RFC 0058 M11): each name is looked up once per page by the
 // shared descriptions renderer (packages/entity-parts), drawn as a quiet link to the entry's page,
-// and opens the entry's card (packages/entry-preview) on a click, on focus, or with Alt+Enter at the
-// caret while it is being written. A name no entry has stays plain text.
+// and opens the entry's card (entry-dialog.ts, the prototype's) on a click, or with Alt+Enter at
+// the caret while it is being written. A name no entry has stays plain text.
 import {
   type AppLinks,
   createViewer,
@@ -10,28 +10,33 @@ import {
   LorenzoApiError,
 } from '@lorenzo/api-client';
 import { createDescriptions, type Renderer } from '@lorenzo/entity-parts';
-import { createCardCache, type EntryPreview, installEntryPreview } from '@lorenzo/entry-preview';
-import { client, loadFile, unwrap } from './api';
+import { createCardCache } from '@lorenzo/entry-preview';
+import { client, unwrap } from './api';
 import { API_BASE_URL } from './config';
-import { pageFor, slugOf } from './mention-links';
+import { cardOpenFor, closeEntryDialog, showEntryDialog } from './entry-dialog';
+import { appFor, countMentions, pageFor, slugOf } from './mention-links';
+import { readWorkTexts } from './work-texts';
 
 let registry: AppLinks | undefined;
 const loadAppLinks = async () => {
   registry = await getAppLinks(API_BASE_URL).catch(() => registry);
 };
 
+/** An entry a name stands for: where it is, its slug, and its page if an app has one. */
+type Target = { tenant: string; id: string; slug: string | null; template: string | null };
+
 /** The entry each drawn link stands for, by its address, and each looked-up slug's entry. */
-const byHref = new Map<string, { tenant: string; id: string }>();
-const bySlug = new Map<string, { tenant: string; id: string }>();
+const byHref = new Map<string, Target>();
+const bySlug = new Map<string, Target>();
 
 const { descriptionRenderer } = createDescriptions({
   client,
   apiBaseUrl: API_BASE_URL,
   loadAppLinks,
   entityHref(tenant, entity, hint) {
-    const target = { tenant, id: entity.entity_id };
-    if (entity.slug) bySlug.set(`${tenant}\u0000${entity.slug}`, target);
     const template = pageFor(entity.kinds, hint);
+    const target: Target = { tenant, id: entity.entity_id, slug: entity.slug ?? null, template };
+    if (entity.slug) bySlug.set(`${tenant}\u0000${entity.slug}`, target);
     const page = template ? registry?.links[template] : undefined;
     // An entry no app has a page for is still a link: it opens its card, and goes nowhere.
     const href = page ? fill(page, { tenant, id: entity.entity_id }) : `#entry-${entity.entity_id}`;
@@ -70,8 +75,9 @@ const loadCard = createCardCache(
 /** A link drawn in a text, or a name being written in an open paragraph. */
 const TRIGGER = '.work a.ls-entity, .work .ls-block-open [data-m="link"]';
 
-let installed: EntryPreview | null = null;
+let installed = false;
 let tenantNow = '';
+let workNow = '';
 
 const targetOf = (element: Element) => {
   if (element instanceof HTMLAnchorElement)
@@ -88,23 +94,51 @@ function nameAtCaret(): Element | null {
   return name && targetOf(name) ? name : null;
 }
 
+/** How many times the work shown names the entry with `slug`, in its saved texts. */
+async function countIn(tenant: string, work: string, slug: string | null) {
+  if (!slug || !work) return null;
+  const texts = await readWorkTexts(tenant, work).catch(() => null);
+  return texts
+    ? countMentions(
+        texts.map((text) => text.content),
+        slug,
+      )
+    : null;
+}
+
+/** Open the card of the name `element`; a name whose entry cannot be read opens none. */
+async function openCard(element: Element, takeFocus: boolean) {
+  const target = targetOf(element);
+  if (!target) return;
+  const card = await loadCard(target.tenant, target.id).catch(() => null);
+  if (!card || !element.isConnected) return;
+  const page = target.template ? registry?.links[target.template] : undefined;
+  const app = appFor(target.template);
+  showEntryDialog(
+    element,
+    {
+      card,
+      page:
+        page && app ? { href: fill(page, { tenant: target.tenant, id: target.id }), app } : null,
+      count: countIn(target.tenant, workNow, target.slug),
+    },
+    takeFocus,
+  );
+}
+
 /**
- * The cards of a work's page: one card for the page, opened by pointing at a name, focusing one,
- * clicking one or Alt+Enter at the caret. Installed once; `tenant` is the library now shown.
+ * The cards of a work's page, opened by clicking a name or by Alt+Enter at the caret. Installed
+ * once; `tenant` is the library shown and `work` the work whose mentions a card counts.
  */
-export function mentionCards(tenant: string) {
+export function mentionCards(tenant: string, work: string) {
   tenantNow = tenant;
-  if (installed) return installed;
-  const preview = installEntryPreview({
-    selector: TRIGGER,
-    targetOf,
-    loadCard,
-    loadPicture: (url) => loadFile({ url }),
-  });
-  installed = preview;
+  workNow = work;
+  if (installed) return;
+  installed = true;
   // A click on a name opens its card, as the prototype's does, and does not leave the work: the
   // card is what a name is for while writing and reading. With Ctrl, ⌘ or Shift, or by middle
-  // click, a link to an entry's page still opens the page.
+  // click, a link to an entry's page still opens the page. Enter on a link is a click with no
+  // pointer: the card then takes focus.
   document.addEventListener(
     'click',
     (event) => {
@@ -116,7 +150,8 @@ export function mentionCards(tenant: string) {
         event.preventDefault();
         event.stopPropagation();
       }
-      preview.show(name);
+      if (cardOpenFor(name)) closeEntryDialog();
+      else void openCard(name, event.detail === 0);
     },
     true,
   );
@@ -128,9 +163,8 @@ export function mentionCards(tenant: string) {
       if (!name) return;
       event.preventDefault();
       event.stopPropagation();
-      preview.show(name);
+      void openCard(name, true);
     },
     true,
   );
-  return preview;
 }
