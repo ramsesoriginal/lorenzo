@@ -1,6 +1,6 @@
 # RFC: How should Lorenzo record what kind of claim a piece of information is, and how confidently it's held, without costing a plain note anything?
 
-Status: proposed — Decision open
+Status: accepted, 2026-12-08, decided with the maintainer, as [ADR 0547](../adr/0547-epistemic-kind-on-information.md) to [ADR 0550](../adr/0550-epistemic-data-in-repositories.md). The [Decision](#decision) section records what was amended. The slices follow.
 
 ## Context
 
@@ -451,12 +451,14 @@ The moderator raised these from the code after round 3b. They are for the review
 
 ## Decision
 
-Open. Before an ADR can accept this, the reviewer needs to settle:
+Accepted on 2026-12-08, decided with the maintainer, after the design was checked against the code as it stood that day.
 
-1. Whether to adopt the converged design: the baseline BL1–BL13, the schema above, and Br1–Br4 including the public-flip rule.
-2. D1: whether there is a lineage `note`, and where.
-3. D2 and D3: delete policy for hidden successors and hidden cascades. Per Omar's dissent, these must be settled before sub-slice 3.
-4. O1 and O2: confidence write authorization, and stating the bound on players' verdicts.
+1. **The converged design is adopted**: BL1 to BL13, the schema, and Br1 to Br4 including the public-flip rule. Two things the design asked for were already built: `UNIQUE (id, tenant_id)` on `information`, and `visible_information_clause` with its parity test. Kind and scope are in [ADR 0547](../adr/0547-epistemic-kind-on-information.md).
+2. **Scope is information rows only.** A relationship, a Fact, a location or an identity is an entry. It is said to be rumoured, and is resolved, through information rows anchored on it. No other table gains a status. Causal links between Events are not entries and wait until asked for (ADR 0547).
+3. **Br4 is amended.** The knower list of ADR 0109 already exists, so `confidence` is a field on `KnowerOut`. A narrow single-knower read is added for a caller acting as that knower. O1 is decided: changing the confidence on an existing knower row is also open to whoever may act as that knower ([ADR 0548](../adr/0548-a-knowers-confidence.md)).
+4. **D1:** no note on derivations. **D2 and D3:** refuse, with one generic `409` that names nothing. A superseded verdict cannot be deleted, and an information delete that would remove verdicts the caller cannot see is refused. **O2** is stated as a consequence of the edit gate. **O3:** cycles are allowed. **O4:** no inline evidence. All of these are in [ADR 0549](../adr/0549-verdicts-and-derivations.md).
+5. **Repositories** carry the new fields and tables as information is carried today, with no new rule for public releases ([ADR 0550](../adr/0550-epistemic-data-in-repositories.md)).
+6. **Sub-slice 4 is amended.** There is no tenant-wide information list yet, and Q2 and Q3 need one, so that slice adds it, under its own ADR.
 
 ## Proposed sub-slices (once decided)
 
