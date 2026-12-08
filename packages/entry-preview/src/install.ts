@@ -26,6 +26,13 @@ export type EntryPreviewOptions = {
 };
 
 export type EntryPreview = {
+  /**
+   * Opens the card of `trigger` at once, as focusing it does: for a trigger that cannot take
+   * focus, such as a name in a text being written, chosen by a click or a key at the caret.
+   */
+  show(trigger: Element): void;
+  /** Puts the card away, if one is open. */
+  hide(): void;
   /** Removes every listener and the card. */
   destroy(): void;
 };
@@ -214,6 +221,8 @@ export function installEntryPreview(options: EntryPreviewOptions): EntryPreview 
   );
 
   return {
+    show: (trigger) => state.focus(trigger),
+    hide: () => state.dismiss(),
     destroy() {
       control.abort();
       close();
