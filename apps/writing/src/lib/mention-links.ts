@@ -35,3 +35,44 @@ export function slugOf(text: string): string | null {
   const name = target.includes('/') ? target.slice(target.indexOf('/') + 1) : target;
   return slugify(name.trim()) || null;
 }
+
+/** The app that opens an entry's page, by its template, as the card's button names it. */
+const APPS: Record<string, string> = {
+  being: 'Beings',
+  location: 'Maps',
+  map: 'Maps',
+  item: 'Inventory',
+  session: 'Sessions',
+  calendar: 'Calendars',
+  calendar_entry: 'Calendars',
+  manuscript: 'Writing',
+};
+export const appFor = (template: string | null) => (template ? (APPS[template] ?? null) : null);
+
+/** The icon of an entry's kind, on its card. */
+export function kindIcon(kinds: readonly string[]): string {
+  const icons: readonly (readonly [string, string])[] = [
+    ['being', 'kind-being'],
+    ['character', 'kind-being'],
+    ['location', 'kind-location'],
+    ['map', 'kind-map'],
+    ['item', 'kind-item'],
+    ['item_instance', 'kind-item'],
+    ['session', 'kind-session'],
+    ['calendar', 'kind-calendar'],
+    ['book', 'kind-book'],
+  ];
+  return icons.find(([kind]) => kinds.includes(kind))?.[1] ?? 'kind-entity';
+}
+
+/** How many `[[mentions]]` in `texts` name the entry whose slug is `slug`. */
+export function countMentions(texts: readonly string[], slug: string): number {
+  let count = 0;
+  for (const text of texts)
+    for (const [link] of text.matchAll(/\[\[[^\]]*\]\]/g)) if (slugOf(link) === slug) count++;
+  return count;
+}
+
+/** The card's line for `n` mentions in the work. */
+export const namedTimes = (n: number) =>
+  n === 1 ? 'Named once in this work' : `Named ${n.toLocaleString()} times in this work`;

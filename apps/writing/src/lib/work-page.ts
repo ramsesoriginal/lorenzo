@@ -176,7 +176,7 @@ export async function workPage(
   // The frame: the rail, the page with its head, and a live region for what changed.
   const frame = el('div', '', 'work');
   // A name in the text opens its entry's card, in Write and in Read (ADR 0536).
-  mentionCards(tenant);
+  mentionCards(tenant, work.id);
   frame.dataset.mode = mode;
   const railBox = el('div', '', 'work-rail');
   railBox.id = 'work-rail';

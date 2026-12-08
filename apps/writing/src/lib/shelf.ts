@@ -6,6 +6,7 @@ import { client, fetchAllPages, unwrap } from './api';
 import { outlineOf } from './composition';
 import { BRANDING_CSS_URL } from './config';
 import { importDocuments, readDocument, sortFiles } from './formats/import';
+import { numberFromTheStart } from './numbering';
 import { railRows, readOutlineTexts } from './outline-texts';
 import {
   byRecent,
@@ -107,6 +108,9 @@ export async function shelf(host: HTMLElement, tenant: string) {
             body: { id: creationId, first_edition_id: firstEditionId, name },
           }),
         );
+        // Numbered from the start (ADR 0380's Addendum); the chapter is made either way, so a
+        // refusal here leaves it unnumbered rather than making a second one on a retry.
+        if (kind === 'chapter') await numberFromTheStart(tenant, made.id).catch(() => undefined);
         opened(made.id);
       } catch (error) {
         status.textContent = message(error);
@@ -121,6 +125,7 @@ export async function shelf(host: HTMLElement, tenant: string) {
   const book = { id: crypto.randomUUID(), edition: firstEditionId, chapter: crypto.randomUUID() };
   let bookMade: string | null = null;
   let chapterMade = false;
+  let numbered = false;
   const writeBook = () => {
     for (const control of controls) control.disabled = true;
     void (async () => {
@@ -137,6 +142,11 @@ export async function shelf(host: HTMLElement, tenant: string) {
             }),
           );
           bookMade = made.editions[0]?.id ?? book.edition;
+        }
+        if (!numbered) {
+          // Numbered from the start, as the prototype's new books are (ADR 0380's Addendum).
+          await numberFromTheStart(tenant, bookMade);
+          numbered = true;
         }
         if (!chapterMade) {
           await unwrap(
