@@ -626,10 +626,9 @@ details.card > summary {
 /* Print: Read as it shows, and nothing else of the screen; each chapter starts a page. */
 @media print {
   .skip-link,
-  .shell-app .shell-header[data-site-header],
-  .shell-app .shell-bottom,
-  .shell-app .shell-sheet,
-  .palette,
+  :root [data-site-header][data-shell],
+  :root :has(> [data-shell-status]),
+  :root [data-shell-sheet],
   .work .work-rail,
   .work .work-scrim,
   .work .work-head,
