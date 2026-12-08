@@ -50,7 +50,7 @@ function section(key: string, title: string, about: string) {
   const heading = el('h2', title);
   heading.id = id;
   text.append(heading, el('p', about));
-  const fields = el('div', '', 'form-section-fields');
+  const fields = el('div', '', 'form-section-fields settings-fields');
   box.append(text, fields);
   return { box, fields };
 }

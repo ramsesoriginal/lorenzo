@@ -266,12 +266,12 @@
 }
 
 /* Fields as wide as they need, not the whole column (the brand's forms). */
-.work-place .form-section-fields {
+.work-place .settings-fields {
   align-items: flex-start;
   max-width: 34rem;
 }
 
-.work-place .form-section-fields > .settings-field,
+.work-place .settings-fields > .settings-field,
 .work-place .settings-levels {
   align-self: stretch;
 }
