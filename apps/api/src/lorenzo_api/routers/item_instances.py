@@ -1625,6 +1625,11 @@ async def delete_item_instance(
             )
         ],
     )
+    from lorenzo_api.routers.information_links import require_verdicts_visible_for_delete
+
+    await require_verdicts_visible_for_delete(
+        session, tenant_id=tenant_id, user=user, entity_ids={entity_id}
+    )
     await session.delete(entity)
     await session.commit()
 
