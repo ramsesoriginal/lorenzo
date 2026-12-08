@@ -353,8 +353,9 @@
   border-bottom: 0;
 }
 
-.toast-region {
-  bottom: calc(var(--space-4) + var(--docked-bar));
+/* Toasts stand above the status bar; above the docked bar too, while it is there. */
+:root [data-shell-toasts] {
+  margin-bottom: calc(var(--space-2) + var(--docked-bar));
 }
 
 /* One grip: on the part being worked in, or under the pointer (ADR 0536). It stays in the tab
@@ -364,7 +365,7 @@
 }
 
 /* No toolbar row in a text: the page's formatting bar is used instead. */
-.editor-toolbar:empty {
+.work-text .editor-toolbar:empty {
   display: none;
 }
 
