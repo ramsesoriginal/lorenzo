@@ -1,5 +1,4 @@
 import { openMenu } from '@lorenzo/app-shell';
-import { parse, render } from '@lorenzo/lorenzoscript';
 import { client, LorenzoApiError, loadFile, unwrap } from './api';
 import { carrierOutline } from './carriers';
 import { compositionReview } from './composition-review';
@@ -10,6 +9,7 @@ import { extractionControls } from './manuscript-extraction';
 import { joinControls, takeJoin, undoJoin } from './manuscript-join';
 import { moveControls } from './manuscript-move';
 import { splitControls } from './manuscript-split';
+import { renderWithMentions } from './mentions';
 import { numberedTitle, numberingControls, numberingOf } from './numbering';
 import { gatherNotes, notesInPlace } from './read-notes';
 import { reviewAddress } from './review';
@@ -61,6 +61,23 @@ let lastOrder: { entry: string; before: string[]; what: string } | null = null;
  * (ADR 0536), which has its own head, so it leaves out the links between the views; `changed` is
  * what a change made here asks the page to do, in place of drawing itself again.
  */
+/** Ask for the outline and the entry of every part below `outline`, and of theirs in turn, at once:
+ * Read then finds each part already read, or on its way, when it draws it. */
+function warmBelow(tenant: string, outline: Awaited<ReturnType<typeof outlineOf>>, depth = 0) {
+  if (depth > 8) return;
+  for (const item of outline.elements) {
+    const below =
+      item.kind === 'coverage' ? item.target_id : item.kind === 'payload' ? null : item.id;
+    if (!below) continue;
+    void outlineOf(tenant, below)
+      .then((part) => {
+        void entityOf(tenant, part.manuscript_source_id ?? below).catch(() => {});
+        warmBelow(tenant, part, depth + 1);
+      })
+      .catch(() => {});
+  }
+}
+
 export async function compositionScreen(
   host: HTMLElement,
   tenant: string,
@@ -130,13 +147,9 @@ export async function compositionScreen(
   const report = (error: unknown) => {
     status.textContent = error instanceof Error ? error.message : 'This could not be completed.';
   };
-  host.replaceChildren(
-    heading,
-    nav,
-    status,
-    compositionReview(tenant, id),
-    exportControls(tenant, id),
-  );
+  const review = compositionReview(tenant, id);
+  const exporting = exportControls(tenant, id);
+  host.replaceChildren(heading, nav, status, review, exporting);
   if (current.joined) {
     nav.replaceChildren(link('All drafts', `/?${new URLSearchParams({ tenant })}`));
     status.textContent = 'This Chapter was joined. Its notes remain here.';
@@ -157,7 +170,7 @@ export async function compositionScreen(
         if (payload.kind === 'description') {
           const text = node('div');
           text.className = 'ls-content';
-          text.innerHTML = render(parse(payload.content), { externalImages: false });
+          text.innerHTML = await renderWithMentions(tenant, payload.content, id);
           section.append(text);
         } else if (payload.kind === 'picture') {
           const picture = node('img');
@@ -178,9 +191,11 @@ export async function compositionScreen(
     host.append(
       numberingControls(tenant, id, current.kind === 'chapter', numbering, () => again()),
     );
-  if (current.kind === 'chapter' || current.kind === 'scene_telling') {
-    host.append(moveControls(tenant, id, current.name, undefined, () => again()));
-  }
+  const moving =
+    current.kind === 'chapter' || current.kind === 'scene_telling'
+      ? moveControls(tenant, id, current.name, undefined, () => again())
+      : null;
+  if (moving) host.append(moving);
   if (!reading && current.kind === 'carrier') {
     await carrierOutline(host, tenant, current, () => again());
     return;
@@ -192,7 +207,13 @@ export async function compositionScreen(
     host.append(article);
     // Iterative, depth-first assembly; every entry and bundle is authorized by the API.
     const tasks: (
-      | { kind: 'entry'; id: string; payloadId?: string; contents?: Contents | null }
+      | {
+          kind: 'entry';
+          id: string;
+          payloadId?: string;
+          contents?: Contents | null;
+          depth?: number;
+        }
       | {
           kind: 'payload';
           payload: Awaited<ReturnType<typeof entityOf>>['information'][number]['payloads'][number];
@@ -204,6 +225,8 @@ export async function compositionScreen(
       if (task.kind === 'entry') {
         try {
           const outline = await outlineOf(tenant, task.id);
+          // Every part below is asked for now, together, not one after another as it is drawn.
+          warmBelow(tenant, outline);
           const entry = await entityOf(tenant, outline.manuscript_source_id ?? task.id);
           if (task.id !== id) {
             const numbers =
@@ -213,6 +236,8 @@ export async function compositionScreen(
                 : null);
             const heading = node('h2', numberedTitle(outline.name, numbers?.labels[task.id]));
             heading.id = `element-${task.id}`;
+            // How deep the part is below the work: a part below a part is set smaller.
+            if (task.depth) heading.dataset.depth = String(task.depth);
             article.append(heading);
           }
           if (outline.joined) {
@@ -262,9 +287,10 @@ export async function compositionScreen(
                   kind: 'entry',
                   id: item.target_id,
                   payloadId: item.payload_id ?? undefined,
+                  depth: (task.depth ?? 0) + 1,
                 });
             } else if (item.kind !== 'payload')
-              tasks.push({ kind: 'entry', id: item.id, contents });
+              tasks.push({ kind: 'entry', id: item.id, contents, depth: (task.depth ?? 0) + 1 });
             else {
               const payload = payloads.get(item.id);
               if (payload) tasks.push({ kind: 'payload', payload });
@@ -277,7 +303,7 @@ export async function compositionScreen(
       } else if (task.payload.kind === 'description') {
         const part = node('section');
         part.id = `element-${task.payload.id}`;
-        part.innerHTML = render(parse(task.payload.content), { externalImages: false });
+        part.innerHTML = await renderWithMentions(tenant, task.payload.content);
         article.append(part);
         passages.push(part);
       } else if (task.payload.kind === 'picture') {
@@ -291,7 +317,19 @@ export async function compositionScreen(
     // Each chapter ends with its notes, and a note's number opens it in place (ADR 0536).
     const notes = gatherNotes(article);
     notesInPlace(article);
-    article.before(readingCount(article, passages, { tenant, id, scope: 'assembled' }, notes));
+    const count = readingCount(article, passages, { tenant, id, scope: 'assembled' }, notes);
+    if (options.embedded) {
+      // On a work's page Read starts with the text, as a book does; what else a reading offers
+      // waits under it, quietly (RFC 0058's prototype).
+      const tools = node('footer');
+      tools.className = 'read-tools stack';
+      tools.append(
+        ...[nav, review, exporting, moving, count].filter((part): part is HTMLElement =>
+          Boolean(part && (part !== nav || part.childElementCount)),
+        ),
+      );
+      article.after(tools);
+    } else article.before(count);
     if (location.hash.startsWith('#element-'))
       document.getElementById(location.hash.slice(1))?.scrollIntoView();
     return;
@@ -634,10 +672,15 @@ export async function compositionScreen(
     );
   }
 }
-export async function entityOf(tenant: string, id: string) {
-  return unwrap(
-    await client.GET('/tenants/{tenant_id}/entities/{entity_id}', {
+/** An entry as read, with its version, shared by the reads of one moment (ADR 0536). */
+export const entityRead = (tenant: string, id: string) =>
+  sharedRead(`entity:${tenant}:${id}`, async () => {
+    const result = await client.GET('/tenants/{tenant_id}/entities/{entity_id}', {
       params: { path: { tenant_id: tenant, entity_id: id } },
-    }),
-  );
+    });
+    return { entity: await unwrap(result), etag: result.response.headers.get('etag') ?? '' };
+  });
+
+export function entityOf(tenant: string, id: string) {
+  return entityRead(tenant, id).then(({ entity }) => entity);
 }

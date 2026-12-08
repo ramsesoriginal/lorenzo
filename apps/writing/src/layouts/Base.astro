@@ -1,5 +1,6 @@
 ---
 import AppPage from '@lorenzo/app-shell/AppPage.astro';
+import '@lorenzo/entry-preview/entry-preview.css';
 import { BRANDING_CSS_URL } from '../lib/config';
 import appStyles from '../styles/app.css?url';
 interface Props {
@@ -17,7 +18,7 @@ const { title = 'Lorenzo Writing', status = 'Opening your writing�' } = Astro.
   themeKey="lorenzo:writing:theme"
 
   template="list-detail"
-  nav={[{ label: 'Writing', href: '/', icon: 'kind-book' }]}
+  nav={[{ label: 'Home', href: '/', icon: 'kind-book' }]}
   path="apps/writing"
   welcome={{ title: 'Writing', text: 'Begin with a sentence, a picture, or an idea.', status }}
 >

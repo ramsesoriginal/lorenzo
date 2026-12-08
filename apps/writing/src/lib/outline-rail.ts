@@ -31,6 +31,8 @@ export type RailHooks = {
   refuse(text: string): void;
   /** The work's own settings: its outline, numbering, contents and Editions. */
   settings(): void;
+  /** The part `id` is about to be chosen: under the pointer, or the focused row. */
+  warm?(id: string): void;
 };
 
 export type Rail = {
@@ -42,6 +44,8 @@ export type Rail = {
   kind(id: string): string | undefined;
   /** The words of a part and everything below it, as of the last read. */
   words(id: string): number | undefined;
+  /** A part's number, if the work is numbered (ADR 0380). */
+  number(id: string): string | undefined;
   /** Mark the part the page shows. */
   current(id: string): void;
   /** The part `id` has `own` words of its own now: its row and the rows above it say so. */
@@ -104,7 +108,17 @@ export async function outlineRail(
   const work = outlines.get(root.id) ?? root;
   const labels = numbering?.labels ?? {};
   const name = (id: string) => names.get(id) ?? 'Untitled';
-  const title = (id: string) => numberedTitle(name(id), labels[id]);
+  // Without numbering, a row still shows its place in the outline (1, 2, 2.1), as a way to find
+  // it: the parts' names don't change, and Read and print number nothing.
+  const places = new Map<string, string>();
+  const placeAll = (id: string, trail: string) =>
+    (byId.get(id)?.children ?? []).forEach((child, index) => {
+      const place = trail ? `${trail}.${index + 1}` : String(index + 1);
+      places.set(child, place);
+      placeAll(child, place);
+    });
+  placeAll(root.id, '');
+  const shownNumber = (id: string) => labels[id] ?? places.get(id) ?? '';
 
   const nav = el('nav', '', 'work-rail-in');
   nav.setAttribute('aria-label', 'Outline');
@@ -329,23 +343,77 @@ export async function outlineRail(
     });
   };
 
+  /** A new Chapter straight after `id`, in the same parent, opened to write in. */
+  const addAfter = (id: string) =>
+    change(id, async () => {
+      const row = byId.get(id);
+      if (!row?.parent) return null;
+      const parent = row.parent;
+      const before = (await fresh(parent)).elements.map((element) => element.id);
+      const made = await unwrap(
+        await client.POST('/tenants/{tenant_id}/writing/chapters', {
+          params: { path: { tenant_id: tenant } },
+          body: { id: crypto.randomUUID(), name: 'Untitled chapter' },
+        }),
+      );
+      const ids = [...before];
+      ids.splice(ids.indexOf(id) + 1, 0, made.id);
+      await compose(parent, ids);
+      hooks.open(made.id);
+      // Undo takes it out of the outline again; the Chapter itself is kept, as every Chapter is.
+      return { title: 'Chapter added', undo: () => compose(parent, before) };
+    });
+
+  /** Take `id` out of its parent's outline. Its text is kept: it is a Chapter on its own again. */
+  const takeOut = (id: string) =>
+    change(id, async () => {
+      const row = byId.get(id);
+      if (!row?.parent) return null;
+      const parent = row.parent;
+      const before = (await fresh(parent)).elements.map((element) => element.id);
+      await compose(
+        parent,
+        before.filter((x) => x !== id),
+      );
+      return {
+        title: `Took “${name(id)}” out of the outline`,
+        undo: () => compose(parent, before),
+      };
+    });
+
   const menuFor = (anchor: HTMLElement, id: string) => {
     const top = id === root.id;
-    const entries: MenuItem[] = [{ label: 'Open', icon: 'open', run: () => hooks.open(id) }];
+    const entries: MenuItem[] = [{ label: 'Open', keys: 'Enter', run: () => hooks.open(id) }];
     if (!top)
       entries.push(
+        { label: 'Move up', icon: 'up', keys: 'Alt ↑', run: () => void reorder(id, -1) },
+        { label: 'Move down', icon: 'down', keys: 'Alt ↓', run: () => void reorder(id, 1) },
+        {
+          label: 'Nest under the one above',
+          icon: 'indent',
+          keys: 'Alt →',
+          run: () => void nest(id),
+        },
+        { label: 'Lift out one level', icon: 'outdent', keys: 'Alt ←', run: () => void lift(id) },
+        {
+          label: 'Join with the one above…',
+          icon: 'merge',
+          keys: `${mod()} J`,
+          run: () => void join(id),
+        },
+        { label: 'Add a chapter after', icon: 'kind-chapter-add', run: () => void addAfter(id) },
         { separator: true },
-        { heading: 'Move' },
-        { label: 'Move up', keys: 'Alt ↑', run: () => void reorder(id, -1) },
-        { label: 'Move down', keys: 'Alt ↓', run: () => void reorder(id, 1) },
-        { label: 'Into the part before', keys: 'Alt →', run: () => void nest(id) },
-        { label: 'Out of its parent', keys: 'Alt ←', run: () => void lift(id) },
-        { label: 'Join with the part before', keys: `${mod()} J`, run: () => void join(id) },
+        {
+          label: 'Take out of the outline (keeps the text)',
+          icon: 'unassign',
+          danger: true,
+          run: () => void takeOut(id),
+        },
       );
     if (top) {
       entries.push(
         { separator: true },
-        { label: 'Outline and settings', icon: 'settings', run: () => hooks.settings() },
+        { label: 'Contents and numbering…', icon: 'list-numbered', run: () => hooks.settings() },
       );
       for (const edition of work.editions.filter((e) => e.id !== root.id))
         entries.push({ label: `Open ${edition.name}`, run: () => hooks.open(edition.id) });
@@ -362,8 +430,13 @@ export async function outlineRail(
 
   // A flat tree: every row is a sibling and `aria-level` says how deep it is, so a row's name holds
   // only what it shows, not its children's (WCAG 2.5.3).
-  const label = (row: RailRow) =>
-    `${title(row.id)}, ${fmt(row.words)} ${row.words === 1 ? 'word' : 'words'}`;
+  // A row counts its own words, as the prototype's rail does; the top counts the whole work in its
+  // name only, since the status bar shows that figure.
+  const shownWords = (row: RailRow) => (row.id === root.id ? row.words : row.own);
+  const label = (row: RailRow) => {
+    const n = shownWords(row);
+    return `${numberedTitle(name(row.id), shownNumber(row.id))}, ${fmt(n)} ${n === 1 ? 'word' : 'words'}`;
+  };
   const draw = (row: RailRow, into: HTMLElement, at = 1, of = 1) => {
     const item = el('li', '', 'rail-item');
     item.setAttribute('role', 'treeitem');
@@ -375,14 +448,13 @@ export async function outlineRail(
     item.dataset.row = row.id;
     item.tabIndex = -1;
     const line = el('div', '', `rail-row${row.id === root.id ? ' rail-root' : ''}`);
-    const number = labels[row.id];
     // Spaces between the parts, so that what the row shows reads as words of its name.
     line.append(
-      el('span', number ?? '', 'n'),
+      el('span', shownNumber(row.id), 'n'),
       ' ',
       el('span', name(row.id), 't'),
       ' ',
-      el('span', fmt(row.words), 'w'),
+      el('span', row.id === root.id ? '' : fmt(row.own), 'w'),
     );
     const more = el('button', '', 'icon-button more');
     more.type = 'button';
@@ -395,6 +467,9 @@ export async function outlineRail(
       menuFor(more, row.id);
     });
     line.append(more);
+    line.addEventListener('pointerenter', () => {
+      if (row.id !== current) hooks.warm?.(row.id);
+    });
     line.addEventListener('click', () => {
       focusRow(row.id);
       hooks.open(row.id, 'row');
@@ -484,7 +559,8 @@ export async function outlineRail(
     nav.append(label, group);
   }
 
-  const visible = () => drawn.filter((item) => item.isConnected);
+  // In the tree now (a folded part's rows are taken out), even before the rail is on the page.
+  const visible = () => drawn.filter((item) => tree.contains(item));
   const focusRow = (id: string) => {
     for (const item of visible()) item.tabIndex = item.dataset.row === id ? 0 : -1;
     itemOf(id)?.focus();
@@ -581,10 +657,11 @@ export async function outlineRail(
         const item = itemOf(up.id);
         item?.setAttribute('aria-label', label(up));
         const shown = item?.querySelector(':scope > .rail-row > .w');
-        if (shown) shown.textContent = fmt(up.words);
+        if (shown && up.id !== root.id) shown.textContent = fmt(up.own);
       }
     },
     words: (id) => byId.get(id)?.words,
+    number: (id) => labels[id] ?? undefined,
     current: mark,
   };
 }
