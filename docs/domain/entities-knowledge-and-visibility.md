@@ -31,6 +31,8 @@ This split is what lets one entity have a public description, a GM's secret note
 
 The current system records which characters, players or groups may read a piece of information, alongside public and GM-only audiences ([ADR 0028](../adr/0028-knowledge-and-group-membership.md), [ADR 0109](../adr/0109-player-knowers-knower-listing-and-information-list.md)). Optional learning records can associate a being with particular Information at an Event ([ADR 0314](../adr/0314-optional-event-learning-records.md)). These authored records do not grant access or reconstruct a historical access ledger. The broader temporal model remains proposed in [RFC 0028](../rfcs/0028-time-causality-and-calendars.md).
 
+A piece of information can also say what kind of claim it is, in the author's own words: a rumour, a guess, an omen, a memory ([ADR 0547](../adr/0547-epistemic-kind-on-information.md)). The kind is optional and describes how the text presents itself to whoever can read it. It is not the truth. Whether a claim turned out true, and how sure each knower is, are decided in [ADR 0548](../adr/0548-a-knowers-confidence.md) and [ADR 0549](../adr/0549-verdicts-and-derivations.md) and are built in later slices.
+
 ## Canonical facts are information anchors
 
 A canonical fact is a true statement about the world, kept as an entry of its own rather than

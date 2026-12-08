@@ -12846,6 +12846,8 @@ export interface components {
             locale: string;
             /** Order */
             order?: number | null;
+            /** Epistemic Kind */
+            epistemic_kind?: string | null;
         };
         /**
          * InformationOrderRequest
@@ -12890,6 +12892,8 @@ export interface components {
             created_by?: string | null;
             /** Created By Name */
             created_by_name?: string | null;
+            /** Epistemic Kind */
+            epistemic_kind?: string | null;
         };
         /**
          * InformationUpdate
@@ -12907,6 +12911,8 @@ export interface components {
             is_public?: boolean | null;
             /** Order */
             order?: number | null;
+            /** Epistemic Kind */
+            epistemic_kind?: string | null;
         };
         /**
          * InviteCreate

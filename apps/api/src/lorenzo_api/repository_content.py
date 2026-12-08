@@ -256,6 +256,8 @@ class InformationData:
     type: str
     is_public: bool
     order: int
+    # ADR 0547: what kind of claim it is; none in documents before format 50.
+    epistemic_kind: str | None = None
 
 
 @dataclass
@@ -1109,16 +1111,19 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
             where=GroupMember.tenant_id == t,
         )
     ]
-    for info_id, entity_id, title, type_, is_public, order in await rows(
+    for info_id, entity_id, title, type_, is_public, order, epistemic_kind in await rows(
         Information.id,
         Information.entity_id,
         Information.title,
         Information.type,
         Information.is_public,
         Information.order,
+        Information.epistemic_kind,
         where=Information.tenant_id == t,
     ):
-        c.information[info_id] = InformationData(entity_id, title, type_, is_public, order)
+        c.information[info_id] = InformationData(
+            entity_id, title, type_, is_public, order, epistemic_kind
+        )
     payload_rows = await rows(
         Payload.id, Payload.information_id, Payload.order, where=Payload.tenant_id == t
     )

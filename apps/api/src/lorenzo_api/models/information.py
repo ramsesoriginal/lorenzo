@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from sqlalchemy import FetchedValue, Index, UniqueConstraint, text
+from sqlalchemy import CheckConstraint, FetchedValue, Index, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from lorenzo_api.db import Base, CreatedAt, CreatedBy, TenantFk, UpdatedAt, UuidPk, same_tenant_fk
@@ -39,6 +39,12 @@ class Information(Base):
             ),
         ),
         UniqueConstraint("entity_id", "order", name="information_entity_order"),
+        # ADR 0547: trimmed, 1 to 64 characters, or null.
+        CheckConstraint(
+            "epistemic_kind IS NULL OR (epistemic_kind = btrim(epistemic_kind)"
+            " AND length(epistemic_kind) BETWEEN 1 AND 64)",
+            name="information_epistemic_kind_trimmed",
+        ),
     )
 
     id: Mapped[UuidPk]
@@ -51,6 +57,9 @@ class Information(Base):
     # everyone" doesn't need any Knowledge rows at all - see ADR 0028.
     is_public: Mapped[bool] = mapped_column(server_default=text("false"))
     shared_with_participants: Mapped[bool] = mapped_column(server_default=text("false"))
+    # What kind of claim the row is, in the author's own words (ADR 0547): free text, null when
+    # unclassified. No word means anything to the code.
+    epistemic_kind: Mapped[str | None]
     # Position among this entity's information rows (ADR 0101) - unique,
     # not dense: a delete leaves a gap and nothing renumbers.
     # Left unset on insert, a BEFORE INSERT trigger appends it after the

@@ -501,6 +501,7 @@ erDiagram
         boolean is_public
         boolean shared_with_participants
         int order
+        string epistemic_kind
     }
     INFORMATION_TYPE {
         string name PK

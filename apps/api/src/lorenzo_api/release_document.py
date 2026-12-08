@@ -48,7 +48,7 @@ from lorenzo_api.repository_content import (
 )
 from lorenzo_api.roles import DEFINITION_ROLES, GROUP_ROLES
 
-FORMAT = 49
+FORMAT = 50
 _DEFINITION_ROLES = frozenset(DEFINITION_ROLES)
 _GROUP_ROLES = frozenset(GROUP_ROLES)
 
@@ -373,6 +373,7 @@ _INFORMATION = _dataclass(
         "type": _PLAIN,
         "is_public": _PLAIN,
         "order": _PLAIN,
+        "epistemic_kind": _PLAIN,
     },
 )
 
@@ -1010,6 +1011,14 @@ def _read_v48(document: Document, files: Mapping[str, bytes]) -> Content:
 
 
 def _read_v49(document: Document, files: Mapping[str, bytes]) -> Content:
+    # Before format 50 information had no kind (ADR 0547): every row is unclassified.
+    information = {
+        key: {"epistemic_kind": None, **record} for key, record in document["information"].items()
+    }
+    return _read_v50({**document, "information": information}, files)
+
+
+def _read_v50(document: Document, files: Mapping[str, bytes]) -> Content:
     content: Content = _CONTENT.decode(document, dict(files))
     return content
 
@@ -1066,6 +1075,7 @@ READERS: dict[int, Callable[[Document, Mapping[str, bytes]], Content]] = {
     47: _read_v47,
     48: _read_v48,
     49: _read_v49,
+    50: _read_v50,
 }
 
 

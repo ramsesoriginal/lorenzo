@@ -1689,6 +1689,7 @@ class InformationCreate(BaseModel):
     content: str = Field(..., title="Content")
     locale: str | None = Field("en-US", title="Locale")
     order: int | None = Field(None, title="Order")
+    epistemic_kind: constr(max_length=64) | None = Field(None, title="Epistemic Kind")
 
 
 class InformationOrderRequest(BaseModel):
@@ -1700,6 +1701,7 @@ class InformationUpdate(BaseModel):
     type: str | None = Field(None, title="Type")
     is_public: bool | None = Field(None, title="Is Public")
     order: int | None = Field(None, title="Order")
+    epistemic_kind: constr(max_length=64) | None = Field(None, title="Epistemic Kind")
 
 
 class InviteKind(StrEnum):
@@ -5246,6 +5248,7 @@ class InformationOut(BaseModel):
     payloads: list[Payloads] = Field(..., title="Payloads")
     created_by: UUID | None = Field(None, title="Created By")
     created_by_name: str | None = Field(None, title="Created By Name")
+    epistemic_kind: str | None = Field(None, title="Epistemic Kind")
 
 
 class InviteCreate(BaseModel):

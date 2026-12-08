@@ -1294,6 +1294,7 @@ class _Planner:
                     "is_public": info.is_public,
                     "shared_with_participants": info_id in c.participant_information_audiences,
                     "order": info.order,
+                    "epistemic_kind": info.epistemic_kind,
                     "created_by": user_id,
                 }
             )

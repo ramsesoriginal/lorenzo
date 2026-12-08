@@ -174,6 +174,9 @@ async def update_information(
         # than a 500 from the NOT NULL constraint.
         if update.get(field) is not None:
             setattr(information, field, update[field])
+    # ADR 0547: nullable, so an explicit null (or a blank) clears it.
+    if "epistemic_kind" in update:
+        information.epistemic_kind = update["epistemic_kind"]
     if visibility_changed:
         await record_activity(
             session,

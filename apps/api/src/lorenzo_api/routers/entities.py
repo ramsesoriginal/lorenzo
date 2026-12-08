@@ -1524,6 +1524,7 @@ async def create_information(
         title=body.title,
         type=body.type,
         is_public=body.is_public,
+        epistemic_kind=body.epistemic_kind,
         created_by=user.id,
     )
     # Left unset, the database's BEFORE INSERT trigger appends it after the
