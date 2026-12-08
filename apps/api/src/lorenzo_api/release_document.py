@@ -45,10 +45,11 @@ from lorenzo_api.repository_content import (
     SelectResultData,
     SelectStepData,
     StatValue,
+    VerdictData,
 )
 from lorenzo_api.roles import DEFINITION_ROLES, GROUP_ROLES
 
-FORMAT = 51
+FORMAT = 52
 _DEFINITION_ROLES = frozenset(DEFINITION_ROLES)
 _GROUP_ROLES = frozenset(GROUP_ROLES)
 
@@ -545,6 +546,18 @@ _CONTENT = _dataclass(
         "payloads": _id_map(_PAYLOAD),
         "knowledge": _pairs(_ID, _ID),
         "knowledge_confidence": _keyed(_PLAIN),
+        "information_verdicts": _id_map(
+            _dataclass(
+                VerdictData,
+                {
+                    "claim_information_id": _ID,
+                    "evidence_information_id": _ID,
+                    "verdict": _PLAIN,
+                    "supersedes_verdict_id": _optional(_ID),
+                },
+            )
+        ),
+        "information_derivations": _pairs(_ID, _ID),
         "calendar_periods": _id_map(
             _record(
                 {
@@ -1025,6 +1038,11 @@ def _read_v50(document: Document, files: Mapping[str, bytes]) -> Content:
 
 
 def _read_v51(document: Document, files: Mapping[str, bytes]) -> Content:
+    # Before format 52 there were no verdicts or derivations (ADR 0549).
+    return _read_v52({**document, "information_verdicts": {}, "information_derivations": []}, files)
+
+
+def _read_v52(document: Document, files: Mapping[str, bytes]) -> Content:
     content: Content = _CONTENT.decode(document, dict(files))
     return content
 
@@ -1083,6 +1101,7 @@ READERS: dict[int, Callable[[Document, Mapping[str, bytes]], Content]] = {
     49: _read_v49,
     50: _read_v50,
     51: _read_v51,
+    52: _read_v52,
 }
 
 

@@ -999,6 +999,17 @@ class DeprecatedOut(BaseModel):
     at: AwareDatetime = Field(..., title="At")
 
 
+class DerivationCreate(BaseModel):
+    to_information_id: UUID = Field(..., title="To Information Id")
+
+
+class DerivationOut(BaseModel):
+    id: UUID = Field(..., title="Id")
+    from_information_id: UUID = Field(..., title="From Information Id")
+    to_information_id: UUID = Field(..., title="To Information Id")
+    created_at: AwareDatetime = Field(..., title="Created At")
+
+
 class DeviceApproval(BaseModel):
     name: constr(min_length=1, max_length=80) = Field(..., title="Name")
     expires_at: AwareDatetime | None = Field(None, title="Expires At")
@@ -1690,6 +1701,15 @@ class InformationCreate(BaseModel):
     locale: str | None = Field("en-US", title="Locale")
     order: int | None = Field(None, title="Order")
     epistemic_kind: constr(max_length=64) | None = Field(None, title="Epistemic Kind")
+
+
+class Outcome(StrEnum):
+    unresolved = "unresolved"
+    confirmed = "confirmed"
+    refuted = "refuted"
+    partial = "partial"
+    moot = "moot"
+    contested = "contested"
 
 
 class InformationOrderRequest(BaseModel):
@@ -4602,6 +4622,28 @@ class ValidationError(BaseModel):
     ctx: dict[str, Any] | None = Field(None, title="Context")
 
 
+class Verdict(StrEnum):
+    confirms = "confirms"
+    refutes = "refutes"
+    partial = "partial"
+    moot = "moot"
+
+
+class VerdictCreate(BaseModel):
+    evidence_information_id: UUID = Field(..., title="Evidence Information Id")
+    verdict: Verdict = Field(..., title="Verdict")
+    supersedes_verdict_id: UUID | None = Field(None, title="Supersedes Verdict Id")
+
+
+class VerdictOut(BaseModel):
+    id: UUID = Field(..., title="Id")
+    claim_information_id: UUID = Field(..., title="Claim Information Id")
+    evidence_information_id: UUID = Field(..., title="Evidence Information Id")
+    verdict: Verdict = Field(..., title="Verdict")
+    supersedes_verdict_id: UUID | None = Field(..., title="Supersedes Verdict Id")
+    created_at: AwareDatetime = Field(..., title="Created At")
+
+
 class Viewpoint(BaseModel):
     viewpoint_id: UUID | None = Field(..., title="Viewpoint Id")
 
@@ -5239,6 +5281,14 @@ class HubCreate(BaseModel):
 class IncludedSourceOut(BaseModel):
     name: str = Field(..., title="Name")
     licence: LicenceOut | None
+
+
+class InformationLinks(BaseModel):
+    outcome: Outcome = Field(..., title="Outcome")
+    verdicts_on_claim: list[VerdictOut] = Field(..., title="Verdicts On Claim")
+    verdicts_as_evidence: list[VerdictOut] = Field(..., title="Verdicts As Evidence")
+    derived_from: list[DerivationOut] = Field(..., title="Derived From")
+    retold_by: list[DerivationOut] = Field(..., title="Retold By")
 
 
 class Payloads(

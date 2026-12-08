@@ -49,6 +49,10 @@ from lorenzo_api.routers.entities import (
     require_information_order_free,
     require_singleton_type_free,
 )
+from lorenzo_api.routers.information_links import (
+    require_no_verdict_widening,
+    require_verdicts_visible_for_delete,
+)
 from lorenzo_api.schemas.entities import InformationOut, InformationUpdate, KnowerOut
 from lorenzo_api.schemas.knowledge import InformationAudience, KnowerBody, KnowledgeOut
 from lorenzo_api.schemas.payloads import (
@@ -175,6 +179,10 @@ async def update_information(
     visibility_changed = (
         update.get("is_public") is not None and update["is_public"] != information.is_public
     )
+    if visibility_changed and update["is_public"]:
+        await require_no_verdict_widening(
+            session, tenant_id=tenant_id, user=user, information=information
+        )
     for field in ("title", "type", "is_public", "order"):
         # An explicit null on a non-nullable field means "leave it" rather
         # than a 500 from the NOT NULL constraint.
@@ -221,6 +229,9 @@ async def delete_information(
     check_if_match(if_match, updated_at=information.updated_at)
 
     await require_no_learning(session, tenant_id, information_id=information.id)
+    await require_verdicts_visible_for_delete(
+        session, tenant_id=tenant_id, user=user, information_id=information.id
+    )
     await session.delete(information)
     await record_activity(
         session,
@@ -805,6 +816,10 @@ async def replace_information_audience(
         or set(previous.entity_ids) != entities
         or set(previous.player_ids) != players
     ):
+        if body.is_public and not information.is_public:
+            await require_no_verdict_widening(
+                session, tenant_id=tenant_id, user=user, information=information
+            )
         links = (
             (
                 await session.execute(

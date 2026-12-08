@@ -78,6 +78,8 @@ from lorenzo_api.models import (
     GrantRuleOption,
     GroupMember,
     Information,
+    InformationDerivation,
+    InformationVerdict,
     Item,
     ItemInstance,
     Knowledge,
@@ -250,6 +252,36 @@ class PayloadData:
 
 
 @dataclass
+class VerdictData:
+    """One verdict between two information rows (ADR 0549, ADR 0550)."""
+
+    claim_information_id: uuid.UUID
+    evidence_information_id: uuid.UUID
+    verdict: str
+    supersedes_verdict_id: uuid.UUID | None = None
+
+
+def verdicts_without(
+    verdicts: dict[uuid.UUID, VerdictData], information: set[uuid.UUID]
+) -> dict[uuid.UUID, VerdictData]:
+    """The verdicts left when these information rows are gone: a verdict on or by one of them
+    goes, and so does every verdict that supersedes one that went (the keys cascade)."""
+    gone = {
+        v
+        for v, d in verdicts.items()
+        if d.claim_information_id in information or d.evidence_information_id in information
+    }
+    changed = True
+    while changed:
+        changed = False
+        for v, d in verdicts.items():
+            if v not in gone and d.supersedes_verdict_id in gone:
+                gone.add(v)
+                changed = True
+    return {v: d for v, d in verdicts.items() if v not in gone}
+
+
+@dataclass
 class InformationData:
     entity_id: uuid.UUID
     title: str
@@ -332,6 +364,9 @@ class Content:
     knowledge: list[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=list)
     # ADR 0548: (information, knower) -> how sure that knower is; only stated confidences.
     knowledge_confidence: dict[tuple[uuid.UUID, uuid.UUID], int] = field(default_factory=dict)
+    # ADR 0549/0550: verdicts by their id, and derivations as (retelling, source).
+    information_verdicts: dict[uuid.UUID, VerdictData] = field(default_factory=dict)
+    information_derivations: list[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=list)
     calendar_periods: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     entry_dates: list[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=list)
     event_relationships: list[tuple[uuid.UUID, uuid.UUID, str]] = field(default_factory=list)
@@ -1455,6 +1490,27 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
         for info_id, knower, confidence in knowledge_rows
         if confidence is not None
     }
+    c.information_verdicts = {
+        v: VerdictData(claim, evidence, verdict, supersedes)
+        for v, claim, evidence, verdict, supersedes in await rows(
+            InformationVerdict.id,
+            InformationVerdict.claim_information_id,
+            InformationVerdict.evidence_information_id,
+            InformationVerdict.verdict,
+            InformationVerdict.supersedes_verdict_id,
+            where=InformationVerdict.tenant_id == t,
+            order_by=(InformationVerdict.id,),
+        )
+    }
+    c.information_derivations = [
+        (a, b)
+        for a, b in await rows(
+            InformationDerivation.from_information_id,
+            InformationDerivation.to_information_id,
+            where=InformationDerivation.tenant_id == t,
+            order_by=(InformationDerivation.id,),
+        )
+    ]
     c.links = await load_links(session, t)
     excluded_information = {i for i, info in c.information.items() if info.entity_id in excluded}
     for i in excluded_information:
@@ -1470,6 +1526,12 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
         for (i, k), v in c.knowledge_confidence.items()
         if i not in excluded_information and k not in excluded
     }
+    c.information_verdicts = verdicts_without(c.information_verdicts, excluded_information)
+    c.information_derivations = [
+        (a, b)
+        for a, b in c.information_derivations
+        if a not in excluded_information and b not in excluded_information
+    ]
     c.slugs = {e: slug for e, slug in c.slugs.items() if e not in excluded}
     c.entry_audiences = {e: public for e, public in c.entry_audiences.items() if e not in excluded}
     c.entry_knowledge = [

@@ -1758,6 +1758,11 @@ async def clear_entity_picture(
         return
     information_id = information.id
     await require_no_learning(session, tenant_id, information_id=information.id)
+    from lorenzo_api.routers.information_links import require_verdicts_visible_for_delete
+
+    await require_verdicts_visible_for_delete(
+        session, tenant_id=tenant_id, user=user, information_id=information.id
+    )
     await session.delete(information)
     await record_activity(
         session,

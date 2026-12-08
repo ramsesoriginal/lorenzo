@@ -56,6 +56,7 @@ from lorenzo_api.routers.grant_rules import router as grant_rules_router
 from lorenzo_api.routers.grants import router as grants_router
 from lorenzo_api.routers.groups import router as groups_router
 from lorenzo_api.routers.information import router as information_router
+from lorenzo_api.routers.information_links import router as information_links_router
 from lorenzo_api.routers.invites import router as invites_router
 from lorenzo_api.routers.item_instances import router as item_instances_router
 from lorenzo_api.routers.items import router as items_router
@@ -249,6 +250,7 @@ def create_app() -> FastAPI:
 
     app.include_router(manuscripts_router)
     app.include_router(information_router)
+    app.include_router(information_links_router)
     app.include_router(items_router)
     app.include_router(item_instances_router)
     app.include_router(knowledge_router)
