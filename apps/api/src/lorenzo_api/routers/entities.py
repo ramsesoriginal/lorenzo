@@ -689,6 +689,11 @@ async def delete_entity(
     # What the entry holds as features has no life of its own (ADR 0454).
     await revoke_by_sources(session, tenant_id=tenant_id, actor_id=user.id, source_ids={entity_id})
     await delete_held_features(session, tenant_id=tenant_id, holder_ids={entity_id})
+    from lorenzo_api.routers.information_links import require_verdicts_visible_for_delete
+
+    await require_verdicts_visible_for_delete(
+        session, tenant_id=tenant_id, user=user, entity_ids={entity_id}
+    )
     await session.delete(entity)
     await session.commit()
 

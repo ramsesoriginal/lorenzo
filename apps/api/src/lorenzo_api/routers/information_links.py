@@ -6,7 +6,7 @@ changes neither row, so no ETag moves.
 """
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import or_, select
@@ -447,17 +447,34 @@ async def delete_derivation(
 
 
 async def require_verdicts_visible_for_delete(
-    session: AsyncSession, *, tenant_id: uuid.UUID, user: CurrentUser, information_id: uuid.UUID
+    session: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    user: CurrentUser,
+    information_id: uuid.UUID | None = None,
+    entity_ids: Collection[uuid.UUID] = (),
 ) -> None:
     """ADR 0549 D3: deleting a row cascades away its verdicts, and every verdict after them in
-    their chains. Refused, with nothing named, when the caller cannot see one of them."""
+    their chains. Refused, with nothing named, when the caller cannot see one of them.
+    Deleting an entry deletes its information, so `entity_ids` checks every row on them."""
+    ids: set[uuid.UUID] = {information_id} if information_id else set()
+    if entity_ids:
+        ids |= set(
+            await session.scalars(
+                select(Information.id).where(
+                    Information.tenant_id == tenant_id, Information.entity_id.in_(entity_ids)
+                )
+            )
+        )
+    if not ids:
+        return
     touching = list(
         await session.execute(
             select(InformationVerdict.id, InformationVerdict.claim_information_id).where(
                 InformationVerdict.tenant_id == tenant_id,
                 or_(
-                    InformationVerdict.claim_information_id == information_id,
-                    InformationVerdict.evidence_information_id == information_id,
+                    InformationVerdict.claim_information_id.in_(ids),
+                    InformationVerdict.evidence_information_id.in_(ids),
                 ),
             )
         )
