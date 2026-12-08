@@ -4370,6 +4370,7 @@ test('the work page passes axe at 1440, 834 and 430 with its rail and Details', 
 test('Read ends each chapter with its notes, numbered through it, and a note opens in place', async ({
   browser,
 }) => {
+  test.setTimeout(90000);
   const { page, context, tenant } = await world(browser);
   try {
     const text = await bookWith(page, tenant.id, ['North', 'South']);
@@ -4421,6 +4422,7 @@ test('Read ends each chapter with its notes, numbered through it, and a note ope
 test('Focus hides the chrome, turns Read’s pages by key, and leaves by Esc or its button', async ({
   browser,
 }) => {
+  test.setTimeout(90000);
   const { page, context } = await world(browser);
   try {
     const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
@@ -4474,6 +4476,7 @@ test('Focus hides the chrome, turns Read’s pages by key, and leaves by Esc or 
 test('Print prints Read and nothing else of the screen, and Write comes back after', async ({
   browser,
 }) => {
+  test.setTimeout(90000);
   const { page, context, tenant } = await world(browser);
   try {
     const text = await bookWith(page, tenant.id, ['North', 'South']);

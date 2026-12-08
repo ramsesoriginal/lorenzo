@@ -354,8 +354,9 @@
   border-bottom: 0;
 }
 
-.toast-region {
-  bottom: calc(var(--space-4) + var(--docked-bar));
+/* Toasts stand above the status bar; above the docked bar too, while it is there. */
+:root [data-shell-toasts] {
+  margin-bottom: calc(var(--space-2) + var(--docked-bar));
 }
 
 /* One grip: on the part being worked in, or under the pointer (ADR 0536). It stays in the tab
@@ -365,7 +366,7 @@
 }
 
 /* No toolbar row in a text: the page's formatting bar is used instead. */
-.editor-toolbar:empty {
+.work-text .editor-toolbar:empty {
   display: none;
 }
 
@@ -625,10 +626,9 @@ details.card > summary {
 /* Print: Read as it shows, and nothing else of the screen; each chapter starts a page. */
 @media print {
   .skip-link,
-  .shell-app .shell-header[data-site-header],
-  .shell-app .shell-bottom,
-  .shell-app .shell-sheet,
-  .palette,
+  :root [data-site-header][data-shell],
+  :root :has(> [data-shell-status]),
+  :root [data-shell-sheet],
   .work .work-rail,
   .work .work-scrim,
   .work .work-head,
