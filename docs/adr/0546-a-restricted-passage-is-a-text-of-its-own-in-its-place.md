@@ -1,6 +1,6 @@
 # 0546 - A restricted passage is a text of its own, in its place
 
-Status: proposed, 2026-12-08, with three of the maintainer's four answers (below). [RFC 0058](../rfcs/0058-the-writing-app-reworked.md) S3, the first stack after the rework. Decision 3 of the RFC and the maintainer's correction (2026-12-04) fix what it must do: a restricted passage stays inside its Scene or Chapter, "another text about the same Scene, in its place, with all of LorenzoScript". This ADR chooses the model, which the RFC leaves open: an audience on each block of the manuscript, or several texts of one entry in one order. The maintainer's answers, and the one question still open, are at the end.
+Status: accepted, 2026-12-08, with the maintainer's four answers (below). [RFC 0058](../rfcs/0058-the-writing-app-reworked.md) S3, the first stack after the rework. Decision 3 of the RFC and the maintainer's correction (2026-12-04) fix what it must do: a restricted passage stays inside its Scene or Chapter, "another text about the same Scene, in its place, with all of LorenzoScript". This ADR chooses the model, which the RFC leaves open: an audience on each block of the manuscript, or several texts of one entry in one order. The maintainer's answers are at the end.
 
 ## Context
 
@@ -81,7 +81,7 @@ A move into another entry is checked like any other move, so it cannot add reade
 
 ### In Writing
 
-**Share.** ADR 0536 puts Share in the head, naming who reads the work in words, but the rework did not build it. Passages are badged where their readers differ from the work's, and Share says when a work holds passages with readers of their own, so Share is needed before passages are. It is built over the manuscript's audience, with the audience endpoint the API already serves. Whether as R3 of this stack or as a slice of its own before it is question 4.
+**Share.** ADR 0536 puts Share in the head, naming who reads the work in words, but the rework did not build it. Passages are badged where their readers differ from the work's, and Share says when a work holds passages with readers of their own, so Share is needed before passages are. It is built over the manuscript's audience, with the audience endpoint the API already serves. It is R3 of this stack (answer 4).
 
 **Who can see this…** sits on the block's menu (ADR 0536) and on the formatting bar (ADR 0537), as the RFC lists them:
 
@@ -107,13 +107,13 @@ A move into another entry is checked like any other move, so it cannot add reade
 
 ### Slices
 
-| #   | Slice                                                                                                  | Lands in                          |
-| --- | ------------------------------------------------------------------------------------------------------ | --------------------------------- |
-| R1  | Passages in the model: the type, the table, the `passage` element, the reads, copies and export        | `apps/api`, `@lorenzo/api-client` |
-| R2  | Making a passage and returning it to the text, with receipts; restructuring carries passages           | `apps/api`                        |
-| R3  | Share in the head, naming and choosing the work's readers (ADR 0536)                                   | `apps/writing`                    |
-| R4  | Who can see this… on the block menu and the formatting bar; passages drawn and badged; undo            | `apps/writing`                    |
-| R5  | Passages in Read, print, counts, Find, History and export; the manifest; the end-to-end test of a leak | `apps/writing`                    |
+| #   | Slice                                                                                                      | Lands in                          |
+| --- | ---------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| R1  | Passages in the model: the type, the table, the `passage` element, the reads, copies and export            | `apps/api`, `@lorenzo/api-client` |
+| R2  | Making a passage and returning it to the text, with receipts; restructuring carries passages               | `apps/api`                        |
+| R3  | Share in the head, naming and choosing the work's readers, and counting passages with readers of their own | `apps/writing`                    |
+| R4  | Who can see this… on the block menu and the formatting bar; passages drawn and badged; undo                | `apps/writing`                    |
+| R5  | Passages in Read, print, counts, Find, History and export; the manifest; the end-to-end test of a leak     | `apps/writing`                    |
 
 R5's end-to-end tests read a work through every read named above, twice:
 
@@ -135,7 +135,4 @@ R5's end-to-end tests read a work through every read named above, twice:
 1. **Reviewers: no.** A reviewer's grant covers an Edition's manuscripts, not its passages. A reviewer reads a passage only if its own audience names them.
 2. **Whole paragraphs.** A passage starts and ends at a paragraph boundary; a selection widens to the paragraphs it touches. Hiding a sentence inside a paragraph is not offered.
 3. **A passage may add readers.** It is read by its own readers, whether or not they read the rest of the work, so a letter only Mira receives can stand inside a Chapter nobody else is given. The entry itself still has to be visible to them. (First answered "only narrow", then changed the same day.)
-
-Still open:
-
-- **4. Share first.** Should Share (R3) be built in this stack, as the draft has it, or as a small slice of its own before it?
+4. **Share is R3 of this stack,** not a slice of its own before it.
