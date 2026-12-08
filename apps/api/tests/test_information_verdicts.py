@@ -458,3 +458,61 @@ async def test_deleting_an_entry_is_refused_when_it_takes_a_hidden_verdict_with_
         assert (await client.delete(f"{base}/entities/{duke}")).status_code == 204
         links = (await client.get(f"{base}/information/{claim}/links")).json()
         assert links["verdicts_on_claim"] == []
+
+
+async def test_manuscript_operations_carry_verdicts_onto_the_new_row(
+    client: AsyncClient, test_user_id: uuid.UUID
+) -> None:
+    """Join, extract and block move hand the source row's verdicts, on both sides and with their
+    supersession chains, to the row the text moves to."""
+    from lorenzo_api.routers.information_links import copy_verdicts
+
+    async with _tenant(test_user_id) as tenant:
+        duke, _ = await _world(tenant)
+        base = f"/tenants/{tenant}"
+        claim, wine, ledger, other = [
+            await _info(client, tenant, duke, title)
+            for title in ("Gold flows", "Smuggled wine", "The ledger", "The Duke is broke")
+        ]
+
+        async def verdict(on: str, evidence: str, value: str, supersedes: str | None = None) -> str:
+            response = await client.post(
+                f"{base}/information/{on}/verdicts",
+                json={
+                    "evidence_information_id": evidence,
+                    "verdict": value,
+                    "supersedes_verdict_id": supersedes,
+                },
+            )
+            assert response.status_code == 201, response.text
+            return str(response.json()["id"])
+
+        first = await verdict(claim, wine, "refutes")
+        await verdict(claim, ledger, "confirms", first)
+        await verdict(other, claim, "partial")
+
+        async with admin_session_factory() as session:
+            moved = Information(
+                tenant_id=tenant,
+                entity_id=duke,
+                title="Gold flows",
+                type="note",
+                created_by=test_user_id,
+            )
+            session.add(moved)
+            await session.flush()
+            await copy_verdicts(
+                session, tenant_id=tenant, source_id=uuid.UUID(claim), target_id=moved.id
+            )
+            await session.commit()
+            new_id = str(moved.id)
+
+        links = (await client.get(f"{base}/information/{new_id}/links")).json()
+        assert links["outcome"] == "confirmed"
+        on_claim = {v["evidence_information_id"]: v for v in links["verdicts_on_claim"]}
+        assert set(on_claim) == {wine, ledger}
+        assert on_claim[ledger]["supersedes_verdict_id"] == on_claim[wine]["id"]
+        assert on_claim[wine]["id"] != first
+        assert [v["claim_information_id"] for v in links["verdicts_as_evidence"]] == [other]
+        original = (await client.get(f"{base}/information/{claim}/links")).json()
+        assert len(original["verdicts_on_claim"]) == 2

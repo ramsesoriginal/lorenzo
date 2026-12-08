@@ -520,3 +520,45 @@ async def require_no_verdict_widening(
         raise VerdictVisibilityWideningError(
             detail="Ask the claim's author or a GM to make this public"
         )
+
+
+async def copy_verdicts(
+    session: AsyncSession, *, tenant_id: uuid.UUID, source_id: uuid.UUID, target_id: uuid.UUID
+) -> None:
+    """A manuscript operation that moves text onto a new row carries the source row's verdicts
+    with it, on both sides (as claim and as evidence), supersession chains included."""
+    verdicts = list(
+        await session.scalars(
+            select(InformationVerdict)
+            .where(
+                InformationVerdict.tenant_id == tenant_id,
+                or_(
+                    InformationVerdict.claim_information_id == source_id,
+                    InformationVerdict.evidence_information_id == source_id,
+                ),
+            )
+            .order_by(InformationVerdict.created_at, InformationVerdict.id)
+        )
+    )
+    new_ids = {v.id: uuid.uuid4() for v in verdicts}
+    for v in verdicts:
+        session.add(
+            InformationVerdict(
+                id=new_ids[v.id],
+                tenant_id=tenant_id,
+                claim_information_id=(
+                    target_id if v.claim_information_id == source_id else v.claim_information_id
+                ),
+                evidence_information_id=(
+                    target_id
+                    if v.evidence_information_id == source_id
+                    else v.evidence_information_id
+                ),
+                verdict=v.verdict,
+                supersedes_verdict_id=(
+                    new_ids.get(v.supersedes_verdict_id) if v.supersedes_verdict_id else None
+                ),
+                created_by=v.created_by,
+            )
+        )
+        await session.flush()
