@@ -1,5 +1,4 @@
 import { openMenu } from '@lorenzo/app-shell';
-import { parse, render } from '@lorenzo/lorenzoscript';
 import { client, LorenzoApiError, loadFile, unwrap } from './api';
 import { carrierOutline } from './carriers';
 import { compositionReview } from './composition-review';
@@ -10,6 +9,7 @@ import { extractionControls } from './manuscript-extraction';
 import { joinControls, takeJoin, undoJoin } from './manuscript-join';
 import { moveControls } from './manuscript-move';
 import { splitControls } from './manuscript-split';
+import { renderWithMentions } from './mentions';
 import { numberedTitle, numberingControls, numberingOf } from './numbering';
 import { gatherNotes, notesInPlace } from './read-notes';
 import { reviewAddress } from './review';
@@ -170,7 +170,7 @@ export async function compositionScreen(
         if (payload.kind === 'description') {
           const text = node('div');
           text.className = 'ls-content';
-          text.innerHTML = render(parse(payload.content), { externalImages: false });
+          text.innerHTML = await renderWithMentions(tenant, payload.content, id);
           section.append(text);
         } else if (payload.kind === 'picture') {
           const picture = node('img');
@@ -303,7 +303,7 @@ export async function compositionScreen(
       } else if (task.payload.kind === 'description') {
         const part = node('section');
         part.id = `element-${task.payload.id}`;
-        part.innerHTML = render(parse(task.payload.content), { externalImages: false });
+        part.innerHTML = await renderWithMentions(tenant, task.payload.content);
         article.append(part);
         passages.push(part);
       } else if (task.payload.kind === 'picture') {

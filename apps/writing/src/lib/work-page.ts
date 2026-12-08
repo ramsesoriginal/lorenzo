@@ -12,6 +12,7 @@ import { BRANDING_CSS_URL } from './config';
 import type { Hit } from './find-in-work';
 import { findPlace } from './find-place';
 import { describeFocus, type FocusPlace, keepFocus, restore } from './focus-place';
+import { mentionCards } from './mentions';
 import { outlineRail, type Rail } from './outline-rail';
 import { hasOutline, pathToTop } from './outline-tree';
 import { type PageHistory, pageHistory, Refused, type Step } from './page-history';
@@ -156,6 +157,8 @@ export async function workPage(
 
   // The frame: the rail, the page with its head, and a live region for what changed.
   const frame = el('div', '', 'work');
+  // A name in the text opens its entry's card, in Write and in Read (ADR 0536).
+  mentionCards(tenant);
   frame.dataset.mode = mode;
   const railBox = el('div', '', 'work-rail');
   railBox.id = 'work-rail';

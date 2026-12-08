@@ -3501,6 +3501,63 @@ test('[[ offers the names of entries and writes the chosen one', async ({ browse
   }
 });
 
+test('a name is a link to its entry, and opens the entry’s card in Write and in Read', async ({
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const { page, context, tenant, owner } = await world(browser);
+  try {
+    // A being is the Owner's to make; an Author writes about her.
+    await ok(
+      owner.POST('/tenants/{tenant_id}/entities', {
+        params: { path: { tenant_id: tenant.id } },
+        body: { name: 'Wren', slug: 'wren', kinds: ['being'], parents: [] },
+      }),
+    );
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill('At the landing, [[Wren]] was waiting for [[Nobody here]].');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await more(page, 'Show the source');
+    const surface = page.locator('.ls-semilive');
+    const wren = surface.getByRole('link', { name: 'Wren', exact: true });
+    await expect(wren).toHaveClass(/ls-entity/);
+    // A name no entry has stays plain text.
+    await expect(surface.getByRole('link', { name: 'Nobody here' })).toHaveCount(0);
+    await expect(surface).toContainText('Nobody here');
+    // A click on the name opens its card, and stays in the work.
+    const address = page.url();
+    const card = page.getByRole('tooltip');
+    await wren.click();
+    await expect(card).toContainText('Wren');
+    await expect(card).toContainText('Being');
+    expect(page.url()).toBe(address);
+    await page.keyboard.press('Escape');
+    await expect(card).toBeHidden();
+    // In the paragraph being written, the name opens it too, and Alt+Enter at the caret.
+    await surface.getByText('was waiting').click();
+    const name = surface.locator('.ls-block-open [data-m="link"]').first();
+    await name.click();
+    await expect(card).toContainText('Wren');
+    await page.keyboard.press('Escape');
+    await expect(card).toBeHidden();
+    await page.keyboard.press('Alt+Enter');
+    await expect(card).toContainText('Wren');
+    await page.keyboard.press('Escape');
+    // Read: the name is a link that takes focus, and focus opens the card.
+    await page.getByRole('button', { name: 'Read', exact: true }).click();
+    const read = page.locator('.work-body article.ls-content');
+    const inRead = read.getByRole('link', { name: 'Wren', exact: true });
+    await inRead.focus();
+    await expect(card).toContainText('Wren');
+    await expect(inRead).toHaveAttribute('aria-describedby', (await card.getAttribute('id')) ?? '');
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
+  } finally {
+    await context.close();
+  }
+});
+
 test('the formatting bar appears over selected words, and every button has a key', async ({
   browser,
 }) => {

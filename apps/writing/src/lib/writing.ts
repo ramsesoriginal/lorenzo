@@ -10,7 +10,6 @@ import {
   sameBundle,
   saveInformationBundle,
 } from '@lorenzo/information-editor';
-import { parse, render } from '@lorenzo/lorenzoscript';
 import { createEditor, type Editor } from '@lorenzo/lorenzoscript-editor';
 import {
   createEditor as createLiveEditor,
@@ -49,6 +48,7 @@ import { historyPlace } from './history-place';
 import { linkReview } from './link-review';
 import { countSources } from './manuscript-count';
 import { exportControls } from './manuscript-export';
+import { renderWithMentions } from './mentions';
 import { Refused, type TextAccess } from './page-history';
 import { reviewAddress, reviewScreen } from './review';
 import { selectionBar } from './selection-bar';
@@ -1068,7 +1068,8 @@ async function manuscript(
           // No toolbar row: the page's formatting bar appears over a selection (ADR 0537).
           toolbar: [],
 
-          render: (source) => render(parse(source), { externalImages: false }),
+          // Mentions are links to their entries, which open the entry's card (ADR 0536).
+          render: (source) => renderWithMentions(tenant, source, entry),
           markup,
         });
 
