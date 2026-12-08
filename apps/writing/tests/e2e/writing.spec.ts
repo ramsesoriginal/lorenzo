@@ -2793,6 +2793,14 @@ test('export repeats composition with distinct footnotes, contents and original 
       }),
     );
     await page.goto(`/?tenant=${tenant.id}&entry=${carrier.id}&view=read`);
+    // Read is drawn first: an export asked for while Read still reads its parts waits behind them.
+    await expect(page.locator('.work-body:not(.work-over)')).not.toHaveAttribute(
+      'aria-busy',
+      'true',
+      {
+        timeout: 20000,
+      },
+    );
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     const controls = page.getByRole('dialog', { name: 'Export' });
     await controls.getByRole('button', { name: 'Preview saved writing' }).click();
