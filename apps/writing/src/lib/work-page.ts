@@ -12,6 +12,7 @@ import { BRANDING_CSS_URL } from './config';
 import type { Hit } from './find-in-work';
 import { findPlace } from './find-place';
 import { describeFocus, type FocusPlace, keepFocus, restore } from './focus-place';
+import { mentionCards } from './mentions';
 import { outlineRail, type Rail } from './outline-rail';
 import { hasOutline, pathToTop } from './outline-tree';
 import { type PageHistory, pageHistory, Refused, type Step } from './page-history';
@@ -30,12 +31,15 @@ export type Mounted = {
   /** Save what is open, before the page changes; throws, in words, when it cannot. */
   leave(): Promise<void>;
   destroy(): void;
-  /** The part's own entries in the page's ⋯ menu. */
-  menu(): MenuItem[];
+  /** The part's own entries in the page's ⋯ menu: how it is shown, what it can be made into, and
+   * the rest, which the menu puts last (the prototype's order). */
+  menu(): { view: MenuItem[]; work: MenuItem[]; other: MenuItem[] };
   /** Show or hide Details. */
   details(): void;
   /** Hide everything but the text, or show it again. */
   focusMode(): void;
+  /** Show the source, or formatted again (Ctrl+/). */
+  source(): void;
   /** Draw History and compare for the part into `host` (RFC 0058 M13); `leave` closes it. */
   history(host: HTMLElement, leave: () => void): Promise<void>;
   /** The part's texts as they are on the page now, unsaved typing included. */
@@ -62,6 +66,8 @@ export type PageHooks = {
   renamed(name: string): void;
   /** The part's own text has `words` words now, as the writer types. */
   counted(words: number): void;
+  /** The part's number, if the work is numbered (ADR 0380), as "Chapter 2". */
+  number(): string | undefined;
 };
 
 export type MountPart = (
@@ -126,6 +132,8 @@ export async function workPage(
     outline: boolean;
     shell: Shell;
     mount: MountPart;
+    /** Start the reads that opening the part `id` will make, before it is chosen. */
+    warm?: (id: string) => void;
   },
 ) {
   const { tenant, shell } = options;
@@ -149,6 +157,8 @@ export async function workPage(
 
   // The frame: the rail, the page with its head, and a live region for what changed.
   const frame = el('div', '', 'work');
+  // A name in the text opens its entry's card, in Write and in Read (ADR 0536).
+  mentionCards(tenant);
   frame.dataset.mode = mode;
   const railBox = el('div', '', 'work-rail');
   railBox.id = 'work-rail';
@@ -261,6 +271,7 @@ export async function workPage(
         shell?.toast({ kind: 'error', title: text });
       },
       settings: () => void openSettings(),
+      warm: (id) => options.warm?.(id),
     }).catch(() => null);
     if (!next) return;
     rail = next;
@@ -290,8 +301,17 @@ export async function workPage(
     }
   };
   const drawPart = async () => {
-    mounted?.destroy();
+    // The part shown stays, inert, until the next one is drawn over it: the page never goes blank
+    // while the next part is read.
+    const previous = mounted;
     mounted = null;
+    try {
+      await drawNext();
+    } finally {
+      previous?.destroy();
+    }
+  };
+  const drawNext = async () => {
     drawHead();
     rail?.current(node);
     const hooks: PageHooks = {
@@ -301,9 +321,21 @@ export async function workPage(
       step: (step) => record(step),
       history: steps,
       renamed: (name) => {
-        if (node === work.id) crumb.textContent = name;
+        // The new name everywhere it is shown: the crumb, the rail, and "Back to" in a place.
+        if (node === work.id) {
+          work.name = name;
+          crumb.textContent = name;
+        }
+        drawHead();
+        void loadRail().then(drawHead);
       },
       counted: (words) => rail?.count(node, words),
+      number: () => {
+        const n = rail?.number(node);
+        if (!n) return undefined;
+        const kind = rail?.kind(node);
+        return kind === 'chapter' ? `Chapter ${n}` : n;
+      },
     };
     if (place === 'settings') {
       await compositionScreen(body, tenant, node, false, {
@@ -314,10 +346,13 @@ export async function workPage(
       return;
     }
     if (mode === 'read') {
-      await compositionScreen(body, tenant, node, true, { embedded: true });
-      const title = body.querySelector('h1');
+      // Read is the assembled work (ADR 0536): the whole of it, at the part being read.
+      await compositionScreen(body, tenant, work.id, true, { embedded: true });
+      const at = node === work.id ? null : body.querySelector<HTMLElement>(`#element-${node}`);
+      const title = at ?? body.querySelector('h1');
       title?.setAttribute('data-page-title', '');
       title?.setAttribute('tabindex', '-1');
+      at?.scrollIntoView({ block: 'start' });
       return;
     }
     mounted = await options.mount(body, node, hooks);
@@ -803,35 +838,56 @@ export async function workPage(
   };
 
   more.addEventListener('click', () => {
+    const part =
+      mode === 'write' && !place && mounted ? mounted.menu() : { view: [], work: [], other: [] };
+    const shift = mod() === '⌘' ? '⇧' : 'Shift';
     const items: MenuItem[] = [
-      ...(mode === 'write' && !place && mounted ? mounted.menu() : []),
-      { separator: true },
-      {
-        label: 'Find in work',
-        keys: `${mod()} F`,
-        run: () => void openOver('find', { query: selected() }),
-      },
-      { label: 'Replace', keys: `${mod()} H`, run: () => void openOver('find', { replace: true }) },
-      { label: 'History and compare', run: () => void openOver('history') },
-      { separator: true },
       {
         label: frame.hasAttribute('data-focus') ? 'Leave focus' : 'Focus',
-        keys: `${mod()} ⇧ F`,
+        icon: 'layout-write',
+        keys: `${mod()} ${shift} F`,
         run: toggleFocus,
       },
-      { label: 'Print', keys: `${mod()} P`, run: () => void print() },
       ...(mode === 'write' && !place && mounted
-        ? [{ label: 'Details', keys: `${mod()} Alt I`, run: () => mounted?.details() }]
-        : []),
-      ...(hasSettings() ? [{ label: 'Outline and settings', run: () => void openSettings() }] : []),
-      ...(work.kind === 'edition'
         ? [
             {
-              label: 'Review and reviewers',
-              href: reviewAddress(tenant, work.id),
+              label: 'Details',
+              icon: 'layout-inspect',
+              keys: `${mod()} Alt I`,
+              run: () => mounted?.details(),
             },
           ]
         : []),
+      ...part.view,
+      { separator: true },
+      {
+        label: 'Find…',
+        icon: 'search',
+        keys: `${mod()} F`,
+        run: () => void openOver('find', { query: selected() }),
+      },
+      {
+        label: 'Replace…',
+        keys: `${mod()} H`,
+        run: () => void openOver('find', { replace: true }),
+      },
+      { label: 'History and compare…', icon: 'history', run: () => void openOver('history') },
+      { separator: true },
+      ...(hasSettings()
+        ? [
+            {
+              label: 'Contents and numbering…',
+              icon: 'list-numbered',
+              run: () => void openSettings(),
+            },
+          ]
+        : []),
+      { label: 'Print…', keys: `${mod()} P`, run: () => void print() },
+      ...part.work,
+      ...(work.kind === 'edition'
+        ? [{ label: 'Review and reviewers', href: reviewAddress(tenant, work.id) }]
+        : []),
+      ...(part.other.length ? [{ separator: true as const }, ...part.other] : []),
     ];
     openMenu(more, items, { label: 'More for this work', sprite: SPRITE });
   });
@@ -894,7 +950,7 @@ export async function workPage(
     void open(at.entry, { mode: at.mode, place: at.outline ? 'settings' : null, hash: url.hash });
   });
 
-  // The page's keys: Ctrl+E switches, Ctrl+\ the rail, Ctrl+Alt+I Details, Ctrl+Shift+F focus.
+  // The page's keys: Ctrl+E switches, Ctrl+/ the source, Ctrl+\ the rail, Ctrl+Alt+I Details, Ctrl+Shift+F focus.
   const keys = (event: KeyboardEvent) => {
     const command = event.ctrlKey || event.metaKey;
     if (!command) return;
@@ -911,6 +967,9 @@ export async function workPage(
     } else if (event.shiftKey && key === 'f') {
       event.preventDefault();
       toggleFocus();
+    } else if (key === '/' && !event.shiftKey && !event.altKey && mode === 'write' && !place) {
+      event.preventDefault();
+      mounted?.source();
     } else if (key === 'p' && !event.shiftKey && !event.altKey) {
       event.preventDefault();
       void print();

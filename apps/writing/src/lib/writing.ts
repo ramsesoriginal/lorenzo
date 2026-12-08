@@ -1,6 +1,7 @@
 import { accountPreferences, getAppLinks, showBell } from '@lorenzo/api-client';
 import { bindShell, confirmDialog, openMenu } from '@lorenzo/app-shell';
 import {
+  type BlockItem,
   type BundleReceipt,
   type DraftPayload,
   type Information,
@@ -9,9 +10,11 @@ import {
   sameBundle,
   saveInformationBundle,
 } from '@lorenzo/information-editor';
-import { parse, render } from '@lorenzo/lorenzoscript';
 import { createEditor, type Editor } from '@lorenzo/lorenzoscript-editor';
-import { createEditor as createLiveEditor } from '@lorenzo/lorenzoscript-semilive-editor';
+import {
+  createEditor as createLiveEditor,
+  type LiveEditor,
+} from '@lorenzo/lorenzoscript-semilive-editor';
 import { modernAddress } from './addresses';
 import { client, fetchAllPages, LorenzoApiError, loadFile, unwrap } from './api';
 import { isAuthConfigured, isAuthenticated, login, logout } from './auth';
@@ -24,7 +27,12 @@ import {
   splitAtCaret,
   undoSplit,
 } from './blocks';
-import { compositionScreen, outlineOf, writingAddress } from './composition';
+import {
+  compositionScreen,
+  entityRead as entityOf,
+  outlineOf,
+  writingAddress,
+} from './composition';
 import { API_BASE_URL, BRANDING_CSS_URL } from './config';
 import {
   draftKey,
@@ -40,12 +48,13 @@ import { historyPlace } from './history-place';
 import { linkReview } from './link-review';
 import { countSources } from './manuscript-count';
 import { exportControls } from './manuscript-export';
+import { renderWithMentions } from './mentions';
 import { Refused, type TextAccess } from './page-history';
 import { reviewAddress, reviewScreen } from './review';
 import { selectionBar } from './selection-bar';
+import { sharedRead } from './shared-read';
 import { shelf } from './shelf';
 import {
-  LAYOUTS,
   rememberBar,
   rememberLayout,
   rememberMarkup,
@@ -235,6 +244,7 @@ export async function start() {
         mode: at.mode,
         outline: at.outline,
         shell,
+        warm: (id) => warmPart(tenant, id),
         mount: async (body, id, page) => {
           try {
             return await manuscript(body, me.id, tenant, id, shell, page);
@@ -255,6 +265,28 @@ export async function start() {
   }
 }
 
+// A part's first reads, shared (ADR 0536): what the rail starts under the pointer, the page then
+// takes up instead of asking again, so a part opens as soon as it is chosen.
+const editorOf = (tenant: string, information: string) =>
+  sharedRead(`editor:${tenant}:${information}`, async () =>
+    unwrap(
+      await client.GET('/tenants/{tenant_id}/information/{information_id}/editor', {
+        params: { path: { tenant_id: tenant, information_id: information } },
+      }),
+    ),
+  );
+
+/** Start the reads that opening the part `id` will make. */
+function warmPart(tenant: string, id: string) {
+  void outlineOf(tenant, id).catch(() => {});
+  void entityOf(tenant, id)
+    .then(({ entity }) => {
+      const text = entity.information.find((i) => i.type === 'manuscript');
+      if (text) void editorOf(tenant, text.id).catch(() => {});
+    })
+    .catch(() => {});
+}
+
 async function manuscript(
   host: HTMLElement,
   account: string,
@@ -265,12 +297,19 @@ async function manuscript(
 ): Promise<Mounted | null> {
   const path = { tenant_id: tenant, entity_id: entry };
 
-  // Read together: each is a round trip before the text can show.
-  const [entityResult, writingEntry] = await Promise.all([
-    client.GET('/tenants/{tenant_id}/entities/{entity_id}', { params: { path } }),
+  // Read together: each is a round trip before the text can show. The text itself is asked for
+  // as soon as the entry names it, alongside the outline.
+  const entityRead = entityOf(tenant, entry);
+  void entityRead
+    .then(({ entity: found }) => {
+      const text = found.information.find((i) => i.type === 'manuscript');
+      if (text) void editorOf(tenant, text.id).catch(() => {});
+    })
+    .catch(() => {});
+  const [{ entity, etag: entityEtag }, writingEntry] = await Promise.all([
+    entityRead,
     outlineOf(tenant, entry),
   ]);
-  const entity = await unwrap(entityResult);
   if (writingEntry.joined) {
     await compositionScreen(host, tenant, entry, true, { embedded: true });
     const drafts = await readDrafts(draftKey(API_BASE_URL, account, tenant, entry)).catch(() => []);
@@ -390,7 +429,7 @@ async function manuscript(
   // Authorization precedes every local draft read, including reload and account changes.
 
   try {
-    info = await read();
+    info = await editorOf(tenant, informationId);
   } catch (error) {
     if (error instanceof LorenzoApiError && [401, 403, 404].includes(error.status))
       await forgetDrafts(key);
@@ -481,7 +520,7 @@ async function manuscript(
   title.maxLength = 300;
   title.setAttribute('aria-label', 'Draft title');
 
-  let sceneVersion = entityResult.response.headers.get('etag') ?? '';
+  let sceneVersion = entityEtag;
 
   /** Rename the work: the title in its Details and the one in its head both come here. */
   const saveTitle = async (name: string) => {
@@ -571,7 +610,14 @@ async function manuscript(
   saveNow.hidden = true;
   const saveLine = element('div', '', 'work-save');
   saveLine.append(status, saveNow);
-  main.append(heading, saveLine, warning, conflicts, area);
+  // Under the title, as on paper: its number and its words (the prototype's meta line).
+  const meta = element('p', '', 'work-meta');
+  const metaWords = element('span', '');
+  const number = page.number();
+  if (number) meta.append(element('span', number), element('span', '·'), metaWords);
+  else meta.append(metaWords);
+  meta.lastElementChild?.previousElementSibling?.setAttribute('aria-hidden', 'true');
+  main.append(heading, meta, saveLine, warning, conflicts, area);
   const frame = element('div', '', 'work-frame');
   frame.append(main, drawer);
   host.replaceChildren(frame);
@@ -611,6 +657,7 @@ async function manuscript(
         editor.read().flatMap((p) => (p.kind === 'description' ? [p.content] : [])),
       );
       const words = `${n.toLocaleString()} ${n === 1 ? 'word' : 'words'}`;
+      metaWords.textContent = words;
       page.counted(n);
       // The count is a part of the status bar that opens Count (ADR 0541).
       shell?.statusBar({
@@ -816,8 +863,68 @@ async function manuscript(
     return serial;
   };
 
+  /** The formatted editors of the texts on the page, by their text areas. */
+  const lives = new Map<HTMLTextAreaElement, LiveEditor>();
+
+  /**
+   * Formatted, the grip stands beside one paragraph (the prototype's block), and its Move up and
+   * Move down move that paragraph within its text. At the first or last paragraph they move the
+   * whole text, as Alt and the arrows do.
+   */
+  const paragraphMoves = (anchor: HTMLElement, items: BlockItem[]): BlockItem[] => {
+    const part = anchor.closest<HTMLElement>('[data-payload]');
+    const text = part?.querySelector<HTMLTextAreaElement>('textarea.editor-content');
+    const live = text ? lives.get(text) : undefined;
+    const at = part?.dataset.gripIndex;
+    const block = at ? part?.querySelector<HTMLElement>(`.ls-block[data-index="${at}"]`) : null;
+    if (!live || !block) return items;
+    return items.map((item) => {
+      if (item.label !== 'Move up' && item.label !== 'Move down') return item;
+      const by = item.label === 'Move up' ? -1 : 1;
+      const near = by < 0 ? block.previousElementSibling : block.nextElementSibling;
+      return {
+        ...item,
+        disabled: !near && item.disabled,
+        run: () => {
+          if (!live.moveBlock(Number(at), by)) item.run();
+        },
+      };
+    });
+  };
+
+  /** Stand the grip beside the paragraph under the pointer, or the one written in. */
+  const gripBeside = (target: EventTarget | null) => {
+    const block = target instanceof Element ? target.closest<HTMLElement>('.ls-block') : null;
+    const part = block?.closest<HTMLElement>('[data-payload]');
+    if (!block || !part || part.dataset.gripIndex === block.dataset.index) return;
+    const top = block.getBoundingClientRect().top - part.getBoundingClientRect().top;
+    part.style.setProperty('--grip-top', `${Math.round(top)}px`);
+    part.dataset.gripIndex = block.dataset.index ?? '';
+  };
+  area.addEventListener('pointerover', (event) => gripBeside(event.target));
+  area.addEventListener('focusin', (event) => gripBeside(event.target));
+
+  // A note's number opens the note under its paragraph, and closes it again (the prototype's
+  // footnotes); the notes are all at the end of the chapter in Read.
+  area.addEventListener(
+    'click',
+    (event) => {
+      const link = (event.target as Element).closest<HTMLAnchorElement>('.ls-fnref a');
+      const block = link?.closest<HTMLElement>('.ls-block:not(.ls-block-open)');
+      if (!link || !block) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const open = !block.hasAttribute('data-notes-open');
+      block.toggleAttribute('data-notes-open', open);
+      for (const ref of block.querySelectorAll('.ls-fnref a'))
+        ref.setAttribute('aria-expanded', String(open));
+    },
+    true,
+  );
+
   function mount(payloads: DraftPayload[]) {
     editor?.destroy();
+    lives.clear();
 
     editor = renderBundleEditor({
       initial: payloads,
@@ -827,7 +934,7 @@ async function manuscript(
       blocks: {
         // Grouped under Move, Make, and Readers and versions, each entry with its keys (ADR 0536).
         openMenu: (anchor, items) =>
-          openMenu(anchor, groupedMenu(items.filter((item) => !item.disabled)), {
+          openMenu(anchor, groupedMenu(paragraphMoves(anchor, items).filter((i) => !i.disabled)), {
             label: 'Block options',
             sprite: `${BRANDING_CSS_URL}/icons.svg`,
           }),
@@ -835,7 +942,7 @@ async function manuscript(
           ...(payload.kind === 'description'
             ? [
                 {
-                  label: 'Split here',
+                  label: 'Split at the cursor',
                   group: 'Make' as const,
                   run: () =>
                     job(async () => {
@@ -854,7 +961,7 @@ async function manuscript(
               ]
             : []),
           {
-            label: 'Move to another Chapter',
+            label: 'Move to another Chapter…',
             group: 'Move' as const,
             run: () =>
               job(async () => {
@@ -903,12 +1010,12 @@ async function manuscript(
               }),
           },
           {
-            label: 'Make a Chapter',
+            label: 'Make a Chapter of it',
             group: 'Make' as const,
             run: () => makeFrom([payload.id], 'Chapter'),
           },
           {
-            label: 'Make a Scene',
+            label: 'Make a Scene, to use elsewhere',
             group: 'Make' as const,
             run: () => makeFrom([payload.id], 'Scene'),
           },
@@ -941,7 +1048,7 @@ async function manuscript(
         caption.htmlFor = text.id;
         container.append(caption, text);
 
-        // One set of options for every layout: Source, Split and Live differ in the import only.
+        // One set of options for both layouts: formatted and Source differ in the import only.
         const control = (layout === 'live' ? createLiveEditor : createEditor)({
           textarea: text,
           reviewEntitySelection: () => review.open(),
@@ -957,15 +1064,17 @@ async function manuscript(
           pasteFromWord: true,
           // Find and replace is the page's, over the whole work (RFC 0058 M15).
           findReplace: false,
-          layout: layout === 'split' ? 'split' : 'tabs',
+          layout: 'tabs',
           // No toolbar row: the page's formatting bar appears over a selection (ADR 0537).
           toolbar: [],
 
-          render: (source) => render(parse(source), { externalImages: false }),
+          // Mentions are links to their entries, which open the entry's card (ADR 0536).
+          render: (source) => renderWithMentions(tenant, source, entry),
           markup,
         });
 
         controls.set(text, control);
+        if ('moveBlock' in control) lives.set(text, control as LiveEditor);
         const review = linkReview(tenant, text, control);
         container.append(review.element);
 
@@ -1290,6 +1399,13 @@ async function manuscript(
   window.addEventListener('pagehide', stop, { once: true, signal: off.signal });
   window.addEventListener('lorenzo:sign-out', stop, { once: true, signal: off.signal });
 
+  /** Show the source, or formatted while typing again; remembered for the account (ADR 0538). */
+  const toggleSource = () => {
+    layout = layout === 'source' ? 'live' : 'source';
+    rememberLayout(layout);
+    mount(editor.read());
+  };
+
   return {
     // Before the page opens another part or changes the outline, what was typed is saved.
     leave: async () => {
@@ -1304,56 +1420,65 @@ async function manuscript(
       bar.destroy();
       if (parts.get(entry) === self) parts.delete(entry);
     },
-    menu: () => [
-      { label: 'Save now', run: () => void save() },
-      {
-        label: 'Rename',
-        run: () =>
-          void askTitle('Rename this writing', 'Rename', heading.textContent ?? '').then((name) => {
-            if (name) return saveTitle(name);
-          }),
-      },
-      {
-        label: 'Export',
-        run: () => showDetails(true, exports.querySelector<HTMLElement>('summary, button, select')),
-      },
-      { separator: true },
-      { heading: 'Layout' },
-      ...LAYOUTS.map(([id, label]) => ({
-        label,
-        checked: layout === id,
-        run: () => {
-          layout = id;
-          rememberLayout(id);
-          mount(editor.read());
+    menu: () => ({
+      view: [
+        {
+          label: 'Show the source',
+          icon: 'code',
+          keys: `${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} /`,
+          checked: layout === 'source',
+          toggle: true,
+          run: toggleSource,
         },
-      })),
-      ...(layout === 'live'
-        ? [
-            {
-              label: 'Show markup in the paragraph you write in',
-              checked: markup === 'paragraph',
-              toggle: true,
-              run: () => {
-                markup = markup === 'paragraph' ? 'caret' : 'paragraph';
-                rememberMarkup(markup);
-                mount(editor.read());
+        ...(layout === 'live'
+          ? [
+              {
+                label: 'Show markup in the paragraph you write in',
+                checked: markup === 'paragraph',
+                toggle: true,
+                run: () => {
+                  markup = markup === 'paragraph' ? 'caret' : 'paragraph';
+                  rememberMarkup(markup);
+                  mount(editor.read());
+                },
               },
-            },
-          ]
-        : []),
-      {
-        label: 'Show the formatting bar on a selection',
-        checked: barOn,
-        toggle: true,
-        run: () => {
-          barOn = !barOn;
-          rememberBar(barOn);
+            ]
+          : []),
+        {
+          label: 'Show the formatting bar on a selection',
+          checked: barOn,
+          toggle: true,
+          run: () => {
+            barOn = !barOn;
+            rememberBar(barOn);
+          },
         },
-      },
-    ],
+      ],
+      work: [
+        {
+          label: 'Export…',
+          icon: 'export',
+          run: () =>
+            showDetails(true, exports.querySelector<HTMLElement>('summary, button, select')),
+        },
+      ],
+      other: [
+        {
+          label: 'Rename…',
+          icon: 'edit',
+          run: () =>
+            void askTitle('Rename this writing', 'Rename', heading.textContent ?? '').then(
+              (name) => {
+                if (name) return saveTitle(name);
+              },
+            ),
+        },
+        { label: 'Save now', icon: 'save', run: () => void save() },
+      ],
+    }),
     details: () => showDetails(drawer.dataset.open !== 'true'),
     focusMode,
+    source: toggleSource,
     history: (place, leave) =>
       historyPlace(place, {
         tenant,

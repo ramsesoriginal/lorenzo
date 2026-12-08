@@ -94,23 +94,20 @@ export function shown(works: Work[], filter: string, query: string): Work[] {
   );
 }
 
-export type Layout = 'source' | 'split' | 'live';
-
-/** How a text is shown for writing: its source with a preview tab, beside a preview, or live. */
-export const LAYOUTS: [Layout, string][] = [
-  ['source', 'Source'],
-  ['split', 'Split'],
-  ['live', 'Live'],
-];
+export type Layout = 'source' | 'live';
 
 const LAYOUT = 'lorenzo:writing:layout';
 
+/**
+ * How a text is shown for writing (ADR 0538, RFC 0058 Q2): formatted while typing, the default, or
+ * its source with a preview tab, chosen with "Show the source". Split is cut; a stored "split"
+ * opens formatted.
+ */
 export function savedLayout(): Layout {
   try {
-    const value = localStorage.getItem(LAYOUT);
-    return value === 'split' || value === 'live' ? value : 'source';
+    return localStorage.getItem(LAYOUT) === 'source' ? 'source' : 'live';
   } catch {
-    return 'source';
+    return 'live';
   }
 }
 

@@ -5,11 +5,29 @@ import type { BlockItem } from '@lorenzo/information-editor';
 
 const GROUPS = ['Move', 'Make', 'Readers and versions'] as const;
 
+/** Each entry's icon, as the prototype's block menu has them, by the start of its label. */
+const ICONS: [string, string][] = [
+  ['Move up', 'up'],
+  ['Move down', 'down'],
+  ['Move to another', 'move'],
+  ['Split', 'split'],
+  ['Make a Chapter', 'kind-chapter-add'],
+  ['Make a Scene', 'kind-scene'],
+  ['Select', 'select-item'],
+  ['Unselect', 'select-item'],
+  ['Copy link', 'link'],
+  ['Who can see', 'private'],
+  ['Remove', 'delete'],
+];
+const iconOf = (label: string) => ICONS.find(([start]) => label.startsWith(start))?.[1];
+
 export function groupedMenu(items: BlockItem[]): MenuItem[] {
   const entry = ({ label, run, keys, danger }: BlockItem): MenuItem => ({
     label,
     run,
-    ...(keys && { keys }),
+    ...(iconOf(label) && { icon: iconOf(label) }),
+    // Keys as the other menus spell them: "Alt ↑", not "Alt+↑".
+    ...(keys && { keys: keys.replaceAll('+', ' ') }),
     ...(danger && { danger }),
   });
   const out: MenuItem[] = [];
