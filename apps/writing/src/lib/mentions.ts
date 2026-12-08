@@ -45,15 +45,14 @@ const { descriptionRenderer } = createDescriptions({
   externalImages: false,
 });
 
-const renderers = new Map<string, Renderer>();
+// The renderer of the library shown, which keeps what it looked up for the page. A page shows one
+// library at a time; another one gets a renderer of its own.
+let current: { tenant: string; renderer: Renderer } | null = null;
 
 /** The HTML of a text with its mentions resolved, for the texts of `tenant`. */
 export async function renderWithMentions(tenant: string, source: string, home?: string) {
-  let renderer = renderers.get(tenant);
-  if (!renderer) {
-    renderer = descriptionRenderer(tenant);
-    renderers.set(tenant, renderer);
-  }
+  if (current?.tenant !== tenant) current = { tenant, renderer: descriptionRenderer(tenant) };
+  const { renderer } = current;
   await loadAppLinks();
   return (await renderer([source], [home]))[0]?.html ?? '';
 }
