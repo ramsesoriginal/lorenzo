@@ -207,7 +207,13 @@ export async function compositionScreen(
     host.append(article);
     // Iterative, depth-first assembly; every entry and bundle is authorized by the API.
     const tasks: (
-      | { kind: 'entry'; id: string; payloadId?: string; contents?: Contents | null }
+      | {
+          kind: 'entry';
+          id: string;
+          payloadId?: string;
+          contents?: Contents | null;
+          depth?: number;
+        }
       | {
           kind: 'payload';
           payload: Awaited<ReturnType<typeof entityOf>>['information'][number]['payloads'][number];
@@ -230,6 +236,8 @@ export async function compositionScreen(
                 : null);
             const heading = node('h2', numberedTitle(outline.name, numbers?.labels[task.id]));
             heading.id = `element-${task.id}`;
+            // How deep the part is below the work: a part below a part is set smaller.
+            if (task.depth) heading.dataset.depth = String(task.depth);
             article.append(heading);
           }
           if (outline.joined) {
@@ -279,9 +287,10 @@ export async function compositionScreen(
                   kind: 'entry',
                   id: item.target_id,
                   payloadId: item.payload_id ?? undefined,
+                  depth: (task.depth ?? 0) + 1,
                 });
             } else if (item.kind !== 'payload')
-              tasks.push({ kind: 'entry', id: item.id, contents });
+              tasks.push({ kind: 'entry', id: item.id, contents, depth: (task.depth ?? 0) + 1 });
             else {
               const payload = payloads.get(item.id);
               if (payload) tasks.push({ kind: 'payload', payload });

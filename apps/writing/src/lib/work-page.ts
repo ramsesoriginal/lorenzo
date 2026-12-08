@@ -30,8 +30,9 @@ export type Mounted = {
   /** Save what is open, before the page changes; throws, in words, when it cannot. */
   leave(): Promise<void>;
   destroy(): void;
-  /** The part's own entries in the page's ⋯ menu. */
-  menu(): MenuItem[];
+  /** The part's own entries in the page's ⋯ menu: how it is shown, what it can be made into, and
+   * the rest, which the menu puts last (the prototype's order). */
+  menu(): { view: MenuItem[]; work: MenuItem[]; other: MenuItem[] };
   /** Show or hide Details. */
   details(): void;
   /** Hide everything but the text, or show it again. */
@@ -315,7 +316,13 @@ export async function workPage(
       step: (step) => record(step),
       history: steps,
       renamed: (name) => {
-        if (node === work.id) crumb.textContent = name;
+        // The new name everywhere it is shown: the crumb, the rail, and "Back to" in a place.
+        if (node === work.id) {
+          work.name = name;
+          crumb.textContent = name;
+        }
+        drawHead();
+        void loadRail().then(drawHead);
       },
       counted: (words) => rail?.count(node, words),
       number: () => {
@@ -334,10 +341,13 @@ export async function workPage(
       return;
     }
     if (mode === 'read') {
-      await compositionScreen(body, tenant, node, true, { embedded: true });
-      const title = body.querySelector('h1');
+      // Read is the assembled work (ADR 0536): the whole of it, at the part being read.
+      await compositionScreen(body, tenant, work.id, true, { embedded: true });
+      const at = node === work.id ? null : body.querySelector<HTMLElement>(`#element-${node}`);
+      const title = at ?? body.querySelector('h1');
       title?.setAttribute('data-page-title', '');
       title?.setAttribute('tabindex', '-1');
+      at?.scrollIntoView({ block: 'start' });
       return;
     }
     mounted = await options.mount(body, node, hooks);
@@ -823,25 +833,16 @@ export async function workPage(
   };
 
   more.addEventListener('click', () => {
+    const part =
+      mode === 'write' && !place && mounted ? mounted.menu() : { view: [], work: [], other: [] };
+    const shift = mod() === '⌘' ? '⇧' : 'Shift';
     const items: MenuItem[] = [
-      ...(mode === 'write' && !place && mounted ? mounted.menu() : []),
-      { separator: true },
-      {
-        label: 'Find in work',
-        icon: 'search',
-        keys: `${mod()} F`,
-        run: () => void openOver('find', { query: selected() }),
-      },
-      { label: 'Replace', keys: `${mod()} H`, run: () => void openOver('find', { replace: true }) },
-      { label: 'History and compare', icon: 'history', run: () => void openOver('history') },
-      { separator: true },
       {
         label: frame.hasAttribute('data-focus') ? 'Leave focus' : 'Focus',
         icon: 'layout-write',
-        keys: `${mod()} ⇧ F`,
+        keys: `${mod()} ${shift} F`,
         run: toggleFocus,
       },
-      { label: 'Print', keys: `${mod()} P`, run: () => void print() },
       ...(mode === 'write' && !place && mounted
         ? [
             {
@@ -852,17 +853,30 @@ export async function workPage(
             },
           ]
         : []),
+      ...part.view,
+      { separator: true },
+      {
+        label: 'Find…',
+        icon: 'search',
+        keys: `${mod()} F`,
+        run: () => void openOver('find', { query: selected() }),
+      },
+      {
+        label: 'Replace…',
+        keys: `${mod()} H`,
+        run: () => void openOver('find', { replace: true }),
+      },
+      { label: 'History and compare…', icon: 'history', run: () => void openOver('history') },
+      { separator: true },
       ...(hasSettings()
-        ? [{ label: 'Outline and settings', icon: 'settings', run: () => void openSettings() }]
+        ? [{ label: 'Outline and settings…', icon: 'settings', run: () => void openSettings() }]
         : []),
+      { label: 'Print…', keys: `${mod()} P`, run: () => void print() },
+      ...part.work,
       ...(work.kind === 'edition'
-        ? [
-            {
-              label: 'Review and reviewers',
-              href: reviewAddress(tenant, work.id),
-            },
-          ]
+        ? [{ label: 'Review and reviewers', href: reviewAddress(tenant, work.id) }]
         : []),
+      ...(part.other.length ? [{ separator: true as const }, ...part.other] : []),
     ];
     openMenu(more, items, { label: 'More for this work', sprite: SPRITE });
   });

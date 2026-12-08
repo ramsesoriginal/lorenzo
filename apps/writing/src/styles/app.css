@@ -24,6 +24,7 @@
   position: sticky;
   top: var(--space-2);
   width: 16rem;
+  min-height: calc(100vh - 8rem);
   max-height: calc(100vh - 8rem);
   overflow: auto;
   padding: var(--space-2);
@@ -371,7 +372,34 @@
   margin: 0;
 }
 
-/* A note stays with its paragraph while writing, quietly, in the UI face. */
+/* A name linked in the text reads as the text, marked by a dotted line (the prototype's links). */
+.work-text .ls-block a,
+.work[data-mode="read"] :where(article.ls-content) a {
+  color: inherit;
+  text-decoration: underline dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.work-text .ls-block a:hover,
+.work[data-mode="read"] :where(article.ls-content) a:hover {
+  text-decoration-style: solid;
+}
+
+/* A note shows under its paragraph only when its number is chosen, quietly, in the UI face. */
+.work-text .ls-fnref a {
+  padding: 0 2px;
+  border-radius: var(--radius-control);
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+.work-text .ls-fnref a:hover,
+.work-text .ls-fnref a[aria-expanded="true"] {
+  background: var(--fill-soft);
+  color: var(--text-primary);
+}
+
 .work-text .ls-footnotes {
   margin-top: var(--space-1);
   padding-inline-start: var(--space-2);
@@ -384,6 +412,10 @@
 .work-text .ls-footnotes ol {
   margin: 0;
   padding-inline-start: 1.4em;
+}
+
+.work-text .ls-block:not([data-notes-open]) > .ls-footnotes {
+  display: none;
 }
 
 .work-text .ls-fnref {
@@ -447,6 +479,13 @@
   text-decoration: underline;
 }
 
+.work-text .ls-semilive-text [data-m="link"] {
+  color: inherit;
+  text-decoration: underline dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
 .ls-semilive-text [data-m="footnote"]:not([data-open])::after {
   content: attr(data-n);
 }
@@ -489,14 +528,16 @@
   opacity: 0;
 }
 
-/* On a work's page the grip stands in the left gutter, beside the block's first line. */
+/* On a work's page the grip stands in the left gutter, beside the first line of the paragraph
+   under the pointer or written in; the script says where that paragraph starts. */
 .work-text [data-payload] {
+  --grip-top: 0px;
   position: relative;
 }
 
 .work-text [data-payload] > .row:has(> [data-grip]) {
   position: absolute;
-  top: 0;
+  top: calc(var(--grip-top) + (1.6 * var(--fs-reading) - var(--target-min)) / 2 + 2px);
   inset-inline-end: 100%;
   width: var(--gutter);
   justify-content: flex-end;
@@ -789,6 +830,13 @@ details.card > summary {
   font-weight: 400;
   font-size: var(--fs-title);
   line-height: 1.15;
+  /* Below the page head, when Read opens at a part. */
+  scroll-margin-top: calc(var(--target-min) + var(--space-6));
+}
+
+/* A part below a part: a step smaller than a chapter (the prototype's lv1). */
+.work[data-mode="read"] :where(article.ls-content) > h2[data-depth]:not([data-depth="1"]) {
+  font-size: calc(var(--fs-title) * 0.7);
 }
 
 .work[data-mode="read"] :where(article.ls-content section) :is(h1, h2, h3, h4) {
@@ -809,15 +857,28 @@ details.card > summary {
 
 /* Read's notes: each chapter ends with its notes, numbered through it (ADR 0536). */
 .ls-content .read-notes {
-  margin-top: var(--space-5);
+  max-width: 34em;
+  margin-block: var(--space-3) var(--space-5);
   padding-top: var(--space-2);
   border-top: 1px solid var(--border-subtle);
-  font-size: 0.875em;
+  font-family: var(--font-ui);
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
 }
 
+.ls-content .read-notes ol {
+  margin: 0;
+  padding-inline-start: 1.4em;
+}
+
+/* The heading is read out, not shown: the rule above the notes says what they are. */
 .ls-content .read-notes > :is(h2, h3) {
-  margin-top: 0;
-  font-size: var(--fs-sub);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* A note opened in place, beside the words it belongs to, and closed again by its number. */
@@ -906,10 +967,6 @@ details.card > summary {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-}
-
-.shelf-start > .text-input {
-  width: 12rem;
 }
 
 /* "Write a book ▾": two buttons that read as one. */

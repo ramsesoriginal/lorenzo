@@ -343,23 +343,80 @@ export async function outlineRail(
     });
   };
 
+  /** A new Chapter straight after `id`, in the same parent, opened to write in. */
+  const addAfter = (id: string) =>
+    change(id, async () => {
+      const row = byId.get(id);
+      if (!row?.parent) return null;
+      const parent = row.parent;
+      const before = (await fresh(parent)).elements.map((element) => element.id);
+      const made = await unwrap(
+        await client.POST('/tenants/{tenant_id}/writing/chapters', {
+          params: { path: { tenant_id: tenant } },
+          body: { id: crypto.randomUUID(), name: 'Untitled chapter' },
+        }),
+      );
+      const ids = [...before];
+      ids.splice(ids.indexOf(id) + 1, 0, made.id);
+      await compose(parent, ids);
+      hooks.open(made.id);
+      // Undo takes it out of the outline again; the Chapter itself is kept, as every Chapter is.
+      return { title: 'Chapter added', undo: () => compose(parent, before) };
+    });
+
+  /** Take `id` out of its parent's outline. Its text is kept: it is a Chapter on its own again. */
+  const takeOut = (id: string) =>
+    change(id, async () => {
+      const row = byId.get(id);
+      if (!row?.parent) return null;
+      const parent = row.parent;
+      const before = (await fresh(parent)).elements.map((element) => element.id);
+      await compose(
+        parent,
+        before.filter((x) => x !== id),
+      );
+      return {
+        title: `Took “${name(id)}” out of the outline`,
+        undo: () => compose(parent, before),
+      };
+    });
+
   const menuFor = (anchor: HTMLElement, id: string) => {
     const top = id === root.id;
-    const entries: MenuItem[] = [{ label: 'Open', icon: 'open', run: () => hooks.open(id) }];
+    const entries: MenuItem[] = [{ label: 'Open', keys: 'Enter', run: () => hooks.open(id) }];
     if (!top)
       entries.push(
         { separator: true },
         { heading: 'Move' },
-        { label: 'Move up', keys: 'Alt ↑', run: () => void reorder(id, -1) },
-        { label: 'Move down', keys: 'Alt ↓', run: () => void reorder(id, 1) },
-        { label: 'Into the part before', keys: 'Alt →', run: () => void nest(id) },
-        { label: 'Out of its parent', keys: 'Alt ←', run: () => void lift(id) },
-        { label: 'Join with the part before', keys: `${mod()} J`, run: () => void join(id) },
+        { label: 'Move up', icon: 'up', keys: 'Alt ↑', run: () => void reorder(id, -1) },
+        { label: 'Move down', icon: 'down', keys: 'Alt ↓', run: () => void reorder(id, 1) },
+        {
+          label: 'Nest under the one above',
+          icon: 'indent',
+          keys: 'Alt →',
+          run: () => void nest(id),
+        },
+        { label: 'Lift out one level', icon: 'outdent', keys: 'Alt ←', run: () => void lift(id) },
+        {
+          label: 'Join with the one above…',
+          icon: 'merge',
+          keys: `${mod()} J`,
+          run: () => void join(id),
+        },
+        { separator: true },
+        { label: 'Add a chapter after', icon: 'kind-chapter-add', run: () => void addAfter(id) },
+        { separator: true },
+        {
+          label: 'Take out of the outline (keeps the text)',
+          icon: 'unassign',
+          danger: true,
+          run: () => void takeOut(id),
+        },
       );
     if (top) {
       entries.push(
         { separator: true },
-        { label: 'Outline and settings', icon: 'settings', run: () => hooks.settings() },
+        { label: 'Outline and settings…', icon: 'settings', run: () => hooks.settings() },
       );
       for (const edition of work.editions.filter((e) => e.id !== root.id))
         entries.push({ label: `Open ${edition.name}`, run: () => hooks.open(edition.id) });
@@ -376,8 +433,13 @@ export async function outlineRail(
 
   // A flat tree: every row is a sibling and `aria-level` says how deep it is, so a row's name holds
   // only what it shows, not its children's (WCAG 2.5.3).
-  const label = (row: RailRow) =>
-    `${numberedTitle(name(row.id), shownNumber(row.id))}, ${fmt(row.words)} ${row.words === 1 ? 'word' : 'words'}`;
+  // A row counts its own words, as the prototype's rail does; the top counts the whole work in its
+  // name only, since the status bar shows that figure.
+  const shownWords = (row: RailRow) => (row.id === root.id ? row.words : row.own);
+  const label = (row: RailRow) => {
+    const n = shownWords(row);
+    return `${numberedTitle(name(row.id), shownNumber(row.id))}, ${fmt(n)} ${n === 1 ? 'word' : 'words'}`;
+  };
   const draw = (row: RailRow, into: HTMLElement, at = 1, of = 1) => {
     const item = el('li', '', 'rail-item');
     item.setAttribute('role', 'treeitem');
@@ -395,7 +457,7 @@ export async function outlineRail(
       ' ',
       el('span', name(row.id), 't'),
       ' ',
-      el('span', fmt(row.words), 'w'),
+      el('span', row.id === root.id ? '' : fmt(row.own), 'w'),
     );
     const more = el('button', '', 'icon-button more');
     more.type = 'button';
@@ -598,7 +660,7 @@ export async function outlineRail(
         const item = itemOf(up.id);
         item?.setAttribute('aria-label', label(up));
         const shown = item?.querySelector(':scope > .rail-row > .w');
-        if (shown) shown.textContent = fmt(up.words);
+        if (shown && up.id !== root.id) shown.textContent = fmt(up.own);
       }
     },
     words: (id) => byId.get(id)?.words,

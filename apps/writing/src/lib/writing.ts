@@ -1,6 +1,7 @@
 import { accountPreferences, getAppLinks, showBell } from '@lorenzo/api-client';
 import { bindShell, confirmDialog, openMenu } from '@lorenzo/app-shell';
 import {
+  type BlockItem,
   type BundleReceipt,
   type DraftPayload,
   type Information,
@@ -11,7 +12,10 @@ import {
 } from '@lorenzo/information-editor';
 import { parse, render } from '@lorenzo/lorenzoscript';
 import { createEditor, type Editor } from '@lorenzo/lorenzoscript-editor';
-import { createEditor as createLiveEditor } from '@lorenzo/lorenzoscript-semilive-editor';
+import {
+  createEditor as createLiveEditor,
+  type LiveEditor,
+} from '@lorenzo/lorenzoscript-semilive-editor';
 import { modernAddress } from './addresses';
 import { client, fetchAllPages, LorenzoApiError, loadFile, unwrap } from './api';
 import { isAuthConfigured, isAuthenticated, login, logout } from './auth';
@@ -859,8 +863,68 @@ async function manuscript(
     return serial;
   };
 
+  /** The formatted editors of the texts on the page, by their text areas. */
+  const lives = new Map<HTMLTextAreaElement, LiveEditor>();
+
+  /**
+   * Formatted, the grip stands beside one paragraph (the prototype's block), and its Move up and
+   * Move down move that paragraph within its text. At the first or last paragraph they move the
+   * whole text, as Alt and the arrows do.
+   */
+  const paragraphMoves = (anchor: HTMLElement, items: BlockItem[]): BlockItem[] => {
+    const part = anchor.closest<HTMLElement>('[data-payload]');
+    const text = part?.querySelector<HTMLTextAreaElement>('textarea.editor-content');
+    const live = text ? lives.get(text) : undefined;
+    const at = part?.dataset.gripIndex;
+    const block = at ? part?.querySelector<HTMLElement>(`.ls-block[data-index="${at}"]`) : null;
+    if (!live || !block) return items;
+    return items.map((item) => {
+      if (item.label !== 'Move up' && item.label !== 'Move down') return item;
+      const by = item.label === 'Move up' ? -1 : 1;
+      const near = by < 0 ? block.previousElementSibling : block.nextElementSibling;
+      return {
+        ...item,
+        disabled: !near && item.disabled,
+        run: () => {
+          if (!live.moveBlock(Number(at), by)) item.run();
+        },
+      };
+    });
+  };
+
+  /** Stand the grip beside the paragraph under the pointer, or the one written in. */
+  const gripBeside = (target: EventTarget | null) => {
+    const block = target instanceof Element ? target.closest<HTMLElement>('.ls-block') : null;
+    const part = block?.closest<HTMLElement>('[data-payload]');
+    if (!block || !part || part.dataset.gripIndex === block.dataset.index) return;
+    const top = block.getBoundingClientRect().top - part.getBoundingClientRect().top;
+    part.style.setProperty('--grip-top', `${Math.round(top)}px`);
+    part.dataset.gripIndex = block.dataset.index ?? '';
+  };
+  area.addEventListener('pointerover', (event) => gripBeside(event.target));
+  area.addEventListener('focusin', (event) => gripBeside(event.target));
+
+  // A note's number opens the note under its paragraph, and closes it again (the prototype's
+  // footnotes); the notes are all at the end of the chapter in Read.
+  area.addEventListener(
+    'click',
+    (event) => {
+      const link = (event.target as Element).closest<HTMLAnchorElement>('.ls-fnref a');
+      const block = link?.closest<HTMLElement>('.ls-block:not(.ls-block-open)');
+      if (!link || !block) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const open = !block.hasAttribute('data-notes-open');
+      block.toggleAttribute('data-notes-open', open);
+      for (const ref of block.querySelectorAll('.ls-fnref a'))
+        ref.setAttribute('aria-expanded', String(open));
+    },
+    true,
+  );
+
   function mount(payloads: DraftPayload[]) {
     editor?.destroy();
+    lives.clear();
 
     editor = renderBundleEditor({
       initial: payloads,
@@ -870,7 +934,7 @@ async function manuscript(
       blocks: {
         // Grouped under Move, Make, and Readers and versions, each entry with its keys (ADR 0536).
         openMenu: (anchor, items) =>
-          openMenu(anchor, groupedMenu(items.filter((item) => !item.disabled)), {
+          openMenu(anchor, groupedMenu(paragraphMoves(anchor, items).filter((i) => !i.disabled)), {
             label: 'Block options',
             sprite: `${BRANDING_CSS_URL}/icons.svg`,
           }),
@@ -878,7 +942,7 @@ async function manuscript(
           ...(payload.kind === 'description'
             ? [
                 {
-                  label: 'Split here',
+                  label: 'Split at the cursor',
                   group: 'Make' as const,
                   run: () =>
                     job(async () => {
@@ -897,7 +961,7 @@ async function manuscript(
               ]
             : []),
           {
-            label: 'Move to another Chapter',
+            label: 'Move to another Chapter…',
             group: 'Move' as const,
             run: () =>
               job(async () => {
@@ -946,12 +1010,12 @@ async function manuscript(
               }),
           },
           {
-            label: 'Make a Chapter',
+            label: 'Make a Chapter of it',
             group: 'Make' as const,
             run: () => makeFrom([payload.id], 'Chapter'),
           },
           {
-            label: 'Make a Scene',
+            label: 'Make a Scene, to use elsewhere',
             group: 'Make' as const,
             run: () => makeFrom([payload.id], 'Scene'),
           },
@@ -1009,6 +1073,7 @@ async function manuscript(
         });
 
         controls.set(text, control);
+        if ('moveBlock' in control) lives.set(text, control as LiveEditor);
         const review = linkReview(tenant, text, control);
         container.append(review.element);
 
@@ -1347,57 +1412,65 @@ async function manuscript(
       bar.destroy();
       if (parts.get(entry) === self) parts.delete(entry);
     },
-    menu: () => [
-      { label: 'Save now', icon: 'save', run: () => void save() },
-      {
-        label: 'Rename',
-        icon: 'edit',
-        run: () =>
-          void askTitle('Rename this writing', 'Rename', heading.textContent ?? '').then((name) => {
-            if (name) return saveTitle(name);
-          }),
-      },
-      {
-        label: 'Export',
-        icon: 'export',
-        run: () => showDetails(true, exports.querySelector<HTMLElement>('summary, button, select')),
-      },
-      { separator: true },
-      {
-        label: 'Show the source',
-        icon: 'code',
-        checked: layout === 'source',
-        toggle: true,
-        run: () => {
-          layout = layout === 'source' ? 'live' : 'source';
-          rememberLayout(layout);
-          mount(editor.read());
+    menu: () => ({
+      view: [
+        {
+          label: 'Show the source',
+          icon: 'code',
+          checked: layout === 'source',
+          toggle: true,
+          run: () => {
+            layout = layout === 'source' ? 'live' : 'source';
+            rememberLayout(layout);
+            mount(editor.read());
+          },
         },
-      },
-      ...(layout === 'live'
-        ? [
-            {
-              label: 'Show markup in the paragraph you write in',
-              checked: markup === 'paragraph',
-              toggle: true,
-              run: () => {
-                markup = markup === 'paragraph' ? 'caret' : 'paragraph';
-                rememberMarkup(markup);
-                mount(editor.read());
+        ...(layout === 'live'
+          ? [
+              {
+                label: 'Show markup in the paragraph you write in',
+                checked: markup === 'paragraph',
+                toggle: true,
+                run: () => {
+                  markup = markup === 'paragraph' ? 'caret' : 'paragraph';
+                  rememberMarkup(markup);
+                  mount(editor.read());
+                },
               },
-            },
-          ]
-        : []),
-      {
-        label: 'Show the formatting bar on a selection',
-        checked: barOn,
-        toggle: true,
-        run: () => {
-          barOn = !barOn;
-          rememberBar(barOn);
+            ]
+          : []),
+        {
+          label: 'Show the formatting bar on a selection',
+          checked: barOn,
+          toggle: true,
+          run: () => {
+            barOn = !barOn;
+            rememberBar(barOn);
+          },
         },
-      },
-    ],
+      ],
+      work: [
+        {
+          label: 'Export…',
+          icon: 'export',
+          run: () =>
+            showDetails(true, exports.querySelector<HTMLElement>('summary, button, select')),
+        },
+      ],
+      other: [
+        {
+          label: 'Rename…',
+          icon: 'edit',
+          run: () =>
+            void askTitle('Rename this writing', 'Rename', heading.textContent ?? '').then(
+              (name) => {
+                if (name) return saveTitle(name);
+              },
+            ),
+        },
+        { label: 'Save now', icon: 'save', run: () => void save() },
+      ],
+    }),
     details: () => showDetails(drawer.dataset.open !== 'true'),
     focusMode,
     history: (place, leave) =>

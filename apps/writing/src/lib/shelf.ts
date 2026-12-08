@@ -65,11 +65,6 @@ const message = (error: unknown) =>
 export async function shelf(host: HTMLElement, tenant: string) {
   const heading = el('h1', 'Your writing');
 
-  const title = el('input', '', 'text-input');
-  title.placeholder = 'Untitled';
-  title.maxLength = 300;
-  title.setAttribute('aria-label', 'New draft title');
-
   const status = el('p', '', 'caption');
   status.setAttribute('role', 'status');
   status.setAttribute('aria-label', 'Save status');
@@ -88,7 +83,8 @@ export async function shelf(host: HTMLElement, tenant: string) {
     for (const control of controls) control.disabled = true;
     void (async () => {
       try {
-        const name = title.value.trim() || 'Untitled';
+        // Named on its own page, as the prototype does: the title is the page's heading.
+        const name = 'Untitled';
         if (kind === 'scene') {
           const scene = await unwrap(
             await client.POST('/tenants/{tenant_id}/scenes', {
@@ -136,7 +132,7 @@ export async function shelf(host: HTMLElement, tenant: string) {
               body: {
                 id: book.id,
                 first_edition_id: book.edition,
-                name: title.value.trim() || 'Untitled book',
+                name: 'Untitled book',
               },
             }),
           );
@@ -251,7 +247,7 @@ export async function shelf(host: HTMLElement, tenant: string) {
   const split = el('div', '', 'shelf-split');
   split.append(write, more);
   const row = el('div', '', 'shelf-start');
-  row.append(title, split, picker);
+  row.append(split, picker);
   const head = el('div', '', 'shelf-head');
   head.append(heading, row);
 
