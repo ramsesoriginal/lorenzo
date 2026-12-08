@@ -20,6 +20,7 @@ from fastapi_problem.error import (
 )
 
 __all__ = [
+    "InvalidEpistemicFilterError",
     "EpistemicLinkInUseError",
     "InformationLinkNotFoundError",
     "VerdictExistsError",
@@ -1909,3 +1910,10 @@ class EpistemicLinkInUseError(ConflictProblem):
     that the caller cannot see. Says nothing about what is in the way."""
 
     title = "Something else depends on this"
+
+
+class InvalidEpistemicFilterError(UnprocessableProblem):
+    """A list filter that cannot be answered as sent: a confidence range without `known_by`,
+    whose confidence it would be (ADR 0551)."""
+
+    title = "These filters do not go together"

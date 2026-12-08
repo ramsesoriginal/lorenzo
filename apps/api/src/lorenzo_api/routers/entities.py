@@ -125,6 +125,7 @@ from lorenzo_api.my_links import (
 )
 from lorenzo_api.picture_payloads import add_picture_payload, read_picture_upload
 from lorenzo_api.relationship_time import note_deleted_event
+from lorenzo_api.routers.information_lists import EpistemicQueryDep
 from lorenzo_api.routers.item_instances import caller_reach
 from lorenzo_api.schemas.common import EntitySummary
 from lorenzo_api.schemas.effective_stats import EntryEffectiveStatsOut
@@ -1256,6 +1257,7 @@ async def list_entity_information(
     params: ParamsDep,
     session: SessionDep,
     user: CurrentUser,
+    filters: EpistemicQueryDep,
     type_: Annotated[
         list[str] | None,
         Query(alias="type", description="Only these Information.type values (repeatable)."),
@@ -1294,6 +1296,7 @@ async def list_entity_information(
         .options(*_INFORMATION_LOAD_OPTIONS)
         .order_by(Information.order, Information.id)
     )
+    stmt = filters.apply(stmt, vis=visibility, tenant_id=tenant_id, user_id=user.id)
     if type_:
         stmt = stmt.where(Information.type.in_(type_))
     if category is not None:

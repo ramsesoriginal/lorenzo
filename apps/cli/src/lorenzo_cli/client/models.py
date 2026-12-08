@@ -1320,6 +1320,11 @@ class EntryStub(BaseModel):
     kinds: list[Kind17] = Field(..., title="Kinds")
 
 
+class EpistemicKindOut(BaseModel):
+    kind: str = Field(..., title="Kind")
+    count: int = Field(..., title="Count")
+
+
 class EventAccess(BaseModel):
     can_order: bool = Field(..., title="Can Order")
     can_read_order: bool = Field(..., title="Can Read Order")
