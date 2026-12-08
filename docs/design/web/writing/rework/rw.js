@@ -1801,7 +1801,7 @@ function fieldKeys(e) {
       const now = selIn(t);
       if (!now || now[0] !== now[1]) return;
       if (
-        /^(?:\*{1,3}|\]\]|\|[^\]]*\]\]|\^\[[\s\S]*\])+$/.test(s.slice(now[0]))
+        /^(?:\*{1,3}|\]\]|\|[^\]]*\]\]|\^\[[^\]]*\])+$/.test(s.slice(now[0]))
       ) {
         RS.caret[t.dataset.bid] = [s.length, s.length];
         paintField(t, [s.length, s.length]);
