@@ -10,7 +10,13 @@ export type BundleReceipt = {
   initialPayloadId?: string | undefined;
 };
 export type BundleFields = { payloads: DraftPayload[]; receipt: BundleReceipt };
-type Metadata = { title: string; type: string; isPublic: boolean };
+type Metadata = {
+  title: string;
+  type: string;
+  isPublic: boolean;
+  /** From `renderEpistemicSection().kind()`: `undefined` leaves the kind as it is. */
+  epistemicKind?: string | null | undefined;
+};
 
 export function initialText(content: string): DraftPayload {
   return { id: INITIAL_TEXT, kind: 'description', content, locale: '', order: 0, updated_at: '' };
@@ -85,6 +91,7 @@ export async function saveInformationBundle(options: {
           is_public: false,
           content: first?.kind === 'description' ? first.content : '',
           locale: options.locale ?? 'en-US',
+          ...(draft.epistemicKind ? { epistemic_kind: draft.epistemicKind } : {}),
         },
       }),
     );
@@ -238,6 +245,10 @@ export async function saveInformationBundle(options: {
     ...(draft.title !== current().title && { title: draft.title }),
     ...(draft.type !== current().type && { type: draft.type }),
     ...(draft.isPublic !== current().is_public && { is_public: draft.isPublic }),
+    ...(draft.epistemicKind !== undefined &&
+      draft.epistemicKind !== (current().epistemic_kind ?? null) && {
+        epistemic_kind: draft.epistemicKind,
+      }),
   };
   if (Object.keys(body).length) {
     const expected = { ...current(), ...body };
