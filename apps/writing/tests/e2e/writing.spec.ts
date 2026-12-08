@@ -1593,6 +1593,8 @@ test('personal timer pauses, resumes, survives reload and stays separate from an
     await expect(page.getByRole('timer')).toHaveText('0:50');
     await page.getByRole('link', { name: 'Your writing', exact: true }).click();
     await startAs(page, 'scene', 'Another passage');
+    // A single scene is in the start menu, which runs its item on a timer: the clock is paused.
+    await page.clock.runFor(1000);
     await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toBeVisible();
     await openTimer();
     await expect(page.getByRole('timer')).toHaveText('0:50');
