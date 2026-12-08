@@ -363,8 +363,8 @@ class KnowerOut(BaseModel):
     id is set: `entity` (a character or group, knower_entity_id) or
     `player` (player_id). `name` is the entity's name, or the player's
     user display name falling back to their nickname; either can be null.
-    A later per-knower `confidence` (RFC 0029) would be one more field
-    here.
+    `confidence` is how sure that knower is (ADR 0548), null when not
+    stated.
     """
 
     kind: Literal["entity", "player"]
@@ -372,6 +372,8 @@ class KnowerOut(BaseModel):
     player_id: uuid.UUID | None = None
     name: str | None
     granted_at: datetime
+    # ADR 0548: how sure this knower is, 0 to 100, or null when not stated.
+    confidence: int | None = None
 
 
 def _kinds_out(entity: Entity) -> list[EntityKind]:

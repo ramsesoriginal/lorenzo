@@ -1792,6 +1792,10 @@ class KindCountsOut(BaseModel):
     removed: int = Field(..., title="Removed")
 
 
+class KnowerBody(BaseModel):
+    confidence: conint(ge=0, le=100) | None = Field(None, title="Confidence")
+
+
 class Kind20(StrEnum):
     entity = "entity"
     player = "player"
@@ -1803,6 +1807,7 @@ class KnowerOut(BaseModel):
     player_id: UUID | None = Field(None, title="Player Id")
     name: str | None = Field(..., title="Name")
     granted_at: AwareDatetime = Field(..., title="Granted At")
+    confidence: int | None = Field(None, title="Confidence")
 
 
 class KnowledgeEntryOut(BaseModel):
@@ -1812,6 +1817,12 @@ class KnowledgeEntryOut(BaseModel):
     knower_entity_id: UUID | None = Field(..., title="Knower Entity Id")
     knower_player_id: UUID | None = Field(..., title="Knower Player Id")
     created_at: AwareDatetime = Field(..., title="Created At")
+
+
+class KnowledgeOut(BaseModel):
+    knower_entity_id: UUID = Field(..., title="Knower Entity Id")
+    information_id: UUID = Field(..., title="Information Id")
+    confidence: int | None = Field(..., title="Confidence")
 
 
 class LayerIn(BaseModel):

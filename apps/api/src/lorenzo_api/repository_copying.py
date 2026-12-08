@@ -1924,7 +1924,12 @@ class _Planner:
                 drop("knowledge", info_id, "its knower wasn't copied")
                 continue
             self.rows["knowledge"].append(
-                {"tenant_id": tenant_id, "knower_entity_id": target, "information_id": known}
+                {
+                    "tenant_id": tenant_id,
+                    "knower_entity_id": target,
+                    "information_id": known,
+                    "confidence": c.knowledge_confidence.get((info_id, knower)),
+                }
             )
 
         self._plan_grant_rules(step)

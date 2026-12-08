@@ -330,6 +330,8 @@ class Content:
     information: dict[uuid.UUID, InformationData] = field(default_factory=dict)
     payloads: dict[uuid.UUID, PayloadData] = field(default_factory=dict)
     knowledge: list[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=list)
+    # ADR 0548: (information, knower) -> how sure that knower is; only stated confidences.
+    knowledge_confidence: dict[tuple[uuid.UUID, uuid.UUID], int] = field(default_factory=dict)
     calendar_periods: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     entry_dates: list[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=list)
     event_relationships: list[tuple[uuid.UUID, uuid.UUID, str]] = field(default_factory=list)
@@ -1441,14 +1443,18 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
             FactAbout.fact_entity_id, FactAbout.subject_entity_id, where=FactAbout.tenant_id == t
         )
     ]
-    c.knowledge = [
-        (info_id, knower)
-        for info_id, knower in await rows(
-            Knowledge.information_id,
-            Knowledge.knower_entity_id,
-            where=(Knowledge.tenant_id == t) & Knowledge.knower_entity_id.is_not(None),
-        )
-    ]
+    knowledge_rows = await rows(
+        Knowledge.information_id,
+        Knowledge.knower_entity_id,
+        Knowledge.confidence,
+        where=(Knowledge.tenant_id == t) & Knowledge.knower_entity_id.is_not(None),
+    )
+    c.knowledge = [(info_id, knower) for info_id, knower, _ in knowledge_rows]
+    c.knowledge_confidence = {
+        (info_id, knower): confidence
+        for info_id, knower, confidence in knowledge_rows
+        if confidence is not None
+    }
     c.links = await load_links(session, t)
     excluded_information = {i for i, info in c.information.items() if info.entity_id in excluded}
     for i in excluded_information:
@@ -1459,6 +1465,11 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
     c.knowledge = [
         (i, k) for i, k in c.knowledge if i not in excluded_information and k not in excluded
     ]
+    c.knowledge_confidence = {
+        (i, k): v
+        for (i, k), v in c.knowledge_confidence.items()
+        if i not in excluded_information and k not in excluded
+    }
     c.slugs = {e: slug for e, slug in c.slugs.items() if e not in excluded}
     c.entry_audiences = {e: public for e, public in c.entry_audiences.items() if e not in excluded}
     c.entry_knowledge = [

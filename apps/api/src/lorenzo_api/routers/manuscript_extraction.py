@@ -235,6 +235,7 @@ async def extract_elements(
             created_by=info.created_by,
             is_public=info.is_public,
             shared_with_participants=info.shared_with_participants,
+            epistemic_kind=info.epistemic_kind,
         )
         session.add(target_info)
         await session.flush()
@@ -245,6 +246,7 @@ async def extract_elements(
                     information_id=target_info.id,
                     knower_entity_id=knowledge.knower_entity_id,
                     knower_player_id=knowledge.knower_player_id,
+                    confidence=knowledge.confidence,
                 )
             )
         if as_scene:

@@ -48,7 +48,7 @@ from lorenzo_api.repository_content import (
 )
 from lorenzo_api.roles import DEFINITION_ROLES, GROUP_ROLES
 
-FORMAT = 50
+FORMAT = 51
 _DEFINITION_ROLES = frozenset(DEFINITION_ROLES)
 _GROUP_ROLES = frozenset(GROUP_ROLES)
 
@@ -544,6 +544,7 @@ _CONTENT = _dataclass(
         "information": _id_map(_INFORMATION),
         "payloads": _id_map(_PAYLOAD),
         "knowledge": _pairs(_ID, _ID),
+        "knowledge_confidence": _keyed(_PLAIN),
         "calendar_periods": _id_map(
             _record(
                 {
@@ -1019,6 +1020,11 @@ def _read_v49(document: Document, files: Mapping[str, bytes]) -> Content:
 
 
 def _read_v50(document: Document, files: Mapping[str, bytes]) -> Content:
+    # Before format 51 no knower stated a confidence (ADR 0548).
+    return _read_v51({**document, "knowledge_confidence": []}, files)
+
+
+def _read_v51(document: Document, files: Mapping[str, bytes]) -> Content:
     content: Content = _CONTENT.decode(document, dict(files))
     return content
 
@@ -1076,6 +1082,7 @@ READERS: dict[int, Callable[[Document, Mapping[str, bytes]], Content]] = {
     48: _read_v48,
     49: _read_v49,
     50: _read_v50,
+    51: _read_v51,
 }
 
 

@@ -514,6 +514,7 @@ erDiagram
         uuid knower_entity_id FK "nullable"
         uuid knower_player_id FK "nullable"
         uuid information_id FK
+        int confidence "nullable, 0 to 100"
     }
     PAYLOAD {
         uuid id PK

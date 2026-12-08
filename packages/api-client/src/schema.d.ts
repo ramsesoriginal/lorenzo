@@ -6546,7 +6546,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get Information Knower
+         * @description One knower's row with its confidence (ADR 0548), for whoever may act as that knower (their
+         *     own character, a group they act for) or has GM-tier sight. Anyone else, and a knower that
+         *     does not know this, gets 404: it says nothing about who else knows.
+         */
+        get: operations["get_information_knower"];
         /**
          * Add Information Knower
          * @description Attaches a knower (a character or group entity) to an existing
@@ -6562,6 +6568,12 @@ export interface paths {
          *     routers/entities.authorize_information_edit): standing over an entity
          *     alone must not let a player grant their own character a GM secret
          *     about it.
+         *
+         *     The optional body sets the knower's confidence (ADR 0548). On a knower
+         *     row that already exists, whoever may act as that knower, or has GM-tier
+         *     sight, may change it too; creating the row keeps the gate above. A
+         *     confidence change is the knower's own and moves neither the row's ETag
+         *     nor the activity log.
          */
         put: operations["add_information_knower"];
         post?: never;
@@ -6592,7 +6604,8 @@ export interface paths {
          *     about an Information row: the write side of player knowledge ADR 0028's
          *     read side already honours. See ADR 0109. Identical in shape and gate to
          *     add_information_knower: idempotent, ADR 0101's edit gate, 200 +
-         *     InformationOut, logged with ids only.
+         *     InformationOut, logged with ids only. The optional body sets the
+         *     player's confidence, as on add_information_knower (ADR 0548).
          */
         put: operations["add_information_player_knower"];
         post?: never;
@@ -13380,13 +13393,22 @@ export interface components {
             removed: number;
         };
         /**
+         * KnowerBody
+         * @description The optional body of the knower PUTs (ADR 0548): how sure this knower is, 0 to 100.
+         *     Omitted leaves it as it is; null clears it.
+         */
+        KnowerBody: {
+            /** Confidence */
+            confidence?: number | null;
+        };
+        /**
          * KnowerOut
          * @description One knower of an Information row - see ADR 0109. `kind` says which
          *     id is set: `entity` (a character or group, knower_entity_id) or
          *     `player` (player_id). `name` is the entity's name, or the player's
          *     user display name falling back to their nickname; either can be null.
-         *     A later per-knower `confidence` (RFC 0029) would be one more field
-         *     here.
+         *     `confidence` is how sure that knower is (ADR 0548), null when not
+         *     stated.
          */
         KnowerOut: {
             /**
@@ -13405,6 +13427,8 @@ export interface components {
              * Format: date-time
              */
             granted_at: string;
+            /** Confidence */
+            confidence?: number | null;
         };
         /**
          * KnowledgeEntryOut
@@ -13441,6 +13465,25 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /**
+         * KnowledgeOut
+         * @description GET .../information/{id}/knowers/{knower_entity_id} (ADR 0548): one knower's row, read by
+         *     whoever may act as that knower or has GM-tier sight.
+         */
+        KnowledgeOut: {
+            /**
+             * Knower Entity Id
+             * Format: uuid
+             */
+            knower_entity_id: string;
+            /**
+             * Information Id
+             * Format: uuid
+             */
+            information_id: string;
+            /** Confidence */
+            confidence: number | null;
         };
         /** LayerIn */
         LayerIn: {
@@ -47268,7 +47311,7 @@ export interface operations {
             };
         };
     };
-    add_information_knower: {
+    get_information_knower: {
         parameters: {
             query?: never;
             header?: never;
@@ -47280,6 +47323,77 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    add_information_knower: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                information_id: string;
+                knower_entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["KnowerBody"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -47413,7 +47527,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["KnowerBody"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

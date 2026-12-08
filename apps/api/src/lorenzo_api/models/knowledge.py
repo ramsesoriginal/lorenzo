@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from sqlalchemy import CheckConstraint, UniqueConstraint
+from sqlalchemy import CheckConstraint, SmallInteger, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from lorenzo_api.db import Base, CreatedAt, TenantFk, UpdatedAt, UuidPk, same_tenant_fk
@@ -56,6 +56,8 @@ class Knowledge(Base):
             "num_nonnulls(knower_entity_id, knower_player_id) = 1",
             name="knowledge_exactly_one_knower",
         ),
+        # ADR 0548: how sure this knower is, 0 to 100, or null when not stated.
+        CheckConstraint("confidence BETWEEN 0 AND 100", name="knowledge_confidence_range"),
         UniqueConstraint(
             "knower_entity_id", "information_id", name="knowledge_unique_entity_knower_information"
         ),
@@ -69,6 +71,8 @@ class Knowledge(Base):
     knower_entity_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     knower_player_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     information_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    # ADR 0548: this knower's own certainty; never combined with another knower's.
+    confidence: Mapped[int | None] = mapped_column(SmallInteger)
     created_at: Mapped[CreatedAt]
     updated_at: Mapped[UpdatedAt]
 
