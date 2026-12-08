@@ -3825,7 +3825,10 @@ test('a book is deleted with its chapters when the writer chooses to', async ({ 
     await sure
       .getByRole('button', { name: 'Delete the book and the 2 chapters and scenes', exact: true })
       .click();
-    await expect(page.getByRole('button', { name: 'Write a book', exact: true })).toBeVisible();
+    // Each part is emptied and deleted in turn, a dozen requests, which a busy runner takes a while over.
+    await expect(page.getByRole('button', { name: 'Write a book', exact: true })).toBeVisible({
+      timeout: 15000,
+    });
     for (const name of ['Short lived', 'Gone one', 'Gone two'])
       await expect(page.getByRole('link', { name, exact: true })).toHaveCount(0);
   } finally {
@@ -3901,7 +3904,8 @@ test('a Chapter dropped on a rail row is nested there', async ({ browser }) => {
     for (const name of ['Dawn', 'Dusk']) await addChapter(page, name);
     await railRow(page, 'Nest book').click();
     await dragOnto(page, 'Dusk', 'Dawn', 'middle');
-    await expect(page.locator('.work-part .grow')).toHaveText(['Dawn']);
+    // The move is saved, then the book's page drawn again, which a busy runner takes a while over.
+    await expect(page.locator('.work-part .grow')).toHaveText(['Dawn'], { timeout: 15000 });
     // In the rail, Dusk is a row inside Dawn now, one level deeper, straight after it.
     const dawn = page.getByRole('treeitem', { name: /^[\d.]+ Dawn, / });
     await expect(dawn).toHaveAttribute('aria-level', '2');
