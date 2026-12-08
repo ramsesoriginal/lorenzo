@@ -653,3 +653,31 @@ details.card > summary {
     break-after: avoid-page;
   }
 }
+
+/* Home's first row: Continue where you stopped (RFC 0058 Q1). */
+.shelf-continue {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.shelf-continue:hover {
+  border-color: var(--border-strong);
+}
+
+.shelf-continue .grow {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.shelf-continue-name {
+  font-family: var(--font-display);
+  font-size: var(--fs-heading);
+}

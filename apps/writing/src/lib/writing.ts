@@ -49,7 +49,6 @@ import {
   rememberBar,
   rememberLayout,
   rememberMarkup,
-  rememberWork,
   savedBar,
   savedLayout,
   savedMarkup,
@@ -228,7 +227,6 @@ export async function start() {
     const entry = params.get('entry');
 
     if (entry) {
-      rememberWork(tenant, entry);
       // One page per work: Write, Read and the outline's settings are its states (ADR 0536).
       const at = readAddress(location);
       await workPage(host, {

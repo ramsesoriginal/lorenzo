@@ -10,7 +10,10 @@ async function addTextAtEnd(page: Page) {
   await page.getByRole('menuitem', { name: 'Add text' }).click();
 }
 
-async function world(browser: Browser) {
+/** The signed-in writer's API client for each page `world` opens, for the helpers below. */
+const apis = new WeakMap<Page, Awaited<ReturnType<typeof apiAs>>>();
+
+async function world(browser: Browser, { start = true } = {}) {
   const subject = `writer-${randomUUID()}`;
   const owner = await apiAs(`owner-${randomUUID()}`, ['tenant_creator']);
   const tenant = await ok(
@@ -36,20 +39,24 @@ async function world(browser: Browser) {
     },
   });
   const page = await context.newPage();
+  apis.set(page, api);
   await page.goto(`/?tenant=${tenant.id}`);
-  await startAs(page, 'scene', 'Across the water');
-  // Initial sign-in, entry authorization and bundle creation can exceed five seconds on a cold API.
-  await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toBeVisible({
-    timeout: 15000,
-  });
+  if (start) {
+    await startAs(page, 'scene', 'Across the water');
+    // Initial sign-in, entry authorization and bundle creation can exceed five seconds on a cold
+    // API.
+    await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toBeVisible({
+      timeout: 15000,
+    });
+  }
   return { api, owner, user, subject, tenant, page, context };
 }
 
 const STARTS: Record<string, string> = {
-  chapter: 'Chapter',
-  book: 'Book',
-  carrier: 'Carrier',
-  biography: 'Character biography',
+  scene: 'A single scene',
+  chapter: 'A chapter on its own',
+  carrier: 'An in-world document',
+  biography: 'A character’s account',
 };
 
 /** An item of the work page's ⋯ menu, "More for this work" (ADR 0536). */
@@ -121,11 +128,22 @@ const fits = (page: Page) =>
     .toBe(true);
 
 async function startAs(page: Page, kind: string, title: string) {
-  await page.getByLabel('New draft title').fill(title);
-  if (kind === 'scene') {
-    await page.getByRole('button', { name: 'Start writing', exact: true }).click();
+  if (kind === 'book') {
+    // An empty Book on its Edition's page, for the tests of what a Book does. Home's "Write a book"
+    // also makes Chapter 1 and opens it (RFC 0058 Q1); its own test covers that.
+    const tenant = new URL(page.url()).searchParams.get('tenant');
+    const api = apis.get(page);
+    if (!tenant || !api) throw new Error('A Book is started from the shelf of a world');
+    const book = await ok(
+      api.POST('/tenants/{tenant_id}/writing/books', {
+        params: { path: { tenant_id: tenant } },
+        body: { id: randomUUID(), first_edition_id: randomUUID(), name: title },
+      }),
+    );
+    await page.goto(`/write/?tenant=${tenant}&entry=${book.editions[0]?.id}`);
     return;
   }
+  await page.getByLabel('New draft title').fill(title);
   await page.getByRole('button', { name: 'Start something else', exact: true }).click();
   await page.getByRole('menuitem', { name: new RegExp(`^${STARTS[kind]}:`) }).click();
 }
@@ -2821,7 +2839,10 @@ test('the shelf filters by kind, searches, and continues the work last opened', 
     await startAs(page, 'chapter', 'Shelf chapter');
     await expect(page.getByRole('heading', { name: 'Shelf chapter', exact: true })).toBeVisible();
     await page.goto(`/?tenant=${tenant.id}`);
-    await expect(page.getByRole('link', { name: 'Continue with Shelf chapter' })).toBeVisible();
+    // Continue is the first row (RFC 0058 Q1).
+    const resume = page.getByRole('link', { name: /^Continue where you stopped Shelf chapter/ });
+    await expect(resume).toBeVisible();
+    await expect(page.locator('#writing a').first()).toHaveText(/^Continue where you stopped/);
     await expect(page.getByRole('link', { name: 'Across the water', exact: true })).toBeVisible();
 
     await page.getByRole('button', { name: 'Chapters', exact: true }).click();
@@ -3419,7 +3440,7 @@ test('[[ offers the names of entries and writes the chosen one', async ({ browse
     await startAs(page, 'chapter', 'Findable chapter');
     await expect(page.getByRole('heading', { name: 'Findable chapter' })).toBeVisible();
     await page.goto(`/?tenant=${tenant.id}`);
-    await page.getByRole('button', { name: 'Start writing', exact: true }).click();
+    await startAs(page, 'scene', '');
     const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
     await text.pressSequentially('See [[Findable');
     await expect(page.getByRole('listbox', { name: 'Names' })).toBeVisible();
@@ -3929,7 +3950,7 @@ test('Markdown files and a folder of them are imported as Chapters', async ({ br
   const { page, context, tenant } = await world(browser);
   try {
     await page.goto(`/?tenant=${tenant.id}`);
-    await expect(page.getByRole('button', { name: 'Start writing', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Write a book', exact: true })).toBeVisible();
     await page
       .getByLabel('Choose files to import')
       .setInputFiles(['tests/e2e/files/dawn.md', 'tests/e2e/files/dusk.md']);
@@ -3960,7 +3981,7 @@ test('a Word document is imported as a Chapter, with its formatting as LorenzoSc
   const { page, context, tenant } = await world(browser);
   try {
     await page.goto(`/?tenant=${tenant.id}`);
-    await expect(page.getByRole('button', { name: 'Start writing', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Write a book', exact: true })).toBeVisible();
     await page.getByLabel('Choose files to import').setInputFiles('tests/e2e/files/ferry-log.docx');
     await expect(page.getByText(/Imported 1 Chapter, with 1 \[\[links\]\] to review/)).toBeVisible({
       timeout: 30000,
@@ -4116,7 +4137,7 @@ test('the new pages pass axe in the dark theme and their controls are 44px on a 
     await axe();
     await page.goto(`/?tenant=${tenant.id}`);
     await axe();
-    await small(['Start writing', 'Start something else']);
+    await small(['Write a book', 'Start something else']);
   } finally {
     await context.close();
   }
@@ -4484,6 +4505,63 @@ test('Print prints Read and nothing else of the screen, and Write comes back aft
     await more(page, 'Print');
     await expect(page.locator('html')).toHaveAttribute('data-printed', 'read');
     await expect(page.locator('.work')).toHaveAttribute('data-mode', 'read');
+  } finally {
+    await context.close();
+  }
+});
+
+test('a new account sees the mascot and Write a book, which opens Chapter 1 ready to type', async ({
+  browser,
+}) => {
+  const { page, context, tenant } = await world(browser, { start: false });
+  try {
+    await expect(page.getByRole('heading', { name: 'Begin with a sentence' })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.getByRole('img', { name: /^Catileo asleep/ })).toBeVisible();
+    await expect(page.getByRole('searchbox', { name: 'Search your writing' })).toHaveCount(0);
+    // Each theme from a fresh load, so that no colour is caught in its transition.
+    for (const colorScheme of ['dark', 'light'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.reload();
+      await expect(page.getByRole('heading', { name: 'Begin with a sentence' })).toBeVisible();
+      const audit = await new AxeBuilder({ page }).exclude('.shell-bottom').analyze();
+      expect(audit.violations).toEqual([]);
+    }
+    // The menu beside it names each other way to start in plain words (Q1, M20).
+    await page.getByRole('button', { name: 'Start something else', exact: true }).click();
+    await expect(page.getByRole('menuitem')).toHaveText([
+      /^A single scene:/,
+      /^A chapter on its own:/,
+      /^An in-world document:/,
+      /^A character’s account:/,
+      'Import Markdown or Word files',
+      'Import a folder of Markdown or Word files',
+    ]);
+    await page.keyboard.press('Escape');
+    await page.getByLabel('New draft title').fill('The salt road');
+    await page.getByRole('button', { name: 'Write a book', exact: true }).click();
+    // A Book, its first Edition and Chapter 1, open at Chapter 1 with the caret in its text.
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await expect(text).toBeFocused({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: 'Chapter 1', exact: true })).toBeVisible();
+    await expect(railRow(page, 'The salt road')).toBeVisible();
+    await expect(page.locator('main')).not.toContainText('Edition');
+    await page.keyboard.type('The road began at the sea.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    // Home now: Continue first, at Chapter 1 of the book, then the person's works.
+    await page.goto(`/?tenant=${tenant.id}`);
+    const resume = page.getByRole('link', { name: /^Continue where you stopped/ });
+    await expect(resume).toHaveText(/The salt road.*Chapter 1/);
+    await expect(page.getByRole('list', { name: 'Your works' })).toContainText('The salt road');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await fits(page);
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
+    await resume.click();
+    await expect(text).toHaveValue('The road began at the sea.');
+    await expect(page.getByRole('heading', { name: 'Chapter 1', exact: true })).toBeVisible();
   } finally {
     await context.close();
   }

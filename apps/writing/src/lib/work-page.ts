@@ -16,6 +16,7 @@ import { outlineRail, type Rail } from './outline-rail';
 import { hasOutline, pathToTop } from './outline-tree';
 import { type PageHistory, pageHistory, Refused, type Step } from './page-history';
 import { reviewAddress } from './review';
+import { rememberWork, takeFresh } from './shelf-list';
 import { readWorkTexts, type TextChange, writeTexts } from './work-texts';
 
 type Shell = ReturnType<typeof bindShell>;
@@ -532,7 +533,20 @@ export async function workPage(
       if (was.node !== node && !wide.matches && railOpen) toggleRail(false, false);
     }, focus ?? { kind: 'title' });
     if (hash) show(hash);
+    remember();
   };
+
+  // Where the person stopped, for the shelf's Continue (ADR 0536): the part, under the work the
+  // shelf lists it as (a Book for its Editions and Chapters).
+  const listed = chain[0] ?? work;
+  const remember = () =>
+    rememberWork({
+      tenant,
+      entry: node,
+      work: listed.book_id ?? listed.id,
+      name: listed.name,
+      part: node === work.id ? undefined : (rail?.name(node) ?? undefined),
+    });
 
   /** Bring the element `hash` names into view, focused, as following a link to it does. */
   const show = (hash: string) => {
@@ -957,6 +971,12 @@ export async function workPage(
   drawRail();
   await Promise.all([loadRail(), draw()]);
   if (options.outline && structured) toggleRail(true, false);
-  if (!(location.hash && show(location.hash)) && !describeFocus(document.activeElement))
+  remember();
+  // A work just made on the shelf opens with the caret in its first text, ready to type (Q1).
+  // (Drawn by draw(), which the compiler cannot see from here.)
+  const part = mounted as Mounted | null;
+  const first = takeFresh(options.entry) && mode === 'write' ? part?.texts()[0] : undefined;
+  if (first) part?.select(first.payload, 0, 0);
+  else if (!(location.hash && show(location.hash)) && !describeFocus(document.activeElement))
     restore(frame, { kind: 'title' });
 }

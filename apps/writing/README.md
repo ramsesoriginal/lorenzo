@@ -28,11 +28,14 @@ from repository copies and releases. Review notes use explicit Save; they are no
 ## The interface
 
 Writing is on the web shell ([ADR 0494](../../docs/adr/0494-writing-moves-into-the-web-shell.md)).
-It has four pages: `/` is the shelf (Start writing opens an untitled Scene at once, a menu for
-Chapter, Book, Carrier and Character biography, Continue, filter and search with when each work
-was edited ([ADR 0519](../../docs/adr/0519-the-shelf-shows-when-a-work-was-edited.md)), and the
-Editions shared with you to review), and `/write/`, `/read/` and `/review/` are a work's page
-(the old `?entry=` addresses redirect; `?review=` is never changed; `/review/` serves the same
+It has four pages: `/` is the shelf, Home (RFC 0058 Q1): **Write a book** makes a Book with its first
+Edition and Chapter 1 and opens Chapter 1 with the caret in it, and the menu beside it starts a
+single scene, a chapter on its own, an in-world document (a Carrier) or a character's account (a
+biography), or imports. Every new work opens ready to type. Continue where you stopped is the first
+row, then your works with filter and search and when each was edited
+([ADR 0519](../../docs/adr/0519-the-shelf-shows-when-a-work-was-edited.md)), then Shared with you:
+the Editions others ask you to review. A new account sees the empty-manuscript mascot. And
+`/write/`, `/read/` and `/review/` are a work's page (the old `?entry=` addresses redirect; `?review=` is never changed; `/review/` serves the same
 page as the others). A work's page has a page head, a drawer of side views, the save state and
 word count in the status bar, and a leave dialog. The page is blocks (a grip and menu on each
 part, Alt with the arrow keys, a plus between parts, selecting parts, Split here, Make a Chapter
