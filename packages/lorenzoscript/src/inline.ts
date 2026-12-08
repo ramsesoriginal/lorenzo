@@ -2,13 +2,23 @@
 // `{{.class …}}` spans, and CommonMark's delimiter-run algorithm for emphasis.
 import type { Attrs, Inline, Span } from './ast';
 
-type Delim = { type: 'delim'; ch: string; n: number; orig: number; open: boolean; close: boolean };
+/** `at` is where the run starts in the source, for `inlineRanges`. */
+type Delim = {
+  type: 'delim';
+  ch: string;
+  n: number;
+  orig: number;
+  open: boolean;
+  close: boolean;
+  at: number;
+};
 /** A `{#id .class}` waiting to attach to the element before it (see `literal`). */
 type Pending = { type: 'attrs'; attrs: Attrs; raw: string };
 type Node = Inline | Delim | Pending;
 type Parent = Extract<Inline, { children: Inline[] }>;
-type Opener = { at: number; image: boolean; active: boolean };
-type SpanOpener = { at: number; attrs: Attrs };
+/** `at` indexes the node list; `pos` is the opener's place in the source. */
+type Opener = { at: number; pos: number; image: boolean; active: boolean };
+type SpanOpener = { at: number; pos: number; length: number; attrs: Attrs };
 
 /** What a matched run of each delimiter character becomes, by how many characters it uses. */
 const DELIMS: Record<string, { tags: Span[]; strict?: boolean; exact?: boolean }> = {
@@ -109,6 +119,19 @@ const nest = (node: Parent) => {
 };
 const textNode = (s: string): Inline => ({ type: 'text', text: s });
 
+/** Where an inline element came from: all of it, and its opening and closing markup. */
+type Placed = { from: number; to: number; open: [number, number]; close: [number, number] };
+
+/**
+ * While `inlineRanges` runs, the source span of every element the scan builds, and where each
+ * backslash escape was. `null` otherwise, so `parse` records nothing.
+ */
+let marks: WeakMap<object, Placed> | null = null;
+let escapes: number[] | null = null;
+const mark = (node: object, from: number, open: number, close: number, to: number) => {
+  marks?.set(node, { from, to, open: [from, from + open], close: [to - close, to] });
+};
+
 export function parseInline(src: string): Inline[] {
   const nodes: Node[] = [];
   const brackets: Opener[] = [];
@@ -123,7 +146,11 @@ export function parseInline(src: string): Inline[] {
     nodes.push(node);
   };
   /** Replaces the opener's placeholder at `at` with `make(everything after it)`, unless too deep. */
-  const close = (at: number, make: (children: Inline[]) => Parent, closing: string) => {
+  const close = (
+    at: number,
+    make: (children: Inline[]) => Parent,
+    closing: string,
+  ): Parent | null => {
     flush();
     const children = literal(resolveEmphasis(nodes.splice(at + 1)));
     // Openers of either kind left open inside can no longer close.
@@ -131,10 +158,11 @@ export function parseInline(src: string): Inline[] {
     while ((spans.at(-1)?.at ?? -1) > at) spans.pop();
     if (depthOf(children) >= MAX_NESTING) {
       nodes.push(...children, textNode(closing));
-      return false;
+      return null;
     }
-    nodes[at] = nest(make(children));
-    return true;
+    const node = nest(make(children));
+    nodes[at] = node;
+    return node;
   };
   const closingRun = backtickCloser(src);
   /** Per closing quote, where a title scan already ran off the end: any later one would too. */
@@ -146,6 +174,7 @@ export function parseInline(src: string): Inline[] {
     const next = src[i + 1] ?? '';
 
     if (c === '\\' && (next === '\n' || PUNCT.test(next))) {
+      escapes?.push(i);
       if (next === '\n') push({ type: 'break' });
       else text += next;
       i += 2;
@@ -161,15 +190,20 @@ export function parseInline(src: string): Inline[] {
       const run = /^`+/.exec(src.slice(i))?.[0] as string;
       const end = closingRun(i + run.length, run.length);
       if (end < 0) text += run;
-      else push({ type: 'codespan', text: codeText(src.slice(i + run.length, end)) });
+      else {
+        const node: Inline = { type: 'codespan', text: codeText(src.slice(i + run.length, end)) };
+        mark(node, i, run.length, run.length, end + run.length);
+        push(node);
+      }
       i = end < 0 ? i + run.length : end + run.length;
     } else if (c in DELIMS) {
       const start = i;
       while (src[i] === c) i++;
-      push(delim(c, i - start, src[start - 1] ?? '\n', src[i] ?? '\n'));
+      push(delim(c, i - start, src[start - 1] ?? '\n', src[i] ?? '\n', start));
     } else if (c === '[' || (c === '!' && next === '[')) {
       const token = c === '[' ? (footnoteRef(src.slice(i)) ?? wikilink(src.slice(i))) : null;
       if (token) {
+        mark(token.node, i, token.open, token.close, i + token.length);
         push(token.node);
         // A wikilink is a link, so no earlier `[` can become one around it.
         if (token.node.type === 'link') for (const b of brackets) if (!b.image) b.active = false;
@@ -178,7 +212,7 @@ export function parseInline(src: string): Inline[] {
       }
       const image = c === '!';
       flush();
-      brackets.push({ at: nodes.length, image, active: true });
+      brackets.push({ at: nodes.length, pos: i, image, active: true });
       nodes.push(textNode(image ? '![' : '['));
       i += image ? 2 : 1;
     } else if (c === ']') {
@@ -197,6 +231,7 @@ export function parseInline(src: string): Inline[] {
         (children) => ({ type, url, title, ...(ref && { ref }), children }),
         src.slice(i, dest.end),
       );
+      if (linked) mark(linked, bracket.pos, bracket.image ? 2 : 1, dest.end - i, dest.end);
       // No links inside links: every earlier `[` can no longer become one.
       if (linked && !bracket.image) for (const b of brackets) if (!b.image) b.active = false;
       i = dest.end;
@@ -205,14 +240,22 @@ export function parseInline(src: string): Inline[] {
       const token = m ? null : directive(src.slice(i));
       if (m) {
         flush();
-        spans.push({ at: nodes.length, attrs: attributes(m[1] as string) });
+        spans.push({
+          at: nodes.length,
+          pos: i,
+          length: m[0].length,
+          attrs: attributes(m[1] as string),
+        });
         nodes.push(textNode(m[0]));
-      } else if (token) push(token.node);
-      else text += '{{';
+      } else if (token) {
+        mark(token.node, i, token.open, token.close, i + token.length);
+        push(token.node);
+      } else text += '{{';
       i += m ? m[0].length : token ? token.length : 2;
     } else if (c === '}' && next === '}' && spans.length) {
-      const { at, attrs } = spans.pop() as SpanOpener;
-      close(at, (children) => ({ type: 'span', attrs, children }), '}}');
+      const { at, pos, length, attrs } = spans.pop() as SpanOpener;
+      const span = close(at, (children) => ({ type: 'span', attrs, children }), '}}');
+      if (span) mark(span, pos, length, 2, i + 2);
       i += 2;
     } else {
       const token =
@@ -223,8 +266,10 @@ export function parseInline(src: string): Inline[] {
             : c === '{'
               ? (stat(src.slice(i)) ?? pending(src.slice(i)))
               : null;
-      if (token) push(token.node);
-      else text += c;
+      if (token) {
+        mark(token.node, i, token.open, token.close, i + token.length);
+        push(token.node);
+      } else text += c;
       i += token ? token.length : 1;
     }
   }
@@ -232,11 +277,14 @@ export function parseInline(src: string): Inline[] {
   return literal(resolveEmphasis(nodes));
 }
 
-type Token = { node: Node; length: number } | null;
+/** `open` and `close` are how much of the token, at either end, is markup. */
+type Token = { node: Node; length: number; open: number; close: number } | null;
 
 function footnoteRef(s: string): Token {
   const m = FOOTNOTE_REF.exec(s);
-  return m && { node: { type: 'footnote', label: m[1] as string }, length: m[0].length };
+  // All markup: a footnote reference shows as its number.
+  const length = m?.[0].length ?? 0;
+  return m && { node: { type: 'footnote', label: m[1] as string }, length, open: length, close: 0 };
 }
 
 /** `[[Name]]` links to the name's slug, so `[[Old Sword]]` finds `old-sword`. No slug, no link. */
@@ -249,9 +297,14 @@ function wikilink(s: string): Token {
   if (!m || !slug) return null;
   const ref = { hint: hinted?.[1] ?? '', slug };
   const children = [textNode((m[2] ?? name).trim())];
+  // What shows is the text after `|`, else the name without its hint.
+  const raw = m[1] as string;
+  const shown = m[2] !== undefined ? raw.length + 1 : hinted ? raw.indexOf('/') + 1 : 0;
   return {
     node: nest({ type: 'link', url: target, title: '', ref, children }),
     length: m[0].length,
+    open: 2 + shown,
+    close: 2,
   };
 }
 
@@ -284,7 +337,7 @@ function directive(s: string): Token {
       : name === 'cal' && args
         ? { type: 'calendar', expression: args }
         : null;
-  return node && { node, length: end + 2 };
+  return node && { node, length: end + 2, open: from, close: end + 2 - to };
 }
 
 /** `<https://…>` or `<name@host>` at the start of `s`. */
@@ -299,7 +352,7 @@ function autolink(s: string): Token {
     title: '',
     children: [textNode(label)],
   };
-  return { node, length: m[0].length };
+  return { node, length: m[0].length, open: 1, close: 1 };
 }
 
 /**
@@ -315,20 +368,26 @@ function math(src: string, i: number): Token {
   const tex = src.slice(start, k);
   if (k >= src.length || !tex.trim()) return null;
   if (!display && (/^\s|\s$/.test(tex) || /\d/.test(src[k + 1] ?? ''))) return null;
-  return { node: { type: 'math', display, tex: tex.trim() }, length: k + fence.length - i };
+  const node: Inline = { type: 'math', display, tex: tex.trim() };
+  return { node, length: k + fence.length - i, open: fence.length, close: fence.length };
 }
 
 function stat(s: string): Token {
   const m = STAT.exec(s);
-  return m && { node: { type: 'stat', name: m[1] as string }, length: m[0].length };
+  return (
+    m && { node: { type: 'stat', name: m[1] as string }, length: m[0].length, open: 1, close: 1 }
+  );
 }
 
 function pending(s: string): Token {
   const m = ATTRS.exec(s);
+  const length = m?.[0].length ?? 0;
   return (
     m && {
       node: { type: 'attrs', attrs: attributes(m[1] as string), raw: m[0] },
-      length: m[0].length,
+      length,
+      open: length,
+      close: 0,
     }
   );
 }
@@ -361,7 +420,7 @@ function codeText(raw: string): string {
   return s.startsWith(' ') && s.endsWith(' ') && /[^ ]/.test(s) ? s.slice(1, -1) : s;
 }
 
-function delim(ch: string, n: number, before: string, after: string): Delim {
+function delim(ch: string, n: number, before: string, after: string, at: number): Delim {
   const ws = (s: string) => SPACE.test(s);
   const pn = (s: string) => PUNCT_ANY.test(s);
   const left = !ws(after) && (!pn(after) || ws(before) || pn(before));
@@ -369,7 +428,7 @@ function delim(ch: string, n: number, before: string, after: string): Delim {
   const strict = DELIMS[ch]?.strict;
   const open = strict ? left && (!right || pn(before)) : left;
   const close = strict ? right && (!left || pn(after)) : right;
-  return { type: 'delim', ch, n, orig: n, open, close };
+  return { type: 'delim', ch, n, orig: n, open, close, at };
 }
 
 type Destination = { url: string; title: string; end: number };
@@ -478,13 +537,20 @@ function resolveEmphasis(nodes: Node[]): Node[] {
         bottom.set(key, out.length);
         break;
       }
+      // The characters used are the ones nearest the text: the end of the opener's run, the start
+      // of the closer's.
+      const from = opener.at + opener.n - use;
+      const to = closer.at + closer.orig - closer.n + use;
       opener.n -= use;
       closer.n -= use;
       const children = literal(out.splice(o + 1));
       if (!opener.n) out.pop();
-      if (depthOf(children) < MAX_NESTING)
-        out.push(nest({ type: tags[use - 1] as Span, children }));
-      else out.push(textNode(closer.ch.repeat(use)), ...children, textNode(closer.ch.repeat(use)));
+      if (depthOf(children) < MAX_NESTING) {
+        const node = nest({ type: tags[use - 1] as Span, children });
+        mark(node, from, use, use, to);
+        out.push(node);
+      } else
+        out.push(textNode(closer.ch.repeat(use)), ...children, textNode(closer.ch.repeat(use)));
     }
     if (closer.n > 0) out.push(closer);
   }
@@ -508,6 +574,13 @@ function literal(nodes: Node[]): Inline[] {
       !last.attrs
     ) {
       last.attrs = n.attrs;
+      // The attributes are more of the element's closing markup.
+      const own = marks?.get(last);
+      const attrs = marks?.get(n);
+      if (own && attrs && attrs.from === own.to) {
+        own.to = attrs.to;
+        own.close[1] = attrs.to;
+      }
       continue;
     }
     const node: Inline =
@@ -516,4 +589,68 @@ function literal(nodes: Node[]): Inline[] {
     else out.push(node.type === 'text' ? { ...node } : node);
   }
   return out;
+}
+
+/** An inline element of a block's source, where it sits: what `inlineRanges` returns. */
+export type InlineRange = {
+  /** The element's type, or `escape` for a backslash and the character it escapes. */
+  type: Exclude<Inline['type'], 'text' | 'break'> | 'escape';
+  /** The whole element, markup included. */
+  from: number;
+  to: number;
+  /** Its opening and closing markup; what lies between them is its text. Either may be empty. */
+  open: [number, number];
+  close: [number, number];
+  /** The elements inside its text. */
+  children: InlineRange[];
+};
+
+/**
+ * The inline elements of one block's source (ADR 0538), in source positions, from the same scan
+ * `parse` runs. Everything outside every element's markup is text, so drawing the source with
+ * the markup hidden shows the text as it is formatted. Additive: `parse` is unchanged.
+ */
+export function inlineRanges(source: string): InlineRange[] {
+  marks = new WeakMap();
+  escapes = [];
+  try {
+    const out = rangesOf(parseInline(source), marks);
+    for (const at of escapes) place(out, at);
+    return out;
+  } finally {
+    marks = null;
+    escapes = null;
+  }
+}
+
+function rangesOf(nodes: Inline[], placed: WeakMap<object, Placed>): InlineRange[] {
+  const out: InlineRange[] = [];
+  for (const node of nodes) {
+    const children = 'children' in node ? rangesOf(node.children, placed) : [];
+    const where = placed.get(node);
+    if (where && node.type !== 'text' && node.type !== 'break')
+      out.push({ type: node.type, ...where, children });
+    else out.push(...children);
+  }
+  return out;
+}
+
+/** A backslash escape goes into the element whose text holds it; in markup, it is part of it. */
+function place(list: InlineRange[], at: number) {
+  let k = 0;
+  for (; k < list.length; k++) {
+    const r = list[k] as InlineRange;
+    if (at < r.from) break;
+    if (at >= r.to) continue;
+    if (at >= r.open[1] && at < r.close[0]) return place(r.children, at);
+    return;
+  }
+  list.splice(k, 0, {
+    type: 'escape',
+    from: at,
+    to: at + 2,
+    open: [at, at + 1],
+    close: [at + 2, at + 2],
+    children: [],
+  });
 }

@@ -2090,6 +2090,38 @@ fieldset:disabled {
   flex: 1;
 }
 
+/* The app's own parts of the status bar (ADR 0541): text, or quiet buttons, in one row. */
+.status-parts {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.status-parts[hidden] {
+  display: none;
+}
+
+.status-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.shell-status .status-part.btn {
+  color: inherit;
+  font-weight: 400;
+}
+
+.shell-status .status-part.btn:hover {
+  color: var(--text-primary);
+}
+
+@media (pointer: coarse) {
+  .shell-status .status-part.btn {
+    min-height: var(--target-min);
+  }
+}
+
 .shell-status .sync {
   display: inline-flex;
   align-items: center;

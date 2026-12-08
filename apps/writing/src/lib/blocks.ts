@@ -109,7 +109,7 @@ export async function splitAtCaret(
   entry: string,
   payload: string,
   caret: number,
-): Promise<string> {
+): Promise<{ operation: string; second: string }> {
   const available = await unwrap(
     await client.GET(
       '/tenants/{tenant_id}/writing/entries/{id}/payloads/{payload_id}/split-points',
@@ -128,16 +128,17 @@ export async function splitAtCaret(
       'Put the cursor in the section that should start the second block. A split falls between whole sections, after a blank line, never inside a list, a quotation or a footnote.',
     );
   const operation = crypto.randomUUID();
+  const second = crypto.randomUUID();
   await unwrap(
     await client.POST('/tenants/{tenant_id}/writing/entries/{id}/splits/{operation_id}', {
       params: {
         path: { tenant_id: tenant, id: entry, operation_id: operation },
         header: { 'if-match': available.version },
       },
-      body: { payload_id: payload, second_payload_id: crypto.randomUUID(), offset },
+      body: { payload_id: payload, second_payload_id: second, offset },
     }),
   );
-  return operation;
+  return { operation, second };
 }
 
 const SPLIT = 'lorenzo:writing:split';
@@ -180,12 +181,16 @@ export async function undoSplit(
   tenant: string,
   entry: string,
   operation: string,
-  version: string,
+  /**
+   * The entry's version, to undo whatever its texts are now. Without one the server checks that the
+   * texts are as the operation left them, and refuses if not (ADR 0543): the page's history does so.
+   */
+  version: string | null,
   kind: 'splits' | 'extractions' = 'splits',
 ): Promise<void> {
   const params = {
     path: { tenant_id: tenant, id: entry, operation_id: operation },
-    header: { 'if-match': version },
+    ...(version ? { header: { 'if-match': version } } : {}),
   };
   if (kind === 'extractions')
     await unwrap(
@@ -286,14 +291,20 @@ export async function moveBlock(
   sourceVersion: string,
   destination: string,
   destinationVersion: string,
-): Promise<void> {
-  await unwrap(
+  /** The element it lands before; at the end without one. */
+  before: string | null = null,
+) {
+  return unwrap(
     await client.POST('/tenants/{tenant_id}/writing/entries/{id}/payloads/{payload_id}/move', {
       params: {
         path: { tenant_id: tenant, id: entry, payload_id: payload },
         header: { 'if-match': sourceVersion },
       },
-      body: { destination_id: destination, destination_version: destinationVersion },
+      body: {
+        destination_id: destination,
+        destination_version: destinationVersion,
+        before_element_id: before,
+      },
     }),
   );
 }

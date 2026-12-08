@@ -3271,6 +3271,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/writing/entries/{id}/texts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Outline Texts
+         * @description The manuscript texts of this entry and of every part below it in its outline, in outline
+         *     order, each part once, `limit` entries at a time (ADR 0542).
+         *
+         *     The `ETag` is built from the versions the whole read holds: on the first page,
+         *     `If-None-Match` with it answers `304`. A cursor remembers it; if the outline or its texts
+         *     changed before the next page is read, the answer is `409` and the read starts again.
+         */
+        get: operations["read_outline_texts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/writing/entries/{id}/length-goals/{scope}": {
         parameters: {
             query?: never;
@@ -3355,10 +3380,13 @@ export interface paths {
         post: operations["split"];
         /**
          * Undo Split
-         * @description Joins the two texts a split made, as they were left (ADR 0513).
+         * @description Joins the two texts a split made, as they were left (ADRs 0513, 0543).
          *
-         *     Allowed to whoever made the split, while the entry is as the caller last read it, and the
-         *     two texts still follow one another. The receipt goes with the second text, so it is used once.
+         *     Allowed to whoever made the split, while the two texts still follow one another and are as the
+         *     split left them: an edit to another text of the entry does not block it. `If-Match` is
+         *     optional; when it still matches the entry, the texts are not checked. A split recorded before
+         *     its texts were (ADR 0543) needs `If-Match`, as before. The receipt goes with the second text,
+         *     so it is used once. The answer carries the entry's new version.
          */
         delete: operations["undo_split"];
         options?: never;
@@ -3406,9 +3434,12 @@ export interface paths {
          * @description Splits a joined Chapter back out and restores the outlines as they were (ADR 0518).
          *
          *     For a join by the caller made after joins recorded their redirects, while the joined Chapter is
-         *     still empty and the destination and the parent are exactly what the join left. `If-Match`
-         *     carries the destination's version as last read, since the joined Chapter itself reads as a
-         *     redirect.
+         *     still empty, the destination and the parent are exactly what the join left, and the texts it
+         *     joined are unchanged: an edit to another text of the destination does not block it (ADR 0543).
+         *     `If-Match` is optional and carries the destination's version as last read, since the joined
+         *     Chapter itself reads as a redirect; when it still matches, the joined texts are not checked. A
+         *     join recorded before its texts were needs `If-Match`, as before. The answer carries both
+         *     entries' new versions.
          */
         delete: operations["undo_join"];
         options?: never;
@@ -3432,8 +3463,11 @@ export interface paths {
          * Undo Extraction
          * @description Puts an extracted Chapter's writing back where it was and removes the Chapter (ADR 0515).
          *
-         *     For a Chapter or a Scene extraction by the caller, while the source is as the caller last read
-         *     it and the new Chapter or Scene is still exactly what the extraction made (ADR 0517).
+         *     For a Chapter or a Scene extraction by the caller (ADR 0517), while both outlines are as the
+         *     extraction left them and the texts it moved are unchanged: an edit to another text of the
+         *     source does not block it (ADR 0543). `If-Match` is optional; when it still matches the source,
+         *     the moved texts are not checked. An extraction recorded before its texts were needs
+         *     `If-Match`, as before. The answer carries the source's new version.
          */
         delete: operations["undo_extraction"];
         options?: never;
@@ -14918,10 +14952,41 @@ export interface components {
              */
             reason: "source" | "conditions" | "removed";
         };
+        /** OutlineEntryTexts */
+        OutlineEntryTexts: {
+            /**
+             * Entry Id
+             * Format: uuid
+             */
+            entry_id: string;
+            /** Parent Id */
+            parent_id: string | null;
+            /** Version */
+            version: string;
+            /** Texts */
+            texts: components["schemas"]["OutlineText"][];
+        };
         /** OutlineOrder */
         OutlineOrder: {
             /** Appearance Ids */
             appearance_ids: string[];
+        };
+        /** OutlineText */
+        OutlineText: {
+            /**
+             * Payload Id
+             * Format: uuid
+             */
+            payload_id: string;
+            /** Content */
+            content: string;
+        };
+        /** OutlineTextsPage */
+        OutlineTextsPage: {
+            /** Items */
+            items: components["schemas"]["OutlineEntryTexts"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
         };
         /**
          * OwnedByResponse
@@ -20071,6 +20136,85 @@ export interface components {
         UndeprecatedOut: {
             /** Undeprecated */
             undeprecated: boolean;
+        };
+        /** UndoneExtraction */
+        UndoneExtraction: {
+            /**
+             * Operation Id
+             * Format: uuid
+             */
+            operation_id: string;
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            /**
+             * Chapter Id
+             * Format: uuid
+             */
+            chapter_id: string;
+            /**
+             * Version
+             * @description The source's version, for the next save or undo (ADR 0543).
+             */
+            version: string;
+        };
+        /** UndoneJoin */
+        UndoneJoin: {
+            /**
+             * Operation Id
+             * Format: uuid
+             */
+            operation_id: string;
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            /**
+             * Destination Id
+             * Format: uuid
+             */
+            destination_id: string;
+            /**
+             * Version
+             * @description The Chapter's version once split back out, for the next save (ADR 0543).
+             */
+            version: string;
+            /**
+             * Destination Version
+             * @description The destination's version (ADR 0543).
+             */
+            destination_version: string;
+        };
+        /** UndoneSplit */
+        UndoneSplit: {
+            /**
+             * Operation Id
+             * Format: uuid
+             */
+            operation_id: string;
+            /**
+             * Entry Id
+             * Format: uuid
+             */
+            entry_id: string;
+            /**
+             * First Payload Id
+             * Format: uuid
+             */
+            first_payload_id: string;
+            /**
+             * Second Payload Id
+             * Format: uuid
+             */
+            second_payload_id: string;
+            /**
+             * Version
+             * @description The entry's version, for the next save or undo (ADR 0543).
+             */
+            version: string;
         };
         /**
          * UnprovenKindOut
@@ -32842,6 +32986,78 @@ export interface operations {
             };
         };
     };
+    read_outline_texts: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the previous page; leave out for the first. */
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                "if-none-match"?: string | null;
+            };
+            path: {
+                tenant_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutlineTextsPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     get_goal: {
         parameters: {
             query?: never;
@@ -33421,7 +33637,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SplitAcknowledgement"];
+                    "application/json": components["schemas"]["UndoneSplit"];
                 };
             };
             /** @description Validation Error */
@@ -33636,7 +33852,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["JoinAcknowledgement"];
+                    "application/json": components["schemas"]["UndoneJoin"];
                 };
             };
             /** @description Validation Error */
@@ -33845,7 +34061,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ExtractionAcknowledgement"];
+                    "application/json": components["schemas"]["UndoneExtraction"];
                 };
             };
             /** @description Validation Error */

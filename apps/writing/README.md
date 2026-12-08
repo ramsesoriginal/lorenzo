@@ -28,18 +28,45 @@ from repository copies and releases. Review notes use explicit Save; they are no
 ## The interface
 
 Writing is on the web shell ([ADR 0494](../../docs/adr/0494-writing-moves-into-the-web-shell.md)).
-It has four pages: `/` is the shelf (Start writing opens an untitled Scene at once, a menu for
-Chapter, Book, Carrier and Character biography, Continue, filter and search with when each work
-was edited ([ADR 0519](../../docs/adr/0519-the-shelf-shows-when-a-work-was-edited.md)), and the
-Editions shared with you to review), and `/write/`, `/read/` and `/review/` are a work's page
-(the old `?entry=` addresses redirect; `?review=` is never changed; `/review/` serves the same
+It has four pages: `/` is the shelf, Home (RFC 0058 Q1): **Write a book** makes a Book with its first
+Edition and Chapter 1 and opens Chapter 1 with the caret in it, and the menu beside it starts a
+single scene, a chapter on its own, an in-world document (a Carrier) or a character's account (a
+biography), or imports. Every new work opens ready to type. Continue where you stopped is the first
+row, then your works with filter and search and when each was edited
+([ADR 0519](../../docs/adr/0519-the-shelf-shows-when-a-work-was-edited.md)), then Shared with you:
+the Editions others ask you to review. A new account sees the empty-manuscript mascot. And
+`/write/`, `/read/` and `/review/` are a work's page (the old `?entry=` addresses redirect; `?review=` is never changed; `/review/` serves the same
 page as the others). A work's page has a page head, a drawer of side views, the save state and
 word count in the status bar, and a leave dialog. The page is blocks (a grip and menu on each
 part, Alt with the arrow keys, a plus between parts, selecting parts, Split here, Make a Chapter
 or a Scene, move to another Chapter from the menu, [ADR 0520](../../docs/adr/0520-move-a-block-to-another-chapter.md)),
 with the Layout menu (Source, Split, Live, the last from `@lorenzo/lorenzoscript-semilive-editor`),
-paste from Word and find and replace, and the outline of the work beside its pages, where parts
-and Chapters can be dragged. Undo is offered for splits, extractions and joins. Export, composition
+paste from Word, and the outline of the work beside its pages, where parts
+and Chapters can be dragged. The page keeps one undo history
+([ADR 0540](../../docs/adr/0540-one-undo-history-for-the-writing-page.md)): typing, in steps a pause,
+a new paragraph, formatting or a move elsewhere ends, and every structural change (split, Make a
+Chapter or a Scene, a move to another Chapter, the part's own blocks moved, added or removed, the
+outline's changes), in the order they happened. Ctrl+Z and Ctrl+Shift+Z undo and redo from
+anywhere on the page, a message's Undo takes back its own step, and the palette's first entry is
+"Undo: …". A step checks that it still applies, and refuses in words, pointing to History, when
+a later change depends on it. Two places open over the part, which stays as it was beneath them,
+caret and unsaved typing included, until the head's back arrow or Escape: **History and compare**
+lists the part's saved versions by date, compares any two (or one with the page as it is) word by
+word on the source, side by side on a wide screen and switched on a phone, restores the older
+version's paragraphs that a selection touches (or the one reached by Tab, with Enter), and loads a
+whole version as the draft; **Find in work** (Ctrl+F, Ctrl+H to replace) searches every part's
+texts at once, footnotes included, read in one go
+([ADR 0542](../../docs/adr/0542-one-read-for-an-outlines-texts.md)), with match case, whole words and
+patterns under More options. Restoring, loading and Replace all are each one step of the history;
+the database keeps the version from before every change, so a replace is also in History. Named
+versions, and who wrote each, need the API to record them and are not built yet. **Read** ends each
+chapter with its notes, numbered through the chapter, and a note's number opens the note in place
+beside its words. **Focus** (Ctrl+Shift+F) hides the chrome, sets Read's type a step larger, turns
+Read's pages with the arrows, Page Up and Down and Space, and leaves by Esc or a "Leave focus" button
+that fades in on any pointer, touch or Tab. **Print** (Ctrl+P) prints Read and nothing else of the
+screen, each chapter on a new page, and goes back to Write when started there. Read has one look,
+Plain, until looks get their own ADR (RFC 0058, S4), and prints what you read: choosing another reader
+needs the API to answer for them (S10). Export, composition
 updates and the repository comparison are dialogs. What each part still lacks is tracked in issues;
 the state of each slice is in the ADR.
 

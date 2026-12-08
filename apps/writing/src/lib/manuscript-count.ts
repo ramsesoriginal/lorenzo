@@ -24,7 +24,7 @@ export function prose(root: Node, range?: Range, boundaryText = ' '): string {
     }
     if (
       node instanceof Element &&
-      node.matches('nav,pre,code,math,img,input,sup.ls-fnref,a.ls-backref')
+      node.matches('nav,pre,code,math,img,input,sup.ls-fnref,a.ls-backref,.read-note-open')
     ) {
       parts.push(boundaryText);
       return;

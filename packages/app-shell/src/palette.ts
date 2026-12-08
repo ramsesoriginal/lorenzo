@@ -7,7 +7,7 @@ export type PaletteScope = 'Everything' | 'Entries' | 'Apps' | 'Actions';
 /** Tab goes through these, in this order. */
 export const SCOPES: PaletteScope[] = ['Everything', 'Entries', 'Apps', 'Actions'];
 
-export type PaletteGroup = 'Recent' | 'Entries' | 'Go to' | 'Actions';
+export type PaletteGroup = 'Suggested' | 'Recent' | 'Entries' | 'Go to' | 'Actions';
 
 /** What the right-hand pane shows for the selected row, on a wide screen. */
 export type PalettePreview = { title: string; subtitle?: string; blurb?: string };
@@ -15,7 +15,7 @@ export type PalettePreview = { title: string; subtitle?: string; blurb?: string 
 export type PaletteItem = {
   /** Stable, so a recent one can be found again, e.g. "beings.new" or "entry:mara-quill". */
   id: string;
-  group: Exclude<PaletteGroup, 'Recent'>;
+  group: Exclude<PaletteGroup, 'Suggested' | 'Recent'>;
   name: string;
   /** What kind of thing it is, small and muted after the name ("Character"). */
   kind?: string;
@@ -30,6 +30,8 @@ export type PaletteItem = {
   /** Opens a confirmation: shown with a word as well as the danger colour. */
   danger?: boolean;
   preview?: PalettePreview;
+  /** Shown first when nothing is typed, under "Suggested": the one thing most likely wanted now. */
+  pinned?: boolean;
   run(): void;
 };
 
@@ -114,8 +116,9 @@ function score(item: PaletteItem, query: string): number | null {
 }
 
 /**
- * The sections of the palette for a query and a scope. With no query and "Everything", the recent
- * items come first (the ones whose ids are in `recent`, in that order); with a query they do not.
+ * The sections of the palette for a query and a scope. With no query and "Everything", the pinned
+ * items come first, under "Suggested", then the recent ones (the ones whose ids are in `recent`, in
+ * that order); with a query they do not, and a pinned item is found in its own group.
  * Entries are cut to a few, since an entry search can match a library's worth.
  */
 export function search(
@@ -128,9 +131,14 @@ export function search(
   const sections: Section[] = [];
   const q = query.trim();
 
+  const pinned = q === '' && scope === 'Everything' ? items.filter((i) => i.pinned) : [];
+
+  if (pinned.length > 0)
+    sections.push({ group: 'Suggested', rows: pinned.map((item) => ({ item, ranges: [] })) });
+
   if (q === '' && scope === 'Everything') {
     const rows = recent.flatMap((id) => {
-      const item = items.find((i) => i.id === id);
+      const item = items.find((i) => i.id === id && !i.pinned);
 
       return item ? [{ item, ranges: [] as [number, number][], recent: true }] : [];
     });
@@ -144,7 +152,7 @@ export function search(
     if (group === 'Entries' && q === '') continue;
 
     const rows = items
-      .filter((item) => item.group === group)
+      .filter((item) => item.group === group && !pinned.includes(item))
       .flatMap((item) => {
         const s = q === '' ? 0 : score(item, q);
 

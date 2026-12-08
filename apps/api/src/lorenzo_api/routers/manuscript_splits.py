@@ -1,4 +1,4 @@
-"""Conditional, retry-safe text splits between complete blocks (ADRs 0346, 0347)."""
+"""Conditional, retry-safe text splits between complete blocks (ADRs 0346, 0347, 0543)."""
 
 import hashlib
 import json
@@ -24,6 +24,7 @@ from lorenzo_api.exceptions import (
     PayloadPreconditionRequiredError,
     PreconditionFailedError,
 )
+from lorenzo_api.manuscript_digests import changed_payloads, payload_digests
 from lorenzo_api.manuscript_split_points import split_points
 from lorenzo_api.models import ManuscriptSplit, Payload, PayloadDescription
 from lorenzo_api.routers.entities import authorize_information_edit
@@ -59,6 +60,10 @@ class SplitAcknowledgement(BaseModel):
     entry_id: uuid.UUID
     first_payload_id: uuid.UUID
     second_payload_id: uuid.UUID
+
+
+class UndoneSplit(SplitAcknowledgement):
+    version: str = Field(description="The entry's version, for the next save or undo (ADR 0543).")
 
 
 async def text_payload(
@@ -194,6 +199,8 @@ async def split(
         payload.updated_at = datetime.now(UTC)
     info.updated_at = row.updated_at = datetime.now(UTC)
     row.updated_by = user.id
+    await session.flush()
+    digests = await payload_digests(session, (body.payload_id, second.id))
     await insert_with_client_id(
         session,
         ManuscriptSplit(
@@ -204,6 +211,8 @@ async def split(
             second_payload_id=second.id,
             actor_id=user.id,
             request_hash=fingerprint,
+            first_digest=digests[str(body.payload_id)],
+            second_digest=digests[str(second.id)],
         ),
     )
     await session.commit()
@@ -226,11 +235,14 @@ async def undo_split(
     session: SessionDep,
     user: CurrentUser,
     if_match: Annotated[str | None, Header()] = None,
-) -> SplitAcknowledgement:
-    """Joins the two texts a split made, as they were left (ADR 0513).
+) -> UndoneSplit:
+    """Joins the two texts a split made, as they were left (ADRs 0513, 0543).
 
-    Allowed to whoever made the split, while the entry is as the caller last read it, and the
-    two texts still follow one another. The receipt goes with the second text, so it is used once.
+    Allowed to whoever made the split, while the two texts still follow one another and are as the
+    split left them: an edit to another text of the entry does not block it. `If-Match` is
+    optional; when it still matches the entry, the texts are not checked. A split recorded before
+    its texts were (ADR 0543) needs `If-Match`, as before. The receipt goes with the second text,
+    so it is used once. The answer carries the entry's new version.
     """
     await author(session, tenant_id, user)
     row = await entry(session, tenant_id, id, user, lock=True)
@@ -243,12 +255,16 @@ async def undo_split(
         raise EntityNotFoundError(detail="No such split to undo.")
     current = await result(session, tenant_id, id, user, response)
     response.headers["Cache-Control"] = "private, no-store"
-    if if_match is None:
-        raise PayloadPreconditionRequiredError(detail="Read the saved text before undoing a split.")
-    if if_match != current.version:
-        raise PreconditionFailedError(
-            detail="This manuscript changed since the split. Reopen it before undoing."
-        )
+    recorded = receipt.first_digest is not None and receipt.second_digest is not None
+    if not recorded:
+        if if_match is None:
+            raise PayloadPreconditionRequiredError(
+                detail="Read the saved text before undoing a split."
+            )
+        if if_match != current.version:
+            raise PreconditionFailedError(
+                detail="This manuscript changed since the split. Reopen it before undoing."
+            )
     ids = [p.id for p in payloads]
     first_id, second_id = receipt.first_payload_id, receipt.second_payload_id
     if (
@@ -259,6 +275,16 @@ async def undo_split(
         raise ManuscriptMoveConflictError(
             detail="The two texts no longer follow one another, so the split cannot be undone."
         )
+    if recorded and if_match != current.version:
+        changed = await changed_payloads(
+            session,
+            {str(first_id): str(receipt.first_digest), str(second_id): str(receipt.second_digest)},
+        )
+        if changed:
+            which = "first" if changed[0] == first_id else "second"
+            raise PreconditionFailedError(
+                detail=f"The {which} text was edited since the split, so it cannot be undone."
+            )
     first_text = await text_payload(session, first_id, payloads)
     second_text = await text_payload(session, second_id, payloads)
     first = payloads[ids.index(first_id)]
@@ -278,9 +304,11 @@ async def undo_split(
     await session.commit()
     await set_tenant_rls_context(session, tenant_id)
     del response.headers["ETag"]
-    return SplitAcknowledgement(
+    after = await result(session, tenant_id, id, user, Response())
+    return UndoneSplit(
         operation_id=operation_id,
         entry_id=id,
         first_payload_id=first_id,
         second_payload_id=second_id,
+        version=after.version,
     )

@@ -1,12 +1,22 @@
 import { createLorenzoClient } from '@lorenzo/api-client';
 import { getAccessToken } from './auth';
 import { API_BASE_URL } from './config';
+import { forgetReads } from './shared-read';
 
 export { fetchAllPages, LorenzoApiError, unwrap } from '@lorenzo/api-client';
 export const client = createLorenzoClient({
   baseUrl: API_BASE_URL,
   getAccessToken,
-  fetch: (input) => fetch(input, { cache: 'no-store' }),
+  // A write forgets the reads kept for the page, before it is sent and once it is answered.
+  fetch: async (input) => {
+    const write = input instanceof Request && input.method !== 'GET' && input.method !== 'HEAD';
+    if (write) forgetReads();
+    try {
+      return await fetch(input, { cache: 'no-store' });
+    } finally {
+      if (write) forgetReads();
+    }
+  },
 });
 const files = new Set<string>();
 export async function loadFile(payload: { url: string }) {
@@ -23,6 +33,7 @@ export async function loadFile(payload: { url: string }) {
   return local;
 }
 function clear() {
+  forgetReads();
   for (const url of files) URL.revokeObjectURL(url);
   files.clear();
   document.querySelector('[data-page]')?.replaceChildren();

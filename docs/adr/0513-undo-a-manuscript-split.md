@@ -1,6 +1,6 @@
 # 0513 - Undo a manuscript split
 
-Status: accepted, the first part of the undo operation of [ADR 0494](0494-writing-moves-into-the-web-shell.md) (its Q2). Undo for an extraction and a join is not built.
+Status: accepted, the first part of the undo operation of [ADR 0494](0494-writing-moves-into-the-web-shell.md) (its Q2). Undo for an extraction and a join is not built. Amended by [ADR 0543](0543-structural-undo-refuses-only-when-its-own-text-changed.md): its undo needs no `If-Match`, and refuses only when the texts it recorded changed.
 
 ## Context
 

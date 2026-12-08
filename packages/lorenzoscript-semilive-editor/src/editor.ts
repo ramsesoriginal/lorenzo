@@ -1,7 +1,9 @@
 // The semilive editor (ADR 0511): the same options and the same editor object as
 // `@lorenzo/lorenzoscript-editor`, with a different surface. Every paragraph, heading, list,
-// table and code block is shown formatted; the one clicked or moved into becomes a text area
-// holding its source. The original <textarea> stays the one place the text lives.
+// table and code block is shown formatted. The one clicked or moved into opens: a paragraph or
+// heading as the formatted field, with markup only at the caret (ADR 0538), anything else, or
+// everything with `markup: 'paragraph'`, as a text area holding its source. The original
+// <textarea> stays the one place the text lives.
 import { parse, render as renderScript } from '@lorenzo/lorenzoscript';
 import {
   ACTIONS,
@@ -12,15 +14,26 @@ import {
   keyAction,
   type State,
 } from '@lorenzo/lorenzoscript-editor';
+import { canFormat, type Field, formattedField } from './field';
 import { History } from './history';
 import { caretInSource, definitionsFor, type Segment, segmentsOf } from './segments';
 
-type Options = EditorOptions;
+export type LiveOptions = EditorOptions & {
+  /**
+   * Where markup shows in the block being written: only at the caret, in the formatted field
+   * (the default), or all of it, in a text area holding the block's source.
+   */
+  markup?: 'caret' | 'paragraph';
+};
+type Options = LiveOptions;
+
+const PROSE = new Set(['paragraph', 'heading']);
+const HEADING_LEVEL = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
 
 const HISTORY_TITLES = { undo: 'Undo', redo: 'Redo' } as const;
 
 export function createEditor(options: Options): Editor {
-  const { textarea, toolbar = DEFAULT_TOOLBAR } = options;
+  const { textarea, toolbar = DEFAULT_TOOLBAR, markup = 'caret' } = options;
   const toHtml = options.render ?? ((source: string) => renderScript(parse(source)));
   const doc = textarea.ownerDocument;
   const make = <K extends keyof HTMLElementTagNameMap>(
@@ -40,6 +53,10 @@ export function createEditor(options: Options): Editor {
     role: 'group',
     'aria-label': textarea.getAttribute('aria-label') ?? 'Text',
   });
+  if (!toolbar.length) {
+    bar.removeAttribute('role');
+    bar.removeAttribute('aria-label');
+  }
   root.append(bar, surface);
   textarea.before(root);
   textarea.hidden = true;
@@ -48,8 +65,11 @@ export function createEditor(options: Options): Editor {
   const history = new History();
   let source = textarea.value;
   let segments: Segment[] = segmentsOf(source);
-  /** The block that is a text area, as an index into `segments`, and its live span. */
-  let active: { index: number; field: HTMLTextAreaElement } | null = null;
+  /** The open block, as an index into `segments`, and the field it is written in. */
+  let active: { index: number; field: Field } | null = null;
+  /** Whether a block opens as the formatted field: prose, where the browser can run it. */
+  const formats = (seg: Segment) =>
+    markup === 'caret' && PROSE.has(seg.type) && canFormat(doc.defaultView);
   let afterEscape = false;
   let groupTimer: ReturnType<typeof setTimeout> | undefined;
   let grouping = false;
@@ -95,11 +115,11 @@ export function createEditor(options: Options): Editor {
       if (tool === 'undo') return step(true);
       if (tool === 'redo') return step(false);
       if (tool === 'entity' && options.reviewEntitySelection && active?.field) {
-        const { selectionStart, selectionEnd } = active.field;
-        if (selectionStart !== selectionEnd) return options.reviewEntitySelection();
+        const { start, end } = active.field.read();
+        if (start !== end) return options.reviewEntitySelection();
       }
       if (!active) addBlockAtEnd();
-      if (active) apply(ACTIONS[tool as ActionName].run(stateOf(active.field)));
+      if (active) apply(ACTIONS[tool as ActionName].run(active.field.read()));
     });
     buttons.set(tool, button);
     bar.append(button);
@@ -109,18 +129,10 @@ export function createEditor(options: Options): Editor {
     if ((e.target as Element).closest('button[data-tool]')) e.preventDefault();
   });
 
-  const stateOf = (field: HTMLTextAreaElement): State => ({
-    text: field.value,
-    start: field.selectionStart,
-    end: field.selectionEnd,
-  });
-
   /** Apply a pure action to the open block. */
   function apply(next: State) {
     if (!active) return;
-    const { field } = active;
-    field.value = next.text;
-    field.setSelectionRange(next.start, next.end);
+    active.field.write(next);
     changed();
   }
 
@@ -129,8 +141,9 @@ export function createEditor(options: Options): Editor {
     if (!active) return;
     const seg = segments[active.index];
     if (!seg) return;
+    const { text } = active.field.read();
+    if (text === source.slice(seg.from, seg.to)) return syncCaret();
     remember();
-    const text = active.field.value;
     write(source.slice(0, seg.from) + text + source.slice(seg.to));
     const delta = text.length - (seg.to - seg.from);
     seg.to += delta;
@@ -138,7 +151,6 @@ export function createEditor(options: Options): Editor {
       later.from += delta;
       later.to += delta;
     }
-    sizeToText(active.field);
     syncCaret();
   }
 
@@ -147,13 +159,56 @@ export function createEditor(options: Options): Editor {
     if (!active) return;
     const seg = segments[active.index];
     if (!seg) return;
-    const { selectionStart, selectionEnd } = active.field;
-    textarea.setSelectionRange(seg.from + selectionStart, seg.from + selectionEnd);
+    const { start, end } = active.field.read();
+    textarea.setSelectionRange(seg.from + start, seg.from + end);
   }
 
   const sizeToText = (field: HTMLTextAreaElement) => {
     field.rows = Math.max(1, field.value.split('\n').length);
   };
+
+  /** The open block as a text area holding its source. */
+  function sourceField(text: string): Field {
+    const field = make('textarea', 'text-input ls-semilive-field', {
+      'aria-label': 'Edit this part',
+      spellcheck: 'true',
+    });
+    field.value = text;
+    sizeToText(field);
+    field.addEventListener('input', () => {
+      sizeToText(field);
+      changed();
+    });
+    field.addEventListener('keyup', syncCaret);
+    field.addEventListener('click', syncCaret);
+    field.addEventListener('keydown', onFieldKey);
+    return {
+      element: field,
+      read: () => ({ text: field.value, start: field.selectionStart, end: field.selectionEnd }),
+      write(next) {
+        field.value = next.text;
+        field.setSelectionRange(next.start, next.end);
+        sizeToText(field);
+      },
+      focus: () => field.focus(),
+      onFirstLine: () => !field.value.slice(0, field.selectionStart).includes('\n'),
+      onLastLine: () => !field.value.slice(field.selectionEnd).includes('\n'),
+      destroy() {},
+    };
+  }
+
+  /** The open block as the formatted field (ADR 0538). */
+  function proseField(text: string, heading: boolean): Field {
+    return formattedField(doc, text, heading, {
+      changed,
+      selected: syncCaret,
+      key: onFieldKey,
+      command(name) {
+        if (name === 'undo' || name === 'redo') return step(name === 'undo');
+        if (active) apply(ACTIONS[name].run(active.field.read()));
+      },
+    });
+  }
 
   // Painting.
   async function paintBlock(host: HTMLElement, seg: Segment) {
@@ -163,24 +218,29 @@ export function createEditor(options: Options): Editor {
     host.innerHTML = html;
   }
 
+  let shown: Field | null = null;
   function paint(focusAt?: number) {
     const nodes: HTMLElement[] = [];
+    shown?.destroy();
+    shown = null;
     segments.forEach((seg, index) => {
       if (seg.type === 'definition' && index !== active?.index) {
         return; // Definitions show where they are used.
       }
       if (active && active.index === index) {
-        const field = make('textarea', 'text-input ls-semilive-field', {
-          'aria-label': 'Edit this part',
-          spellcheck: 'true',
-        });
-        field.value = source.slice(seg.from, seg.to);
-        sizeToText(field);
+        const text = source.slice(seg.from, seg.to);
+        const level = seg.type === 'heading' ? HEADING_LEVEL.exec(text)?.[1]?.length : undefined;
+        const field = formats(seg) ? proseField(text, !!level) : sourceField(text);
         active.field = field;
+        shown = field;
         const holder = make('div', 'ls-block ls-block-open', { 'data-index': String(index) });
-        holder.append(field);
+        // A heading being written still looks like one.
+        if (level && field.element.localName !== 'textarea') {
+          const h = make(`h${level}` as 'h1');
+          h.append(field.element);
+          holder.append(h);
+        } else holder.append(field.element);
         nodes.push(holder);
-        wire(field);
         return;
       }
       const host = make('div', 'ls-block', { 'data-index': String(index), tabindex: '0' });
@@ -189,33 +249,25 @@ export function createEditor(options: Options): Editor {
     });
     surface.replaceChildren(...nodes);
     if (active && focusAt !== undefined) {
+      const { text } = active.field.read();
+      active.field.write({ text, start: focusAt, end: focusAt });
       active.field.focus();
-      active.field.setSelectionRange(focusAt, focusAt);
       syncCaret();
     }
     snapped = null;
   }
 
-  /** The text areas' own events. */
-  function wire(field: HTMLTextAreaElement) {
-    field.addEventListener('input', changed);
-    field.addEventListener('keyup', syncCaret);
-    field.addEventListener('click', syncCaret);
-    field.addEventListener('keydown', (e) => onFieldKey(e, field));
-  }
-
-  function onFieldKey(e: KeyboardEvent, field: HTMLTextAreaElement) {
+  function onFieldKey(e: KeyboardEvent) {
     const wasEscaped = afterEscape;
     afterEscape = e.key === 'Escape';
     if (!active) return;
-    const index = active.index;
+    const { field, index } = active;
+    const state = field.read();
+    const prose = field.element.localName !== 'textarea';
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
-    const collapsed = field.selectionStart === field.selectionEnd;
-    const atStart = collapsed && field.selectionStart === 0;
-    const atEnd = collapsed && field.selectionEnd === field.value.length;
-    const before = field.value.slice(0, field.selectionStart);
-    const onFirstLine = !before.includes('\n');
-    const onLastLine = !field.value.slice(field.selectionEnd).includes('\n');
+    const collapsed = state.start === state.end;
+    const atStart = collapsed && state.start === 0;
+    const atEnd = collapsed && state.end === state.text.length;
 
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -234,7 +286,10 @@ export function createEditor(options: Options): Editor {
       return;
     }
     if (plain && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowLeft')) {
-      if ((e.key === 'ArrowUp' && collapsed && onFirstLine) || (e.key === 'ArrowLeft' && atStart)) {
+      if (
+        (e.key === 'ArrowUp' && collapsed && field.onFirstLine()) ||
+        (e.key === 'ArrowLeft' && atStart)
+      ) {
         const previous = nearest(index, -1);
         if (previous !== null) {
           e.preventDefault();
@@ -244,7 +299,10 @@ export function createEditor(options: Options): Editor {
       return;
     }
     if (plain && !e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowRight')) {
-      if ((e.key === 'ArrowDown' && collapsed && onLastLine) || (e.key === 'ArrowRight' && atEnd)) {
+      if (
+        (e.key === 'ArrowDown' && collapsed && field.onLastLine()) ||
+        (e.key === 'ArrowRight' && atEnd)
+      ) {
         const next = nearest(index, 1);
         if (next !== null) {
           e.preventDefault();
@@ -253,34 +311,89 @@ export function createEditor(options: Options): Editor {
       }
       return;
     }
-    if (e.key === 'Backspace' && plain && field.value === '') {
+    if (e.key === 'Backspace' && plain && !e.shiftKey && state.text === '') {
       const previous = nearest(index, -1);
       e.preventDefault();
       removeOpen();
       if (previous !== null) open(previous > index ? previous - 1 : previous, 'end');
       return;
     }
+    // In the formatted field, as in a word processor, Backspace at the start and Delete at the
+    // end join the paragraph to its neighbour.
+    if (prose && plain && !e.shiftKey && e.key === 'Backspace' && atStart) {
+      e.preventDefault();
+      join(index, -1);
+      return;
+    }
+    if (prose && plain && !e.shiftKey && e.key === 'Delete' && atEnd) {
+      e.preventDefault();
+      join(index, 1);
+      return;
+    }
     if (e.key === 'Enter' && plain && e.shiftKey) {
       // A new line in the same paragraph.
       e.preventDefault();
       apply({
-        text: `${field.value.slice(0, field.selectionStart)}\n${field.value.slice(field.selectionEnd)}`,
-        start: field.selectionStart + 1,
-        end: field.selectionStart + 1,
+        text: `${state.text.slice(0, state.start)}\n${state.text.slice(state.end)}`,
+        start: state.start + 1,
+        end: state.start + 1,
       });
       return;
     }
-    const result = keyAction(e, stateOf(field), wasEscaped);
+    const result = keyAction(e, state, wasEscaped);
     if (result.handled) {
       e.preventDefault();
       apply(result.state);
       return;
     }
-    if (e.key === 'Enter' && plain && !e.shiftKey && !e.isComposing && atEnd) {
-      // The end of an ordinary paragraph starts a new one.
+    if (e.key === 'Enter' && plain && !e.shiftKey && !e.isComposing && (atEnd || prose)) {
+      // The end of an ordinary paragraph starts a new one; in the formatted field, Enter
+      // anywhere splits it there.
       e.preventDefault();
-      newBlockAfter(index);
+      if (atEnd) newBlockAfter(index);
+      else split(index, state.start, state.end);
     }
+  }
+
+  /** Split the open block at `[a, z]` of its text, and write on in the second half. */
+  function split(index: number, a: number, z: number) {
+    const seg = segments[index];
+    if (!seg) return;
+    remember();
+    const at = seg.from + a;
+    write(`${source.slice(0, at)}\n\n${source.slice(seg.from + z)}`);
+    openAt(at + 2);
+  }
+
+  /** Join the open block to the one before (-1) or after (1), when both are prose. */
+  function join(index: number, direction: 1 | -1) {
+    const other = nearest(index, direction);
+    const here = segments[index];
+    const there = other === null ? undefined : segments[other];
+    if (!here || !there || other === null) return;
+    const [first, second] = direction < 0 ? [there, here] : [here, there];
+    if (
+      !PROSE.has(first.type) ||
+      !PROSE.has(second.type) ||
+      source.slice(first.to, second.from).trim()
+    ) {
+      // Into a list, a table or code, or past a definition: just move there.
+      if (direction < 0) open(other, 'end');
+      return;
+    }
+    remember();
+    const rest = source.slice(second.from, second.to).replace(/^ {0,3}#{1,6}(?:[ \t]+|$)/, '');
+    write(source.slice(0, first.to) + rest + source.slice(second.to));
+    openAt(first.to);
+  }
+
+  /** Read the text again and open the block that holds `at`, with the caret there. */
+  function openAt(at: number) {
+    active = null;
+    segments = segmentsOf(source);
+    const index = segments.findIndex((s) => s.type !== 'definition' && s.from <= at && at <= s.to);
+    if (index >= 0) open(index, at - (segments[index] as Segment).from);
+    else paint();
   }
 
   /** The next block that is not a definition, in a direction, or null. */
@@ -315,7 +428,7 @@ export function createEditor(options: Options): Editor {
     const length = seg.to - seg.from;
     const at =
       where === 'start' ? 0 : where === 'end' ? length : Math.min(length, Math.max(0, where));
-    active = { index: found, field: undefined as unknown as HTMLTextAreaElement };
+    active = { index: found, field: undefined as unknown as Field };
     paint(at);
   }
 
@@ -330,7 +443,7 @@ export function createEditor(options: Options): Editor {
       later.from += 2;
       later.to += 2;
     }
-    active = { index: index + 1, field: undefined as unknown as HTMLTextAreaElement };
+    active = { index: index + 1, field: undefined as unknown as Field };
     paint(0);
   }
 
@@ -340,7 +453,7 @@ export function createEditor(options: Options): Editor {
       return;
     }
     segments = [{ from: 0, to: 0, type: 'paragraph' }];
-    active = { index: 0, field: undefined as unknown as HTMLTextAreaElement };
+    active = { index: 0, field: undefined as unknown as Field };
     paint(0);
   }
 
@@ -403,7 +516,8 @@ export function createEditor(options: Options): Editor {
       open(Number(block.dataset.index), 'end');
       return;
     }
-    if (e.target instanceof HTMLTextAreaElement) return;
+    // The open block's field handles its own keys.
+    if ((e.target as Element).closest('.ls-block-open')) return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       step(!e.shiftKey);
@@ -453,22 +567,43 @@ export function createEditor(options: Options): Editor {
   // Start: the text as it is. An empty text opens one empty block to type into.
   if (segments.length === 0) {
     segments = [{ from: 0, to: 0, type: 'paragraph' }];
-    active = { index: 0, field: undefined as unknown as HTMLTextAreaElement };
+    active = { index: 0, field: undefined as unknown as Field };
     paint();
   } else paint();
 
   return {
     element: root,
+    focus() {
+      if (active) active.field.focus();
+      else addBlockAtEnd();
+    },
+    select(start) {
+      // The text may have been set from outside: the caret goes in the block that holds `start`,
+      // or at the end of the one before it.
+      source = textarea.value;
+      active = null;
+      segments = segmentsOf(source);
+      const at = Math.min(start, source.length);
+      let index = -1;
+      for (const [i, seg] of segments.entries())
+        if (seg.type !== 'definition' && seg.from <= at) index = i;
+      const seg = segments[index];
+      if (!seg) return addBlockAtEnd();
+      open(index, Math.min(at, seg.to) - seg.from);
+    },
+    apply(action) {
+      if (!active) addBlockAtEnd();
+      if (active) apply(action(active.field.read()));
+    },
     replaceSelection(replacement) {
       if (!active) addBlockAtEnd();
       if (!active) return;
-      const { field } = active;
-      const start = field.selectionStart;
-      const end = start + replacement.length;
+      const { text, start, end } = active.field.read();
+      const after = start + replacement.length;
       apply({
-        text: field.value.slice(0, start) + replacement + field.value.slice(field.selectionEnd),
-        start: end,
-        end,
+        text: text.slice(0, start) + replacement + text.slice(end),
+        start: after,
+        end: after,
       });
     },
     async refresh() {
@@ -480,6 +615,7 @@ export function createEditor(options: Options): Editor {
     },
     destroy() {
       clearTimeout(groupTimer);
+      shown?.destroy();
       doc.removeEventListener('selectionchange', onSelection);
       textarea.classList.remove('editor-content');
       textarea.hidden = false;

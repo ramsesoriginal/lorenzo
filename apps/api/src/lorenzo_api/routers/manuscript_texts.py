@@ -1,0 +1,255 @@
+"""GET .../writing/entries/{id}/texts: the manuscript texts of an outline in one read (ADR 0542).
+
+The Writing page counts words, and searches a whole work, from the texts of every part of the
+outline. Before this read it asked for each entry on its own. Here the same answer comes in one
+paged read: each entry as `GET .../writing/entries/{id}` would give it, with the same row-level
+security and the same readers rule, so a part the caller may not read is left out without a
+trace, and so is everything that is reached only through it.
+
+Each item's `version` is the `ETag` the entry's own read gives, built here by the same rule.
+"""
+
+import base64
+import binascii
+import hashlib
+import json
+import uuid
+from collections import defaultdict
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, Query, Response
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+
+from lorenzo_api.dependencies import CurrentUser, SessionDep, get_tenant_or_404
+from lorenzo_api.entry_visibility import visible_entry_clause
+from lorenzo_api.etag import matches_if_none_match
+from lorenzo_api.exceptions import InvalidOutlineCursorError, OutlineChangedError
+from lorenzo_api.information_visibility import resolve_information_visibility
+from lorenzo_api.models import (
+    Carrier,
+    Entity,
+    Information,
+    ManuscriptPlacement,
+    Payload,
+    PayloadDescription,
+    SceneTelling,
+)
+from lorenzo_api.routers.writing import entry, result
+
+DEFAULT_PAGE_SIZE = 100
+MAX_PAGE_SIZE = 500
+
+router = APIRouter(
+    prefix="/tenants/{tenant_id}/writing",
+    tags=["Writing"],
+    dependencies=[Depends(get_tenant_or_404)],
+)
+
+
+class OutlineText(BaseModel):
+    payload_id: uuid.UUID
+    content: str
+
+
+class OutlineEntryTexts(BaseModel):
+    entry_id: uuid.UUID
+    parent_id: uuid.UUID | None
+    version: str
+    texts: list[OutlineText]
+
+
+class OutlineTextsPage(BaseModel):
+    items: list[OutlineEntryTexts]
+    next_cursor: str | None = None
+
+
+async def outline_texts(
+    session: SessionDep, tenant_id: uuid.UUID, root: uuid.UUID, user: CurrentUser
+) -> list[OutlineEntryTexts]:
+    """The entry and every part below it, in outline order, each once."""
+    await entry(session, tenant_id, root, user)
+    vis = await resolve_information_visibility(session, tenant_id=tenant_id, user_id=user.id)
+    rows = {
+        row.id: row
+        for row in await session.scalars(
+            select(Entity).where(
+                Entity.tenant_id == tenant_id, visible_entry_clause(vis, Entity.id)
+            )
+        )
+    }
+    visible = set(rows)
+    links: dict[uuid.UUID, list[ManuscriptPlacement]] = defaultdict(list)
+    placed: dict[uuid.UUID, ManuscriptPlacement] = {}
+    for link in await session.scalars(
+        select(ManuscriptPlacement)
+        .where(ManuscriptPlacement.tenant_id == tenant_id)
+        .order_by(ManuscriptPlacement.position, ManuscriptPlacement.child_entity_id)
+    ):
+        links[link.parent_entity_id].append(link)
+        placed[link.child_entity_id] = link
+    tellings = {
+        t.entity_id: t
+        for t in await session.scalars(
+            select(SceneTelling).where(SceneTelling.tenant_id == tenant_id)
+        )
+    }
+    carriers = set(
+        await session.scalars(select(Carrier.entity_id).where(Carrier.tenant_id == tenant_id))
+    )
+    manuscripts: dict[uuid.UUID, Information] = {}
+    for info in await session.scalars(
+        select(Information)
+        .where(Information.tenant_id == tenant_id, Information.type == "manuscript")
+        .order_by(Information.created_at, Information.id)
+        .options(selectinload(Information.knowledge_links))
+    ):
+        manuscripts.setdefault(info.entity_id, info)
+    readable = [info.id for info in manuscripts.values() if info.entity_id in visible]
+    payloads: dict[uuid.UUID, list[Payload]] = defaultdict(list)
+    for payload in await session.scalars(
+        select(Payload)
+        .where(Payload.tenant_id == tenant_id, Payload.information_id.in_(readable))
+        .order_by(Payload.order, Payload.id)
+    ):
+        payloads[payload.information_id].append(payload)
+    words = {
+        d.payload_id: d.content
+        for d in await session.scalars(
+            select(PayloadDescription).where(
+                PayloadDescription.payload_id.in_(
+                    [p.id for group in payloads.values() for p in group]
+                )
+            )
+        )
+    }
+
+    out: list[OutlineEntryTexts] = []
+    seen: set[uuid.UUID] = set()
+    root_link = placed.get(root)
+    stack: list[tuple[uuid.UUID, uuid.UUID | None]] = [
+        (
+            root,
+            root_link.parent_entity_id
+            if root_link and root_link.parent_entity_id in visible
+            else None,
+        )
+    ]
+    while stack:
+        id, parent = stack.pop()
+        if id in seen or id not in visible:
+            continue
+        seen.add(id)
+        telling = tellings.get(id)
+        source = telling.scene_entity_id if telling and telling.uses_scene_manuscript else id
+        text_of = manuscripts.get(source) if source in visible else None
+        own = payloads.get(text_of.id, []) if text_of else []
+        readable_text = text_of is not None and vis.can_see(text_of)
+        below = links.get(id, [])
+        # The same token as the entry's own read (`writing.result`).
+        token = hashlib.sha256(
+            repr(
+                (
+                    rows[id].updated_at,
+                    (telling.uses_scene_manuscript, telling.viewpoint_entity_id)
+                    if telling
+                    else None,
+                    [(p.id, p.updated_at, p.order) for p in own if readable_text],
+                    [
+                        (link.child_entity_id, link.before_payload_id, link.position)
+                        for link in below
+                        if link.child_entity_id in visible
+                    ],
+                )
+            ).encode()
+        ).hexdigest()
+        version = f'W/"{token}"'
+        if id in carriers:
+            # A carrier's version also covers the texts it carries: take the read's own answer.
+            version = (await result(session, tenant_id, id, user, Response())).version
+        out.append(
+            OutlineEntryTexts(
+                entry_id=id,
+                parent_id=parent,
+                version=version,
+                texts=[
+                    OutlineText(payload_id=p.id, content=words[p.id])
+                    for p in own
+                    if readable_text and p.id in words
+                ],
+            )
+        )
+        # Parts in the order the entry's read lists them: those anchored before each of its
+        # payloads, then those at its end.
+        order: list[uuid.UUID] = []
+        for anchor in [p.id for p in own] + [None]:
+            order += [
+                link.child_entity_id
+                for link in below
+                if link.before_payload_id == anchor and link.child_entity_id in visible
+            ]
+        stack += [(child, id) for child in reversed(order)]
+    return out
+
+
+def outline_token(items: list[OutlineEntryTexts]) -> str:
+    return hashlib.sha256(
+        repr([(i.entry_id, i.parent_id, i.version) for i in items]).encode()
+    ).hexdigest()
+
+
+def encode_cursor(token: str, after: uuid.UUID) -> str:
+    raw = json.dumps({"t": token, "a": str(after)}, separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def decode_cursor(cursor: str) -> tuple[str, uuid.UUID]:
+    try:
+        data = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+        return str(data["t"]), uuid.UUID(data["a"])
+    except (binascii.Error, ValueError, KeyError, TypeError) as exc:
+        raise InvalidOutlineCursorError(detail="This is not a cursor of this read.") from exc
+
+
+@router.get("/entries/{id}/texts")
+async def read_outline_texts(
+    tenant_id: uuid.UUID,
+    id: uuid.UUID,
+    response: Response,
+    session: SessionDep,
+    user: CurrentUser,
+    cursor: Annotated[
+        str | None,
+        Query(description="The `next_cursor` of the previous page; leave out for the first."),
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
+    if_none_match: Annotated[str | None, Header()] = None,
+) -> OutlineTextsPage:
+    """The manuscript texts of this entry and of every part below it in its outline, in outline
+    order, each part once, `limit` entries at a time (ADR 0542).
+
+    The `ETag` is built from the versions the whole read holds: on the first page,
+    `If-None-Match` with it answers `304`. A cursor remembers it; if the outline or its texts
+    changed before the next page is read, the answer is `409` and the read starts again.
+    """
+    items = await outline_texts(session, tenant_id, id, user)
+    token = outline_token(items)
+    headers = {"ETag": f'W/"{token}"', "Cache-Control": "private, no-cache"}
+    start = 0
+    if cursor is not None:
+        began_with, after = decode_cursor(cursor)
+        ids = [item.entry_id for item in items]
+        if began_with != token or after not in ids:
+            raise OutlineChangedError(
+                detail="This outline changed since its first page was read. Read it again."
+            )
+        start = ids.index(after) + 1
+    elif matches_if_none_match(if_none_match, token):
+        return Response(status_code=304, headers=headers)  # type: ignore[return-value]
+    response.headers.update(headers)
+    page = items[start : start + limit]
+    more = start + limit < len(items)
+    return OutlineTextsPage(
+        items=page, next_cursor=encode_cursor(token, page[-1].entry_id) if more else None
+    )

@@ -1,0 +1,982 @@
+// One page per work (ADR 0536). Write and Read are two states of the same page, the outline is a
+// rail beside it, and nothing reloads: opening a part, switching state, or a structural change
+// redraws in place and puts focus where the action says (ADR 0539).
+
+import type { bindShell, MenuItem, PaletteCommand } from '@lorenzo/app-shell';
+import { openMenu } from '@lorenzo/app-shell';
+import type { DraftPayload } from '@lorenzo/information-editor';
+import { client, LorenzoApiError, unwrap } from './api';
+import { askTitle } from './blocks';
+import { compositionScreen, outlineOf, writingAddress } from './composition';
+import { BRANDING_CSS_URL } from './config';
+import type { Hit } from './find-in-work';
+import { findPlace } from './find-place';
+import { describeFocus, type FocusPlace, keepFocus, restore } from './focus-place';
+import { outlineRail, type Rail } from './outline-rail';
+import { hasOutline, pathToTop } from './outline-tree';
+import { type PageHistory, pageHistory, Refused, type Step } from './page-history';
+import { reviewAddress } from './review';
+import { rememberWork, takeFresh } from './shelf-list';
+import { readWorkTexts, type TextChange, writeTexts } from './work-texts';
+
+type Shell = ReturnType<typeof bindShell>;
+type Entry = Awaited<ReturnType<typeof outlineOf>>;
+export type Mode = 'write' | 'read';
+const SPRITE = `${BRANDING_CSS_URL}/icons.svg`;
+const mod = () => (/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl');
+
+/** What the page asks of the part mounted in Write. */
+export type Mounted = {
+  /** Save what is open, before the page changes; throws, in words, when it cannot. */
+  leave(): Promise<void>;
+  destroy(): void;
+  /** The part's own entries in the page's ⋯ menu. */
+  menu(): MenuItem[];
+  /** Show or hide Details. */
+  details(): void;
+  /** Hide everything but the text, or show it again. */
+  focusMode(): void;
+  /** Draw History and compare for the part into `host` (RFC 0058 M13); `leave` closes it. */
+  history(host: HTMLElement, leave: () => void): Promise<void>;
+  /** The part's texts as they are on the page now, unsaved typing included. */
+  texts(): { payload: string; content: string }[];
+  /** Put focus in the text `payload` with these characters of its source selected. */
+  select(payload: string, start: number, end: number): void;
+};
+
+export type { DraftPayload };
+
+/** What the page offers the part it mounts. */
+export type PageHooks = {
+  /** Read the outline and the part again, in place, then put focus at `place`. */
+  refresh(place?: FocusPlace | null): Promise<void>;
+  /** Open another part of the work. */
+  open(id: string): void;
+  /** Say that a change was made on the server, with Undo when it can be taken back (ADR 0540). */
+  done(title: string, undo?: () => Promise<void>, place?: FocusPlace | null): void;
+  /** Say that a change was made in the part itself, as one step of the page's history. */
+  step(step: Step): void;
+  /** The page's one history, which the part records its typing in. */
+  history: PageHistory;
+  /** The part's name changed. */
+  renamed(name: string): void;
+  /** The part's own text has `words` words now, as the writer types. */
+  counted(words: number): void;
+};
+
+export type MountPart = (
+  host: HTMLElement,
+  entry: string,
+  hooks: PageHooks,
+) => Promise<Mounted | null>;
+
+/** The page's Undo and Redo as palette entries, Undo first (ADR 0540); none off a work's page. */
+let commands: () => PaletteCommand[] = () => [];
+export const pageCommands = () => commands();
+
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = '') => {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (className) node.className = className;
+  return node;
+};
+
+const icon = (name: string) => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  use.setAttribute('href', `${SPRITE}#icon-${name}`);
+  svg.append(use);
+  return svg;
+};
+
+const iconButton = (name: string, label: string, key: string, title = label) => {
+  const node = el('button', '', 'icon-button');
+  node.type = 'button';
+  node.dataset.fk = key;
+  node.setAttribute('aria-label', label);
+  node.title = title;
+  node.append(icon(name));
+  return node;
+};
+
+/** The address of a part of a work, in Write or Read. */
+export const pageAddress = (tenant: string, entry: string, mode: Mode) =>
+  writingAddress(tenant, entry, mode === 'read' ? 'read' : '');
+
+/** What an address asks for: the part, the state, and whether it is the old outline page. */
+export function readAddress(at: Location | URL) {
+  const params = new URLSearchParams(at.search);
+  const view = params.get('view');
+  return {
+    tenant: params.get('tenant'),
+    entry: params.get('entry'),
+    mode: (view === 'read' || at.pathname.startsWith('/read') ? 'read' : 'write') as Mode,
+    outline: view === 'outline',
+  };
+}
+
+export async function workPage(
+  host: HTMLElement,
+  options: {
+    tenant: string;
+    entry: string;
+    mode: Mode;
+    outline: boolean;
+    shell: Shell;
+    mount: MountPart;
+  },
+) {
+  const { tenant, shell } = options;
+  const chain = await pathToTop(tenant, options.entry);
+  let top: Entry | undefined = chain[0];
+  if (!top) throw new Error('This writing is not available.');
+  if (top.kind === 'book') {
+    const first = top.editions[0];
+    if (!first) throw new Error('This Book has no Edition to open.');
+    top = await outlineOf(tenant, first.id);
+  }
+  const work = top;
+  let node = chain.at(-1)?.kind === 'book' ? work.id : options.entry;
+  let mode: Mode = options.mode;
+  let place: 'settings' | null = null;
+  /** A place drawn over the part, which stays open beneath it: History, or Find (ADR 0536). */
+  let over: { kind: 'history' | 'find'; caret: FocusPlace | null } | null = null;
+  let mounted: Mounted | null = null;
+  let rail: Rail | null = null;
+  const structured = hasOutline(work);
+
+  // The frame: the rail, the page with its head, and a live region for what changed.
+  const frame = el('div', '', 'work');
+  frame.dataset.mode = mode;
+  const railBox = el('div', '', 'work-rail');
+  railBox.id = 'work-rail';
+  const scrim = el('div', '', 'work-scrim');
+  scrim.hidden = true;
+  const main = el('div', '', 'work-main');
+  const head = el('header', '', 'work-head');
+  const body = el('div', '', 'work-body');
+  const live = el('div', '', 'visually-hidden');
+  live.setAttribute('aria-live', 'polite');
+  const placeBox = el('div', '', 'work-body work-over');
+  placeBox.hidden = true;
+  main.append(head, body, placeBox);
+  frame.append(railBox, scrim, main);
+  host.replaceChildren(frame, live);
+  const keeper = keepFocus(frame);
+
+  // The head: back, Outline, the work's title, Write/Read and ⋯, in that order (ADR 0536).
+  const back = el('a', '', 'icon-button');
+  back.dataset.fk = 'back';
+  back.append(icon('back'));
+  const outline = iconButton('layout-inspect', 'Outline', 'outline', `Outline (${mod()} \\)`);
+  outline.setAttribute('aria-controls', 'work-rail');
+  outline.hidden = !structured;
+  const crumb = el('button', work.name, 'work-crumb');
+  crumb.type = 'button';
+  crumb.dataset.fk = 'crumb';
+  crumb.title = 'Rename the work';
+  const grow = el('span', '', 'grow');
+  const modes = el('div', '', 'segmented-control work-mode');
+  modes.setAttribute('role', 'group');
+  modes.setAttribute('aria-label', 'Write or read');
+  const modeButton = (value: Mode, label: string) => {
+    const button = el('button', label);
+    button.type = 'button';
+    button.dataset.fk = `m-${value}`;
+    button.title = `${label} (${mod()} E)`;
+    button.addEventListener('click', () => void setMode(value));
+    return button;
+  };
+  const writeButton = modeButton('write', 'Write');
+  const readButton = modeButton('read', 'Read');
+  modes.append(writeButton, readButton);
+  const more = iconButton('more', 'More for this work', 'more');
+  more.setAttribute('aria-haspopup', 'menu');
+  head.append(back, outline, crumb, grow, modes, more);
+
+  const say = (text: string) => {
+    live.textContent = '';
+    setTimeout(() => {
+      live.textContent = text;
+    }, 30);
+  };
+
+  // The rail: pinned where it fits, a sheet with a scrim below 1100px, `inert` when closed.
+  const wide = window.matchMedia('(min-width: 1100px)');
+  let railOpen = structured && wide.matches;
+  const drawRail = () => {
+    const sheet = !wide.matches;
+    frame.dataset.rail = !structured ? 'none' : railOpen ? (sheet ? 'sheet' : 'open') : 'closed';
+    railBox.inert = !railOpen;
+    scrim.hidden = !(railOpen && sheet);
+    outline.setAttribute('aria-expanded', String(railOpen));
+    // The title is in the rail when the rail shows it.
+    crumb.hidden = railOpen && !sheet;
+  };
+  const toggleRail = (open = !railOpen, focus = true) => {
+    railOpen = structured && open;
+    drawRail();
+    if (focus && railOpen) railBox.querySelector<HTMLElement>('[data-row][tabindex="0"]')?.focus();
+    else if (focus) outline.focus();
+  };
+  wide.addEventListener('change', () => {
+    railOpen = structured && wide.matches;
+    drawRail();
+  });
+  outline.addEventListener('click', () => toggleRail());
+  scrim.addEventListener('click', () => toggleRail(false));
+  railBox.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !wide.matches && railOpen) {
+      event.preventDefault();
+      toggleRail(false);
+    }
+  });
+
+  const drawHead = () => {
+    const away = place || over;
+    back.href = away ? pageAddress(tenant, node, mode) : `/?${new URLSearchParams({ tenant })}`;
+    const name = node === work.id ? work.name : (rail?.name(node) ?? 'the page');
+    const label = away ? `Back to “${name}”` : 'Your writing';
+    back.setAttribute('aria-label', label);
+    back.title = label;
+    writeButton.setAttribute('aria-pressed', String(mode === 'write' && !away));
+    readButton.setAttribute('aria-pressed', String(mode === 'read' && !away));
+    frame.dataset.mode = away ? 'place' : mode;
+  };
+
+  const loadRail = async () => {
+    if (!structured) return;
+    const next = await outlineRail(tenant, work, node, {
+      open: (id, focus) =>
+        void open(id, { focus: focus === 'row' ? { kind: 'row', entry: id } : 'page' }),
+      refresh: (focus) => refresh(focus),
+      settle: async () => {
+        await mounted?.leave();
+      },
+      done: (title, undo) => done(title, undo),
+      refuse: (text) => {
+        say(text);
+        shell?.toast({ kind: 'error', title: text });
+      },
+      settings: () => void openSettings(),
+    }).catch(() => null);
+    if (!next) return;
+    rail = next;
+    railBox.replaceChildren(next.element);
+    drawRail();
+  };
+
+  /**
+   * Put the part `node` on the page in the current state, with nothing reloaded. One draw at a time,
+   * so the last one asked for is the one left; the old part is inert until the new one replaces it.
+   */
+  let drawing: Promise<void> = Promise.resolve();
+  const draw = () => {
+    const next = drawing.then(drawNow, drawNow);
+    drawing = next.catch(() => {});
+    return next;
+  };
+  const drawNow = async () => {
+    // Only what is there now goes inert: the new part may show before its draw is done.
+    for (const old of body.children) if (old instanceof HTMLElement) old.inert = true;
+    body.setAttribute('aria-busy', 'true');
+    try {
+      await drawPart();
+    } finally {
+      for (const left of body.children) if (left instanceof HTMLElement) left.inert = false;
+      body.removeAttribute('aria-busy');
+    }
+  };
+  const drawPart = async () => {
+    mounted?.destroy();
+    mounted = null;
+    drawHead();
+    rail?.current(node);
+    const hooks: PageHooks = {
+      refresh: (focus) => refresh(focus),
+      open: (id) => void open(id),
+      done: (title, undo, focus) => done(title, undo, focus),
+      step: (step) => record(step),
+      history: steps,
+      renamed: (name) => {
+        if (node === work.id) crumb.textContent = name;
+      },
+      counted: (words) => rail?.count(node, words),
+    };
+    if (place === 'settings') {
+      await compositionScreen(body, tenant, node, false, {
+        embedded: true,
+        changed: () => refresh({ kind: 'key', key: 'back' }),
+      });
+      body.querySelector('h1')?.setAttribute('data-page-title', '');
+      return;
+    }
+    if (mode === 'read') {
+      await compositionScreen(body, tenant, node, true, { embedded: true });
+      const title = body.querySelector('h1');
+      title?.setAttribute('data-page-title', '');
+      title?.setAttribute('tabindex', '-1');
+      return;
+    }
+    mounted = await options.mount(body, node, hooks);
+  };
+
+  /** Read the outline and the part again, in place, and put focus at `focus`. */
+  const refresh = (focus: FocusPlace | null = keeper.current()) =>
+    keeper.around(async () => {
+      await Promise.all([loadRail(), draw()]);
+    }, focus);
+
+  // One history for the page's lifetime, typing and structure in the order they happened (ADR 0540).
+  const steps = pageHistory();
+
+  /** A step of the history made: say so, with Undo for that step only. */
+  const record = (step: Step) => {
+    steps.push(step);
+    say(step.title);
+    shell?.toast({
+      kind: 'undo',
+      title: step.title,
+      action: { label: 'Undo', run: () => void undo(step) },
+    });
+  };
+
+  /** A change was made on the server: say so, with Undo when it can be taken back. */
+  const done = (title: string, back?: () => Promise<void>, focus?: FocusPlace | null) => {
+    if (!back) {
+      say(title);
+      shell?.toast({ kind: 'ok', title });
+      return;
+    }
+    const at = focus ?? keeper.current();
+    record({
+      title,
+      part: node,
+      undo: async () => {
+        await mounted?.leave();
+        try {
+          await back();
+        } catch (error) {
+          // The server refuses an undo only when its own text changed since (ADR 0543).
+          if (error instanceof LorenzoApiError && [409, 412].includes(error.status))
+            throw new Refused();
+          throw error;
+        }
+        await refresh(at);
+      },
+    });
+  };
+
+  /** Open the part a step was made in, in Write, then run it. */
+  const around = async (step: Step, run: () => Promise<void>) => {
+    if (step.part !== node || mode !== 'write' || place)
+      await open(step.part, { mode: 'write', place: null, focus: null });
+    if (step.part !== node || !mounted) throw new Error('Save your changes first, then try again.');
+    await run();
+  };
+
+  /** Say why a step was not undone; one that no longer applies sends the writer to History. */
+  const refuse = (error: unknown, step: Step) => {
+    const text = error instanceof Error ? error.message : 'This could not be undone.';
+    say(text);
+    shell?.toast({
+      kind: 'error',
+      title: text,
+      ...(error instanceof Refused
+        ? {
+            action: {
+              label: 'Open History',
+              run: () =>
+                void (async () => {
+                  if (step.part !== node || mode !== 'write' || place)
+                    await open(step.part, { mode: 'write', place: null, focus: null });
+                  await openOver('history');
+                })(),
+            },
+          }
+        : {}),
+    });
+  };
+
+  // One step at a time: a held Ctrl+Z undoes in order, never two at once.
+  let queue: Promise<unknown> = Promise.resolve();
+  const later = (work: () => Promise<void>) => {
+    queue = queue.then(work, work);
+    return queue;
+  };
+  /** Undo `step`, or the last step; a message's Undo names its own. */
+  const undo = (step?: Step) =>
+    later(async () => {
+      const target = step ?? steps.last();
+      if (!target) return say('Nothing to undo');
+      try {
+        if (await steps.undo(target, around)) say(`Undone: ${target.title}`);
+      } catch (error) {
+        refuse(error, target);
+      }
+    });
+  const redo = () =>
+    later(async () => {
+      const target = steps.next();
+      if (!target) return say('Nothing to redo');
+      try {
+        if (await steps.redo(around)) say(`Redone: ${target.title}`);
+      } catch (error) {
+        refuse(error, target);
+      }
+    });
+  commands = () => {
+    const last = steps.last();
+    const next = steps.next();
+    return [
+      {
+        id: 'writing.find',
+        name: 'Find in work',
+        keys: `${mod()} F`,
+        keywords: ['search', 'find'],
+        run: () => void openOver('find'),
+      },
+      {
+        id: 'writing.replace',
+        name: 'Replace in work',
+        keys: `${mod()} H`,
+        keywords: ['replace', 'rename'],
+        run: () => void openOver('find', { replace: true }),
+      },
+      {
+        id: 'writing.focus',
+        name: frame.hasAttribute('data-focus') ? 'Leave focus' : 'Focus',
+        keys: `${mod()} ⇧ F`,
+        keywords: ['focus', 'distraction', 'full screen', 'table'],
+        run: toggleFocus,
+      },
+      {
+        id: 'writing.print',
+        name: 'Print',
+        keys: `${mod()} P`,
+        keywords: ['print', 'pdf', 'paper'],
+        run: () => void print(),
+      },
+      {
+        id: 'writing.history',
+        name: 'History and compare',
+        keywords: ['versions', 'revisions', 'restore', 'compare'],
+        run: () => void openOver('history'),
+      },
+      ...(last
+        ? [
+            {
+              id: 'writing.undo',
+              name: `Undo: ${last.title}`,
+              keys: `${mod()} Z`,
+              keywords: ['undo', 'back'],
+              pinned: true,
+              run: () => void undo(),
+            },
+          ]
+        : []),
+      ...(next
+        ? [
+            {
+              id: 'writing.redo',
+              name: `Redo: ${next.title}`,
+              keys: `${mod()} ⇧ Z`,
+              keywords: ['redo', 'again'],
+              run: () => void redo(),
+            },
+          ]
+        : []),
+    ];
+  };
+
+  const address = () =>
+    place === 'settings'
+      ? writingAddress(tenant, node, 'outline')
+      : pageAddress(tenant, node, mode);
+
+  /** Open the part `id` in `next` state; the old part is saved first. */
+  const open = async (
+    id: string,
+    how: {
+      mode?: Mode;
+      push?: boolean;
+      focus?: FocusPlace | 'page' | null;
+      place?: 'settings' | null;
+      /** An element of the part to show and focus, as `#element-…`. */
+      hash?: string;
+    } = {},
+  ) => {
+    try {
+      await mounted?.leave();
+    } catch (error) {
+      const text = error instanceof Error ? error.message : 'Save your changes first.';
+      say(text);
+      shell?.toast({ kind: 'error', title: text });
+      return;
+    }
+    if (over) closeOver(false);
+    const was = { node, mode, place };
+    node = id;
+    mode = how.mode ?? mode;
+    place = how.place ?? null;
+    const hash = how.hash ?? '';
+    if (
+      how.push !== false &&
+      address() + hash !== location.pathname + location.search + location.hash
+    )
+      history.pushState({ node, mode, place }, '', address() + hash);
+    const focus = how.focus === 'page' || how.focus === undefined ? null : how.focus;
+    await keeper.around(async () => {
+      await draw();
+      if (was.node !== node && !wide.matches && railOpen) toggleRail(false, false);
+    }, focus ?? { kind: 'title' });
+    if (hash) show(hash);
+    remember();
+  };
+
+  // Where the person stopped, for the shelf's Continue (ADR 0536): the part, under the work the
+  // shelf lists it as (a Book for its Editions and Chapters).
+  const listed = chain[0] ?? work;
+  const remember = () =>
+    rememberWork({
+      tenant,
+      entry: node,
+      work: listed.book_id ?? listed.id,
+      name: listed.name,
+      part: node === work.id ? undefined : (rail?.name(node) ?? undefined),
+    });
+
+  /** Bring the element `hash` names into view, focused, as following a link to it does. */
+  const show = (hash: string) => {
+    const target = body.querySelector<HTMLElement>(
+      `#${CSS.escape(decodeURIComponent(hash.slice(1)))}`,
+    );
+    if (!target) return false;
+    if (!target.matches('a[href], button, input, textarea, select, [tabindex]'))
+      target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'start' });
+    return true;
+  };
+
+  // The caret as Write left it, so that Read and back puts it where it was.
+  let caret: FocusPlace | null = null;
+  const setMode = async (next: Mode) => {
+    if (next === mode && !place) return;
+    // Keep the passage in view and focused (ADR 0539): the text with the caret, or the passage of
+    // the reading that has focus, found before the page changes under it.
+    const at = keeper.current();
+    const reading = document.activeElement?.closest<HTMLElement>('[id^="element-"]');
+    const passage =
+      mode === 'read' && reading?.isConnected && body.contains(reading)
+        ? reading.id.slice('element-'.length)
+        : at?.kind === 'text'
+          ? at.payload
+          : null;
+    if (mode === 'write' && at?.kind === 'text') caret = at;
+    await open(node, { mode: next, focus: null });
+    const target =
+      passage && next === 'read'
+        ? body.querySelector<HTMLElement>(`#element-${CSS.escape(passage)}`)
+        : null;
+    if (target) {
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'center' });
+    } else if (
+      next === 'write' &&
+      passage &&
+      // The caret where it was, when this is the text it was in.
+      restore(
+        frame,
+        caret?.kind === 'text' && caret.payload === passage
+          ? caret
+          : { kind: 'text', payload: passage, start: 0, end: 0 },
+      )
+    ) {
+      // The caret is back in the passage.
+    } else if (next === 'write' && at?.kind === 'key') restore(frame, at);
+    else (next === 'read' ? readButton : writeButton).focus();
+    say(next === 'read' ? 'Reading' : 'Writing');
+  };
+
+  // A part with an outline of its own has its settings: a Book's Edition, a Chapter, a Carrier.
+  const hasSettings = () =>
+    ['book', 'edition', 'chapter', 'carrier'].includes(
+      (node === work.id ? work.kind : rail?.kind(node)) ?? '',
+    ) && !work.joined;
+  const openSettings = () => open(node, { place: 'settings', focus: { kind: 'title' } });
+
+  // History and Find are places drawn over the part, which stays open beneath them, unsaved typing
+  // and caret included (ADR 0536); the head's back arrow and Escape return to it.
+  const openOver = async (
+    kind: 'history' | 'find',
+    start: { query?: string; replace?: boolean } = {},
+  ) => {
+    if (mode !== 'write' || place) await open(node, { mode: 'write', place: null, focus: null });
+    const part = mounted;
+    if (kind === 'history' && !part) {
+      tell('error', 'This part has no saved versions of its own.');
+      return;
+    }
+    over = { kind, caret: over?.caret ?? keeper.current() };
+    body.hidden = true;
+    placeBox.hidden = false;
+    placeBox.replaceChildren();
+    drawHead();
+    if (!wide.matches && railOpen) toggleRail(false, false);
+    if (kind === 'history' && part) {
+      await part.history(placeBox, () => closeOver());
+      placeBox.querySelector<HTMLElement>('[data-place-title]')?.focus();
+    } else await findPlace(placeBox, findHooks(), start);
+    say(kind === 'history' ? 'History and compare' : 'Find in work');
+  };
+  const closeOver = (focus = true) => {
+    if (!over) return;
+    const at = over.caret;
+    over = null;
+    placeBox.replaceChildren();
+    placeBox.hidden = true;
+    body.hidden = false;
+    drawHead();
+    if (focus && !(at && restore(frame, at))) restore(frame, { kind: 'title' });
+  };
+  placeBox.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    event.preventDefault();
+    closeOver();
+  });
+
+  const tell = (kind: 'ok' | 'error', title: string) => {
+    say(title);
+    shell?.toast({ kind, title });
+  };
+
+  /** Write `changes` to the work's texts and record them as one step, undone the same way. */
+  const replaceTexts = async (changes: TextChange[], title: string) => {
+    await mounted?.leave();
+    const swap = (list: TextChange[]) => list.map((c) => ({ ...c, from: c.to, to: c.from }));
+    const write = async (list: TextChange[], refuse?: () => Error) => {
+      await mounted?.leave();
+      try {
+        return await writeTexts(tenant, list, refuse);
+      } finally {
+        await refresh(over ? null : keeper.current());
+      }
+    };
+    const stepOf = (written: TextChange[], name: string): Step => ({
+      title: name,
+      part: node,
+      undo: async () => {
+        await write(swap(written));
+      },
+      redo: async () => {
+        await write(written);
+      },
+    });
+    try {
+      const written = await write(
+        changes,
+        () => new Error('A text changed since it was searched. Search again, then replace.'),
+      );
+      record(stepOf(written, title));
+    } catch (error) {
+      // What was written before the refusal is one step too, so that Undo can take it back.
+      const written = (error as { written?: TextChange[] }).written ?? [];
+      if (written.length) record(stepOf(written, `${title}, in part`));
+      throw error;
+    }
+  };
+
+  const findHooks = () => ({
+    work: work.id,
+    texts: async () => {
+      const all = await readWorkTexts(tenant, work.id);
+      // The part on the page as it is now, unsaved typing and new texts included.
+      const live = new Map((mounted?.texts() ?? []).map((t) => [t.payload, t.content]));
+      const read = all.map((t) =>
+        t.entry === node && live.has(t.payload) ? { ...t, content: live.get(t.payload) ?? '' } : t,
+      );
+      for (const [payload, content] of live)
+        if (!all.some((t) => t.payload === payload)) read.push({ entry: node, payload, content });
+      return read;
+    },
+    name: (id: string) => (id === work.id ? work.name : (rail?.name(id) ?? 'This part')),
+    open: (hit: Hit) =>
+      void (async () => {
+        closeOver(false);
+        if (hit.entry !== node || mode !== 'write')
+          await open(hit.entry, { mode: 'write', focus: null });
+        mounted?.select(hit.payload, hit.start, hit.end);
+      })(),
+    replace: replaceTexts,
+    tell,
+    undoKeys: `${mod()} Z`,
+  });
+
+  /** The words selected now, as Find starts with them: one line, not a whole passage. */
+  const selected = () => {
+    const active = document.activeElement;
+    const text =
+      active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement
+        ? active.value.slice(active.selectionStart ?? 0, active.selectionEnd ?? 0)
+        : (document.getSelection()?.toString() ?? '');
+    return text.includes('\n') || text.length > 100 ? '' : text;
+  };
+
+  // Focus hides the chrome and keeps one way out on the page: "Leave focus", which fades in on any
+  // pointer, touch or Tab, and fades out again when left alone (ADR 0536).
+  const leave = el('button', 'Leave focus', 'btn btn-secondary work-leave');
+  leave.type = 'button';
+  leave.dataset.fk = 'leave-focus';
+  leave.hidden = true;
+  // Its key is shown, and announced as a key, not read out as part of its name.
+  const esc = el('kbd', 'Esc');
+  esc.setAttribute('aria-hidden', 'true');
+  leave.append(' ', esc);
+  leave.setAttribute('aria-keyshortcuts', 'Escape');
+  leave.addEventListener('click', () => toggleFocus());
+  frame.append(leave);
+  let sleep: ReturnType<typeof setTimeout> | undefined;
+  const wake = () => {
+    if (!frame.hasAttribute('data-focus')) return;
+    leave.dataset.awake = '';
+    clearTimeout(sleep);
+    sleep = setTimeout(() => delete leave.dataset.awake, 2500);
+  };
+  for (const kind of ['pointermove', 'pointerdown', 'touchstart'] as const)
+    window.addEventListener(kind, wake, { passive: true });
+  const toggleFocus = () => {
+    const active = frame.toggleAttribute('data-focus');
+    for (const part of document.querySelectorAll<HTMLElement>('[data-site-header], footer'))
+      part.hidden = active;
+    head.hidden = active;
+    leave.hidden = !active;
+    if (active && railOpen) toggleRail(false, false);
+    mounted?.focusMode();
+    if (active) wake();
+    else {
+      clearTimeout(sleep);
+      delete leave.dataset.awake;
+    }
+    say(active ? 'Focus. Press Esc to leave it.' : 'Left focus');
+  };
+
+  // In Focus, Read turns its pages: the arrows, Page Up and Down, and Space (ADR 0536).
+  const turns = (event: KeyboardEvent) => {
+    if (event.key === 'Tab') wake();
+    if (!frame.hasAttribute('data-focus') || event.defaultPrevented) return;
+    const target = event.target as Element | null;
+    // Escape leaves Focus, once nothing nearer (a menu, a dialog, a place, the bar) has used it.
+    if (event.key === 'Escape' && !target?.closest('dialog, [role="menu"]')) {
+      event.preventDefault();
+      toggleFocus();
+      return;
+    }
+    if (mode !== 'read' || place || over || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (
+      target?.closest('input, textarea, select, button, [contenteditable], dialog, [role="menu"]')
+    )
+      return;
+    const forward = ['ArrowDown', 'ArrowRight', 'PageDown'].includes(event.key);
+    const backward = ['ArrowUp', 'ArrowLeft', 'PageUp'].includes(event.key);
+    const space = event.key === ' ';
+    if (!forward && !backward && !space) return;
+    event.preventDefault();
+    const back = backward || (space && event.shiftKey);
+    const step = Math.max(innerHeight - 80, innerHeight / 2);
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollBy({ top: back ? -step : step, behavior: still ? 'auto' : 'smooth' });
+  };
+  document.addEventListener('keydown', turns);
+
+  // Print prints Read, and nothing else of the screen (ADR 0536); from Write, the page goes back to
+  // Write once the browser has printed.
+  const print = async () => {
+    const was = mode;
+    if (mode !== 'read' || place || over) await setMode('read');
+    if (was === 'write')
+      window.addEventListener('afterprint', () => void setMode('write'), { once: true });
+    window.print();
+  };
+
+  more.addEventListener('click', () => {
+    const items: MenuItem[] = [
+      ...(mode === 'write' && !place && mounted ? mounted.menu() : []),
+      { separator: true },
+      {
+        label: 'Find in work',
+        keys: `${mod()} F`,
+        run: () => void openOver('find', { query: selected() }),
+      },
+      { label: 'Replace', keys: `${mod()} H`, run: () => void openOver('find', { replace: true }) },
+      { label: 'History and compare', run: () => void openOver('history') },
+      { separator: true },
+      {
+        label: frame.hasAttribute('data-focus') ? 'Leave focus' : 'Focus',
+        keys: `${mod()} ⇧ F`,
+        run: toggleFocus,
+      },
+      { label: 'Print', keys: `${mod()} P`, run: () => void print() },
+      ...(mode === 'write' && !place && mounted
+        ? [{ label: 'Details', keys: `${mod()} Alt I`, run: () => mounted?.details() }]
+        : []),
+      ...(hasSettings() ? [{ label: 'Outline and settings', run: () => void openSettings() }] : []),
+      ...(work.kind === 'edition'
+        ? [
+            {
+              label: 'Review and reviewers',
+              href: reviewAddress(tenant, work.id),
+            },
+          ]
+        : []),
+    ];
+    openMenu(more, items, { label: 'More for this work', sprite: SPRITE });
+  });
+
+  // The work's title in the head renames it, where the rail does not show it (ADR 0536).
+  crumb.addEventListener('click', () => {
+    void askTitle('Rename the work', 'Rename', crumb.textContent ?? '').then(async (name) => {
+      if (!name) return;
+      try {
+        const read = await client.GET('/tenants/{tenant_id}/entities/{entity_id}', {
+          params: { path: { tenant_id: tenant, entity_id: work.id } },
+        });
+        await unwrap(read);
+        const saved = await unwrap(
+          await client.PATCH('/tenants/{tenant_id}/entities/{entity_id}', {
+            params: {
+              path: { tenant_id: tenant, entity_id: work.id },
+              header: { 'if-match': read.response.headers.get('etag') ?? '' },
+            },
+            body: { name: name.trim() || 'Untitled' },
+          }),
+        );
+        crumb.textContent = saved.name;
+        work.name = saved.name;
+        await refresh({ kind: 'key', key: 'crumb' });
+        say(`Renamed to “${saved.name}”`);
+      } catch (error) {
+        const text = error instanceof Error ? error.message : 'The work could not be renamed.';
+        shell?.toast({ kind: 'error', title: text });
+      }
+    });
+  });
+
+  // In a place, the head's back arrow returns to the page, not out of the work (ADR 0536).
+  back.addEventListener('click', (event) => {
+    if (over) {
+      event.preventDefault();
+      closeOver();
+      return;
+    }
+    if (!place) return;
+    event.preventDefault();
+    void open(node, { place: null, focus: { kind: 'key', key: 'more' } });
+  });
+
+  // A link to a part of this work opens it in place, with nothing reloaded (ADR 0536).
+  frame.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href]');
+    if (!link || link === back || link.target || link.hasAttribute('download')) return;
+    const url = new URL(link.href, location.href);
+    if (url.origin !== location.origin) return;
+    // A link within the page, as a footnote's, is the browser's to follow.
+    if (url.pathname + url.search === location.pathname + location.search) return;
+    const at = readAddress(url);
+    const inWork = at.entry === work.id || rail?.rows.some((row) => row.id === at.entry);
+    if (at.tenant !== tenant || !at.entry || !inWork) return;
+    event.preventDefault();
+    void open(at.entry, { mode: at.mode, place: at.outline ? 'settings' : null, hash: url.hash });
+  });
+
+  // The page's keys: Ctrl+E switches, Ctrl+\ the rail, Ctrl+Alt+I Details, Ctrl+Shift+F focus.
+  const keys = (event: KeyboardEvent) => {
+    const command = event.ctrlKey || event.metaKey;
+    if (!command) return;
+    const key = event.key.toLowerCase();
+    if (key === 'e' && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      void setMode(mode === 'write' ? 'read' : 'write');
+    } else if (key === '\\') {
+      event.preventDefault();
+      toggleRail();
+    } else if (event.altKey && (key === 'i' || event.code === 'KeyI')) {
+      event.preventDefault();
+      mounted?.details();
+    } else if (event.shiftKey && key === 'f') {
+      event.preventDefault();
+      toggleFocus();
+    } else if (key === 'p' && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      void print();
+    } else if (!event.shiftKey && !event.altKey && (key === 'f' || key === 'h')) {
+      // Find in the whole work, with the selected words; Replace puts the caret in Replace with.
+      event.preventDefault();
+      void openOver('find', { query: selected(), replace: key === 'h' });
+    }
+  };
+  document.addEventListener('keydown', keys);
+
+  // Ctrl+Z and Ctrl+Shift+Z are the page's, from the text or from anywhere on it (ADR 0540). A field
+  // that is not one of the page's texts, as a name or a search, keeps its own undo.
+  const ownField = (target: EventTarget | null) => {
+    if (!(target instanceof Element)) return false;
+    if (target.closest('dialog')) return true;
+    if (target.matches('input, select')) return true;
+    // A text area of a text block is the page's, as the Live editor's open paragraph.
+    if (target.matches('textarea')) return !target.closest('[data-payload]');
+    return (
+      target instanceof HTMLElement && target.isContentEditable && !target.closest('[data-payload]')
+    );
+  };
+  const undoKeys = (event: KeyboardEvent) => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+    const key = event.key.toLowerCase();
+    if (key !== 'z' && key !== 'y') return;
+    if (ownField(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void (key === 'y' || event.shiftKey ? redo() : undo());
+  };
+  // The browser's own Undo, from its menu or a phone's gesture, is the page's too.
+  const undoInputs = (event: InputEvent) => {
+    if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') return;
+    if (ownField(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void (event.inputType === 'historyRedo' ? redo() : undo());
+  };
+  window.addEventListener('keydown', undoKeys, true);
+  window.addEventListener('beforeinput', undoInputs, true);
+
+  window.addEventListener('popstate', () => {
+    const at = readAddress(location);
+    if (!at.entry) return;
+    void open(at.entry, {
+      mode: at.mode,
+      push: false,
+      place: at.outline ? 'settings' : null,
+      focus: { kind: 'title' },
+    });
+  });
+
+  // The old outline page is the work's page now; the address keeps its settings in reach.
+  if (options.outline) place = 'settings';
+  history.replaceState({ node, mode, place }, '', address() + location.hash);
+  drawRail();
+  await Promise.all([loadRail(), draw()]);
+  if (options.outline && structured) toggleRail(true, false);
+  remember();
+  // A work just made on the shelf opens with the caret in its first text, ready to type (Q1).
+  // (Drawn by draw(), which the compiler cannot see from here.)
+  const part = mounted as Mounted | null;
+  const first = takeFresh(options.entry) && mode === 'write' ? part?.texts()[0] : undefined;
+  if (first) part?.select(first.payload, 0, 0);
+  else if (!(location.hash && show(location.hash)) && !describeFocus(document.activeElement))
+    restore(frame, { kind: 'title' });
+}

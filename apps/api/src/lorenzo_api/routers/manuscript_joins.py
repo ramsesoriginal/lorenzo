@@ -1,4 +1,4 @@
-"""Atomic Chapter joins with guarded source identities (ADRs 0348, 0374)."""
+"""Atomic Chapter joins with guarded source identities (ADRs 0348, 0374, 0543)."""
 
 import hashlib
 import json
@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, select, update
 
 from lorenzo_api.client_ids import existing_in_tenant, insert_with_client_id
@@ -23,6 +23,7 @@ from lorenzo_api.exceptions import (
     ManuscriptMoveConflictError,
 )
 from lorenzo_api.manuscript_access import require_no_new_readers
+from lorenzo_api.manuscript_digests import payload_digests, require_unchanged
 from lorenzo_api.models import (
     Chapter,
     Edition,
@@ -58,6 +59,13 @@ class JoinAcknowledgement(BaseModel):
     operation_id: uuid.UUID
     source_id: uuid.UUID
     destination_id: uuid.UUID
+
+
+class UndoneJoin(JoinAcknowledgement):
+    version: str = Field(
+        description="The Chapter's version once split back out, for the next save (ADR 0543)."
+    )
+    destination_version: str = Field(description="The destination's version (ADR 0543).")
 
 
 async def same_outer(session: SessionDep, left: uuid.UUID, right: uuid.UUID) -> bool:
@@ -304,6 +312,8 @@ async def join(
     for row in rows.values():
         row.updated_at = datetime.now(UTC)
         row.updated_by = user.id
+    await session.flush()
+    digests = await payload_digests(session, (p.id for p in source_payloads))
     await insert_with_client_id(
         session,
         ManuscriptJoin(
@@ -321,6 +331,8 @@ async def join(
                     str(body.parent_id): [str(v) for v in parent_after],
                 },
                 "retargeted": [str(v) for v in retargeted],
+                # What the joined texts were, for the undo to check (ADR 0543).
+                "digests": digests,
             },
         ),
     )
@@ -341,13 +353,16 @@ async def undo_join(
     session: SessionDep,
     user: CurrentUser,
     if_match: Annotated[str | None, Header()] = None,
-) -> JoinAcknowledgement:
+) -> UndoneJoin:
     """Splits a joined Chapter back out and restores the outlines as they were (ADR 0518).
 
     For a join by the caller made after joins recorded their redirects, while the joined Chapter is
-    still empty and the destination and the parent are exactly what the join left. `If-Match`
-    carries the destination's version as last read, since the joined Chapter itself reads as a
-    redirect.
+    still empty, the destination and the parent are exactly what the join left, and the texts it
+    joined are unchanged: an edit to another text of the destination does not block it (ADR 0543).
+    `If-Match` is optional and carries the destination's version as last read, since the joined
+    Chapter itself reads as a redirect; when it still matches, the joined texts are not checked. A
+    join recorded before its texts were needs `If-Match`, as before. The answer carries both
+    entries' new versions.
     """
     await author(session, tenant_id, user)
     receipt = await existing_in_tenant(session, ManuscriptJoin, operation_id, tenant_id)
@@ -356,6 +371,7 @@ async def undo_join(
     if "retargeted" not in receipt.checkpoint:
         raise ManuscriptMoveConflictError(detail="This join was made before joins could be undone.")
     destination_id = receipt.destination_id
+    digests: dict[str, str] | None = receipt.checkpoint.get("digests")
     # Lift the guard first, in this transaction: a joined Chapter cannot be read as itself.
     await session.execute(
         delete(ManuscriptRedirect).where(
@@ -398,11 +414,21 @@ async def undo_join(
             continue
         outline = await result(session, tenant_id, key, user, Response())
         if key == destination_id:
-            require_version(if_match, outline.version)
+            destination_version = outline.version
+            if digests is None:
+                require_version(if_match, outline.version)
         if key in after and [el.id for el in outline.elements] != after[key]:
             raise ManuscriptMoveConflictError(
                 detail="The outline changed since the join, so it cannot be undone."
             )
+    if digests is not None:
+        await require_unchanged(
+            session,
+            if_match,
+            destination_version,
+            digests,
+            "A joined text was edited since the join, so it cannot be undone.",
+        )
     source_info = infos[id]
     destination_info = infos[destination_id]
     everything = [p for key in (id, destination_id) for p in payloads_of[key]]
@@ -451,6 +477,12 @@ async def undo_join(
     await session.delete(receipt)
     await session.commit()
     await set_tenant_rls_context(session, tenant_id)
-    return JoinAcknowledgement(
-        operation_id=operation_id, source_id=id, destination_id=destination_id
+    return UndoneJoin(
+        operation_id=operation_id,
+        source_id=id,
+        destination_id=destination_id,
+        version=(await result(session, tenant_id, id, user, Response())).version,
+        destination_version=(
+            await result(session, tenant_id, destination_id, user, Response())
+        ).version,
     )
