@@ -386,8 +386,6 @@ export async function outlineRail(
     const entries: MenuItem[] = [{ label: 'Open', keys: 'Enter', run: () => hooks.open(id) }];
     if (!top)
       entries.push(
-        { separator: true },
-        { heading: 'Move' },
         { label: 'Move up', icon: 'up', keys: 'Alt ↑', run: () => void reorder(id, -1) },
         { label: 'Move down', icon: 'down', keys: 'Alt ↓', run: () => void reorder(id, 1) },
         {
@@ -403,7 +401,6 @@ export async function outlineRail(
           keys: `${mod()} J`,
           run: () => void join(id),
         },
-        { separator: true },
         { label: 'Add a chapter after', icon: 'kind-chapter-add', run: () => void addAfter(id) },
         { separator: true },
         {
@@ -416,7 +413,7 @@ export async function outlineRail(
     if (top) {
       entries.push(
         { separator: true },
-        { label: 'Outline and settings…', icon: 'settings', run: () => hooks.settings() },
+        { label: 'Contents and numbering…', icon: 'list-numbered', run: () => hooks.settings() },
       );
       for (const edition of work.editions.filter((e) => e.id !== root.id))
         entries.push({ label: `Open ${edition.name}`, run: () => hooks.open(edition.id) });

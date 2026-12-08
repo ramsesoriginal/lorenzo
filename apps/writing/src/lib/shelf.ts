@@ -362,13 +362,14 @@ export async function shelf(host: HTMLElement, tenant: string) {
   const resumeRow = el('a', '', 'shelf-continue');
   if (last && resume) {
     resumeRow.href = address(tenant, last.entry);
+    // As the prototype's: the work's name, and the part on the same line after it.
     const words = el('span', '', 'grow');
-    words.append(
-      el('span', 'Continue where you stopped', 'caption'),
-      el('span', resume.name, 'shelf-continue-name'),
-    );
-    if (last.part && last.part !== resume.name) words.append(el('span', last.part, 'caption'));
-    resumeRow.append(words);
+    const where = el('span');
+    where.append(el('span', resume.name, 'shelf-continue-name'));
+    if (last.part && last.part !== resume.name)
+      where.append(el('span', ` · “${last.part}”`, 'caption'));
+    words.append(el('span', 'Continue where you stopped', 'caption'), where);
+    resumeRow.append(svg('manuscript'), words, svg('next'));
   }
 
   function paint() {

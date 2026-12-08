@@ -73,7 +73,7 @@ async function more(page: Page, item: string) {
 }
 
 /** The work's outline and its settings, a place on the page reached from ⋯ (ADR 0536). */
-const outlineSettings = (page: Page) => more(page, 'Outline and settings…');
+const outlineSettings = (page: Page) => more(page, 'Contents and numbering…');
 
 /**
  * Details is a context helper, closed until asked for with Ctrl+Alt+I or from ⋯ (ADR 0536). The
@@ -154,7 +154,9 @@ async function startAs(page: Page, kind: string, title: string) {
   await page.getByRole('button', { name: 'Start something else', exact: true }).click();
   await page.getByRole('menuitem', { name: new RegExp(`^${STARTS[kind]}:`) }).click();
   if (!title) return;
-  await expect(page.getByRole('heading', { level: 1, name: 'Untitled', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Untitled', exact: true }),
+  ).toBeVisible();
   await more(page, 'Rename…');
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Title').fill(title);

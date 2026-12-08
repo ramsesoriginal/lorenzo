@@ -37,6 +37,8 @@ export type Mounted = {
   details(): void;
   /** Hide everything but the text, or show it again. */
   focusMode(): void;
+  /** Show the source, or formatted again (Ctrl+/). */
+  source(): void;
   /** Draw History and compare for the part into `host` (RFC 0058 M13); `leave` closes it. */
   history(host: HTMLElement, leave: () => void): Promise<void>;
   /** The part's texts as they are on the page now, unsaved typing included. */
@@ -869,7 +871,13 @@ export async function workPage(
       { label: 'History and compare…', icon: 'history', run: () => void openOver('history') },
       { separator: true },
       ...(hasSettings()
-        ? [{ label: 'Outline and settings…', icon: 'settings', run: () => void openSettings() }]
+        ? [
+            {
+              label: 'Contents and numbering…',
+              icon: 'list-numbered',
+              run: () => void openSettings(),
+            },
+          ]
         : []),
       { label: 'Print…', keys: `${mod()} P`, run: () => void print() },
       ...part.work,
@@ -939,7 +947,7 @@ export async function workPage(
     void open(at.entry, { mode: at.mode, place: at.outline ? 'settings' : null, hash: url.hash });
   });
 
-  // The page's keys: Ctrl+E switches, Ctrl+\ the rail, Ctrl+Alt+I Details, Ctrl+Shift+F focus.
+  // The page's keys: Ctrl+E switches, Ctrl+/ the source, Ctrl+\ the rail, Ctrl+Alt+I Details, Ctrl+Shift+F focus.
   const keys = (event: KeyboardEvent) => {
     const command = event.ctrlKey || event.metaKey;
     if (!command) return;
@@ -956,6 +964,9 @@ export async function workPage(
     } else if (event.shiftKey && key === 'f') {
       event.preventDefault();
       toggleFocus();
+    } else if (key === '/' && !event.shiftKey && !event.altKey && mode === 'write' && !place) {
+      event.preventDefault();
+      mounted?.source();
     } else if (key === 'p' && !event.shiftKey && !event.altKey) {
       event.preventDefault();
       void print();

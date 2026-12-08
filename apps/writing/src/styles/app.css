@@ -1086,7 +1086,12 @@ details.card > summary {
 
 .shelf-continue-name {
   font-family: var(--font-display);
-  font-size: var(--fs-heading);
+  font-size: calc(var(--fs-heading) * 1.25);
+}
+
+.shelf-continue > svg {
+  flex: none;
+  color: var(--text-secondary);
 }
 
 /* Headings in a text on a work's page: the UI face, as the prototype has them. Last, so the

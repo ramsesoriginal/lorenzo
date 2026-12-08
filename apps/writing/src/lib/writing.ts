@@ -1398,6 +1398,13 @@ async function manuscript(
   window.addEventListener('pagehide', stop, { once: true, signal: off.signal });
   window.addEventListener('lorenzo:sign-out', stop, { once: true, signal: off.signal });
 
+  /** Show the source, or formatted while typing again; remembered for the account (ADR 0538). */
+  const toggleSource = () => {
+    layout = layout === 'source' ? 'live' : 'source';
+    rememberLayout(layout);
+    mount(editor.read());
+  };
+
   return {
     // Before the page opens another part or changes the outline, what was typed is saved.
     leave: async () => {
@@ -1417,13 +1424,10 @@ async function manuscript(
         {
           label: 'Show the source',
           icon: 'code',
+          keys: `${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} /`,
           checked: layout === 'source',
           toggle: true,
-          run: () => {
-            layout = layout === 'source' ? 'live' : 'source';
-            rememberLayout(layout);
-            mount(editor.read());
-          },
+          run: toggleSource,
         },
         ...(layout === 'live'
           ? [
@@ -1473,6 +1477,7 @@ async function manuscript(
     }),
     details: () => showDetails(drawer.dataset.open !== 'true'),
     focusMode,
+    source: toggleSource,
     history: (place, leave) =>
       historyPlace(place, {
         tenant,
