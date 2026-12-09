@@ -156,6 +156,41 @@ export async function splitAtCaret(
   return { operation, second };
 }
 
+/** Split a text block where its section at `at` (in the text as the page shows it) starts. */
+export async function splitAtOffset(
+  tenant: string,
+  entry: string,
+  payload: string,
+  at: number,
+): Promise<{ operation: string; second: string }> {
+  const available = await unwrap(
+    await client.GET(
+      '/tenants/{tenant_id}/writing/entries/{id}/payloads/{payload_id}/split-points',
+      {
+        params: { path: { tenant_id: tenant, id: entry, payload_id: payload } },
+      },
+    ),
+  );
+  const offset = sourceOffset(available.source, at);
+  if (!available.points.some((item) => item.offset === offset))
+    throw new Error(
+      available.explanation ??
+        'These paragraphs can’t be split from the rest of their block: a list, a quotation or a footnote holds them together. Choose the whole block.',
+    );
+  const operation = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  await unwrap(
+    await client.POST('/tenants/{tenant_id}/writing/entries/{id}/splits/{operation_id}', {
+      params: {
+        path: { tenant_id: tenant, id: entry, operation_id: operation },
+        header: { 'if-match': available.version },
+      },
+      body: { payload_id: payload, second_payload_id: second, offset },
+    }),
+  );
+  return { operation, second };
+}
+
 const SPLIT = 'lorenzo:writing:split';
 
 /** Keep the receipt of a split for this tab, so the page it reloads to can offer Undo. */

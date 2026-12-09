@@ -80,7 +80,7 @@ export async function readWorkShare(
 }
 
 /** Who can be chosen: characters, groups and the players of every campaign, by name. */
-async function candidates(tenant: string) {
+export async function candidates(tenant: string) {
   const [characters, groups, campaigns] = await Promise.all([
     fetchAllPages(async (page) =>
       unwrap(
@@ -227,7 +227,11 @@ export function openShare(options: {
     who.append(
       option('staff', 'GMs and Authors only', 'They read everything in the library.'),
       option('everyone', 'Everyone in this library'),
-      option('some', 'Some people', 'Choose characters, groups, or players of the campaigns you run.'),
+      option(
+        'some',
+        'Some people',
+        'Choose characters, groups, or players of the campaigns you run.',
+      ),
     );
     people.hidden = choice !== 'some';
     const search = el('input', '', 'text-input');

@@ -3818,6 +3818,145 @@ test('Share names who reads the work and gives the chosen player the whole of it
   }
 });
 
+test('Who can see this… makes paragraphs a passage in place, edited there and returned with Undo', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { api, page, context, tenant } = await world(browser, { start: false });
+  try {
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'chapter', 'Kept back');
+    const saved = page.getByRole('status', { name: 'Save status' });
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill('Open words.\n\nSecret words.\n\nMore open words.');
+    await expect(saved).toHaveText('Saved');
+
+    // A selection inside a text: the paragraphs it touches become the passage, from the keys.
+    await text.focus();
+    await text.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(15, 20));
+    await page.keyboard.press('Control+Alt+KeyV');
+    const who = page.getByRole('dialog', { name: 'Who can see this?' });
+    await expect(who.getByRole('radio', { name: /GMs and Authors only/ })).toBeChecked();
+    await expect(who.getByRole('radio', { name: /Everyone who reads this work/ })).toHaveCount(0);
+    await who.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(who).toBeHidden();
+
+    const passage = page.getByRole('region', { name: 'Passage with readers of its own' });
+    await expect(passage.getByRole('textbox', { name: 'Passage', exact: true })).toHaveValue(
+      /^Secret words\./,
+    );
+    await expect(passage.getByRole('button', { name: /Who can see this passage/ })).toContainText(
+      'GMs and Authors only',
+    );
+    await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toHaveValue(
+      'Open words.\n\n',
+    );
+    await expect(page.getByRole('textbox', { name: 'Text 2', exact: true })).toHaveValue(
+      'More open words.',
+    );
+
+    // Written in place and saved to the passage.
+    await passage.getByRole('textbox', { name: 'Passage', exact: true }).fill('Secret, rewritten.');
+    const entry = new URL(page.url()).searchParams.get('entry') as string;
+    await expect
+      .poll(async () => {
+        const texts = await ok(
+          api.GET('/tenants/{tenant_id}/writing/entries/{id}/texts', {
+            params: { path: { tenant_id: tenant.id, id: entry } },
+          }),
+        );
+        return texts.items[0]?.texts.find((t) => t.passage_id)?.content;
+      })
+      .toBe('Secret, rewritten.');
+    await page.reload();
+    await expect(passage.getByRole('textbox', { name: 'Passage', exact: true })).toHaveValue(
+      'Secret, rewritten.',
+      { timeout: 15000 },
+    );
+
+    // Everyone who reads the work: its text returns to the work in its place, and Undo makes the
+    // passage again.
+    await passage.getByRole('button', { name: /Who can see this passage/ }).click();
+    await who.getByRole('radio', { name: /Everyone who reads this work/ }).check();
+    await who.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(passage).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Text 2', exact: true })).toHaveValue(
+      'Secret, rewritten.',
+    );
+    await undoToast(page, 'Passage returned to the work').click();
+    await expect(passage.getByRole('textbox', { name: 'Passage', exact: true })).toHaveValue(
+      'Secret, rewritten.',
+    );
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
+  } finally {
+    await context.close();
+  }
+});
+
+test('a block made a passage from its menu has chosen readers, said in words, and Undo returns it', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { owner, page, context, tenant } = await world(browser, { start: false });
+  try {
+    await ok(
+      owner.POST('/tenants/{tenant_id}/characters', {
+        params: { path: { tenant_id: tenant.id } },
+        body: { name: 'Wren', player_ids: [] },
+      }),
+    );
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'chapter', 'Chosen readers');
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill('Only for Wren.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+
+    await page.getByRole('button', { name: 'Block options' }).first().click();
+    await page.getByRole('menuitem', { name: /Who can see this…/ }).click();
+    const who = page.getByRole('dialog', { name: 'Who can see this?' });
+    await who.getByRole('radio', { name: /Chosen people/ }).check();
+    // Done without a name says what is missing.
+    await who.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(
+      who.getByRole('status').filter({ hasText: 'Choose at least one name' }),
+    ).toBeVisible();
+    await who.getByRole('checkbox', { name: 'Wren' }).check();
+    // Wren doesn't read the rest of the work, and the dialog says so before it is saved.
+    await expect(who.getByText('Wren doesn’t read the rest of this work')).toBeVisible();
+    await who.getByRole('button', { name: 'Done', exact: true }).click();
+
+    const passage = page.getByRole('region', { name: 'Passage with readers of its own' });
+    const badge = passage.getByRole('button', { name: /Who can see this passage/ });
+    await expect(badge).toContainText('Wren and the GMs');
+    await expect(passage.getByRole('textbox', { name: 'Passage', exact: true })).toHaveValue(
+      'Only for Wren.',
+    );
+
+    // Its readers change from its badge, and back with Undo.
+    await badge.click();
+    await who.getByRole('radio', { name: /GMs and Authors only/ }).check();
+    await who.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(badge).toContainText('GMs and Authors only');
+    await undoToast(page, 'Readers of the passage changed').click();
+    await expect(
+      page
+        .getByRole('region', { name: 'Passage with readers of its own' })
+        .getByRole('button', { name: /Who can see this passage/ }),
+    ).toContainText('Wren and the GMs');
+
+    // Making it can be undone too: the block is the work's again.
+    await undoToast(page, 'Passage made').click();
+    await expect(passage).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toHaveValue(
+      'Only for Wren.',
+    );
+  } finally {
+    await context.close();
+  }
+});
+
 test('a book is named from its crumb, its chapter titled in place, and deleted keeping it', async ({
   browser,
 }) => {
