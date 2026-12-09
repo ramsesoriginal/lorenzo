@@ -10,7 +10,7 @@ from _fake_jwks import FakeJwksServer
 from _repository_actors import cleanup, make_actor
 from conftest import make_campaign
 from httpx import AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from lorenzo_api.models import (
     EntityAudience,
@@ -33,7 +33,7 @@ async def write(actor: Actor, base: str, id: str, content: str) -> str:
 
 
 async def add_payload(world: World, id: str, text: str) -> str:
-    """A second block at the end of an entry's manuscript."""
+    """Another block at the end of an entry's manuscript."""
     async with admin_session_factory() as session:
         info = await session.scalar(
             select(Information).where(
@@ -41,7 +41,10 @@ async def add_payload(world: World, id: str, text: str) -> str:
             )
         )
         assert info is not None
-        payload = Payload(tenant_id=world.tenant_id, information_id=info.id, order=1)
+        last = await session.scalar(
+            select(func.max(Payload.order)).where(Payload.information_id == info.id)
+        )
+        payload = Payload(tenant_id=world.tenant_id, information_id=info.id, order=(last or 0) + 1)
         session.add(payload)
         await session.flush()
         session.add(

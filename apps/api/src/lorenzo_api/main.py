@@ -70,6 +70,9 @@ from lorenzo_api.routers.manuscript_extraction import router as manuscript_extra
 from lorenzo_api.routers.manuscript_goals import router as manuscript_goals_router
 from lorenzo_api.routers.manuscript_joins import router as manuscript_joins_router
 from lorenzo_api.routers.manuscript_moves import router as manuscript_moves_router
+from lorenzo_api.routers.manuscript_passage_changes import (
+    router as manuscript_passage_changes_router,
+)
 from lorenzo_api.routers.manuscript_splits import router as manuscript_splits_router
 from lorenzo_api.routers.manuscript_texts import router as manuscript_texts_router
 from lorenzo_api.routers.manuscript_updates import router as manuscript_updates_router
@@ -207,6 +210,7 @@ def create_app() -> FastAPI:
     app.include_router(chapter_numbering_router)
     app.include_router(manuscript_moves_router)
     app.include_router(manuscript_splits_router)
+    app.include_router(manuscript_passage_changes_router)
     app.include_router(manuscript_block_moves_router)
     app.include_router(manuscript_joins_router)
     app.include_router(manuscript_extraction_router)

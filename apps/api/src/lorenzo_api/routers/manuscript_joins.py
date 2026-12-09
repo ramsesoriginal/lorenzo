@@ -24,6 +24,7 @@ from lorenzo_api.exceptions import (
 )
 from lorenzo_api.manuscript_access import require_no_new_readers
 from lorenzo_api.manuscript_digests import payload_digests, require_unchanged
+from lorenzo_api.manuscript_passages import Passage, passages_of
 from lorenzo_api.models import (
     Chapter,
     Edition,
@@ -163,6 +164,7 @@ async def join(
     bundles = {}
     outlines = {}
     links = {}
+    passages: dict[uuid.UUID, Passage] = {}
     for key in sorted(rows):
         info, payloads = await manuscript_payloads(session, tenant_id, key, lock=True)
         if info:
@@ -183,7 +185,11 @@ async def join(
             require_version(body.parent_version, outline.version)
         outlines[key] = [el.id for el in outline.elements]
         links[key] = await children(session, tenant_id, key)
-        if set(outlines[key]) != {p.id for p in payloads} | {p.child_entity_id for p in links[key]}:
+        own_passages = {x.id: x for x in await passages_of(session, tenant_id, key, lock=True)}
+        passages |= own_passages
+        if set(outlines[key]) != {p.id for p in payloads} | {
+            p.child_entity_id for p in links[key]
+        } | set(own_passages):
             raise ManuscriptMoveConflictError(
                 detail="Read the complete Chapters and parent outline before joining."
             )
@@ -221,6 +227,12 @@ async def join(
         source_info if source_payloads else None,
         destination_info,
     )
+    # The joined Chapter's passages keep their own readers in the destination (ADR 0546).
+    for key in source_ids:
+        if key in passages:
+            await require_no_new_readers(
+                session, tenant_id, id, body.destination_id, passages[key].info, None
+            )
     if source_payloads and destination_info is None:
         assert source_info is not None
         destination_info = Information(
@@ -278,6 +290,7 @@ async def join(
             body.parent_id,
             parent_after,
             {p.id for p in bundles[body.parent_id][1]},
+            passages,
         )
     place(
         session,
@@ -285,8 +298,10 @@ async def join(
         body.destination_id,
         combined,
         {p.id for p in [*destination_payloads, *source_payloads]},
+        passages,
     )
-    anchor = source_ids[0]
+    # A redirect never points into a passage, which its readers alone may know of.
+    anchor = next((x for x in source_ids if x not in passages), None)
     own = {p.id for p in source_payloads}
     retargeted = list(
         await session.scalars(
@@ -306,14 +321,20 @@ async def join(
             tenant_id=tenant_id,
             destination_id=body.destination_id,
             payload_id=anchor if anchor in own else None,
-            child_id=anchor if anchor not in own else None,
+            child_id=anchor if anchor is not None and anchor not in own else None,
         )
     )
     for row in rows.values():
         row.updated_at = datetime.now(UTC)
         row.updated_by = user.id
     await session.flush()
-    digests = await payload_digests(session, (p.id for p in source_payloads))
+    digests = await payload_digests(
+        session,
+        [
+            *(p.id for p in source_payloads),
+            *(p.id for key in source_ids if key in passages for p in passages[key].payloads),
+        ],
+    )
     await insert_with_client_id(
         session,
         ManuscriptJoin(
@@ -395,6 +416,7 @@ async def undo_join(
     payload_ids: set[uuid.UUID] = set()
     infos: dict[uuid.UUID, Information | None] = {}
     payloads_of: dict[uuid.UUID, list[Any]] = {}
+    passages: dict[uuid.UUID, Passage] = {}
     for key in rows:
         info, payloads = await manuscript_payloads(session, tenant_id, key, lock=True)
         if info:
@@ -404,10 +426,15 @@ async def undo_join(
         infos[key] = info
         payloads_of[key] = list(payloads)
         payload_ids |= {p.id for p in payloads}
+        passages |= {x.id: x for x in await passages_of(session, tenant_id, key, lock=True)}
     for key in rows:
         if key == id:
             # A joined Chapter reads as a redirect, so its emptiness is checked directly.
-            if payloads_of[key] or await children(session, tenant_id, key):
+            if (
+                payloads_of[key]
+                or await children(session, tenant_id, key)
+                or any(x.info.entity_id == id for x in passages.values())
+            ):
                 raise ManuscriptMoveConflictError(
                     detail="The joined Chapter changed since, so the join cannot be undone."
                 )
@@ -459,7 +486,7 @@ async def undo_join(
         )
     )
     for key, ids in before.items():
-        place(session, tenant_id, key, ids, {x for x in ids if x in payload_ids})
+        place(session, tenant_id, key, ids, {x for x in ids if x in payload_ids}, passages)
     await session.flush()
     retargeted = [uuid.UUID(x) for x in receipt.checkpoint["retargeted"]]
     if retargeted:
