@@ -104,6 +104,7 @@ __all__ = [
     "ManuscriptRedirect",
     "ManuscriptMove",
     "ManuscriptRepositoryUpdate",
+    "ManuscriptPassageChange",
     "ManuscriptSplit",
     "ManuscriptExtraction",
     "ManuscriptSceneExtraction",
@@ -283,6 +284,7 @@ from lorenzo_api.models.manuscript_move import ManuscriptExtraction, ManuscriptM
 from lorenzo_api.models.manuscript_move import (
     ManuscriptSceneExtraction as ManuscriptSceneExtraction,
 )
+from lorenzo_api.models.manuscript_passage_change import ManuscriptPassageChange
 from lorenzo_api.models.manuscript_revision import ManuscriptRevision
 from lorenzo_api.models.manuscript_split import ManuscriptSplit
 from lorenzo_api.models.manuscript_update import ManuscriptRepositoryUpdate
