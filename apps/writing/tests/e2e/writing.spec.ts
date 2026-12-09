@@ -3801,9 +3801,21 @@ test('Share names who reads the work and gives the chosen player the whole of it
     const dialog = page.getByRole('dialog', { name: 'Share “Across the water”' });
     await expect(dialog.getByRole('radio', { name: /GMs and Authors only/ })).toBeChecked();
     await dialog.getByRole('radio', { name: /Some people/ }).check();
-    await dialog.getByRole('checkbox', { name: /\(player\)$/ }).check();
+    // Each name says quietly what it is: here, a player of the table.
+    await dialog.getByRole('checkbox', { name: /Player$/ }).check();
     await dialog.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(dialog).toBeHidden();
+    await expect(share).toContainText('and the GMs');
+    expect((await read()).response.ok).toBe(true);
+
+    // Sharing is a step of the page's one history: Undo takes it back.
+    await undoToast(page, /^Shared with/).click();
+    await expect(share).toContainText('GMs and Authors only');
+    await expect.poll(async () => (await read()).response.ok).toBe(false);
+    await more(page, 'Share “Across the water”…');
+    await dialog.getByRole('radio', { name: /Some people/ }).check();
+    await dialog.getByRole('checkbox', { name: /Player$/ }).check();
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(share).toContainText('and the GMs');
     expect((await read()).response.ok).toBe(true);
 

@@ -21,7 +21,7 @@ import { type PageHistory, pageHistory, Refused, type Step } from './page-histor
 import { choosePart, composeAs, type PartKind, placePart } from './place-part';
 import { reviewAddress } from './review';
 import { settingsPlace } from './settings-place';
-import { choiceOf, openShare, readWorkShare, type WorkShare } from './share';
+import { choiceOf, openShare, readWorkShare, restoreReaders, type WorkShare } from './share';
 import { rememberWork, takeFresh } from './shelf-list';
 import { readWorkTexts, type TextChange, writeTexts } from './work-texts';
 
@@ -260,8 +260,20 @@ export async function workPage(
       const current = await readShare();
       const saved = await openShare({ tenant, title: book?.name ?? work.name, share: current });
       if (saved) {
-        await readShare();
-        say(`Shared: ${(await shareRead)?.words ?? ''}`);
+        const now = await readShare();
+        const choice = choiceOf(saved.readers);
+        // One step of the page's history, with Undo (ADR 0540), said as the prototype says it.
+        done(
+          choice === 'staff'
+            ? 'Only GMs and Authors can read it'
+            : choice === 'everyone'
+              ? 'Shared with everyone in this library'
+              : `Shared with ${now.words}`,
+          async () => {
+            await restoreReaders(tenant, saved.before);
+            await readShare();
+          },
+        );
       }
     } catch (error) {
       say(error instanceof Error ? error.message : 'Who reads this work could not be read.');
