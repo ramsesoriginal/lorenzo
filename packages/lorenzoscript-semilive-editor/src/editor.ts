@@ -643,9 +643,9 @@ export function createEditor(options: Options): LiveEditor {
       if (active) active.field.focus();
       else addBlockAtEnd();
     },
-    select(start) {
+    select(start, end) {
       // The text may have been set from outside: the caret goes in the block that holds `start`,
-      // or at the end of the one before it.
+      // or at the end of the one before it. An `end` in the same block selects up to it.
       source = textarea.value;
       active = null;
       segments = segmentsOf(source);
@@ -656,6 +656,11 @@ export function createEditor(options: Options): LiveEditor {
       const seg = segments[index];
       if (!seg) return addBlockAtEnd();
       open(index, Math.min(at, seg.to) - seg.from);
+      const opened = active as { field: Field } | null;
+      if (end === undefined || end <= at || end > seg.to || !opened) return;
+      const { text } = opened.field.read();
+      opened.field.write({ text, start: Math.min(at, seg.to) - seg.from, end: end - seg.from });
+      syncCaret();
     },
     apply(action) {
       if (!active) addBlockAtEnd();

@@ -147,6 +147,20 @@ it('puts the caret at a source offset, in the block that holds it, after the tex
   expect((field() as HTMLTextAreaElement).value).toBe('One.');
 });
 
+it('selects from a source offset to another in the same block, and reports it to the text area', async () => {
+  textarea.value = 'One.\n\nThen Mira came.';
+  const editor = createEditor({ textarea });
+  await flush();
+  editor.select(11, 15);
+  const open = field() as HTMLTextAreaElement;
+  expect([open.selectionStart, open.selectionEnd]).toEqual([5, 9]);
+  expect([textarea.selectionStart, textarea.selectionEnd]).toEqual([11, 15]);
+  // An end past the block is left out: the caret only.
+  editor.select(0, 12);
+  const first = field() as HTMLTextAreaElement;
+  expect([first.selectionStart, first.selectionEnd]).toEqual([0, 0]);
+});
+
 it('moves a block past its neighbour, footnote definitions aside, and says when it cannot', async () => {
   textarea.value = 'One.[^1]\n\n[^1]: A note.\n\nTwo.\n\nThree.';
   const editor = createEditor({ textarea });
