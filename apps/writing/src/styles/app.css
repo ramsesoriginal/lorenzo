@@ -130,6 +130,73 @@
   text-overflow: ellipsis;
 }
 
+/* Share names who reads the work in words (ADR 0536): an icon, the readers, then "Share". */
+.work-share {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--target-min);
+  max-width: 34%;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--fs-meta);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.work-share:hover {
+  background: var(--fill-soft);
+  color: var(--text-primary);
+}
+
+.work-share .who {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.work-share .lbl {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.work-share .lbl::before {
+  content: "·";
+  margin-right: var(--space-1);
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.share-names {
+  max-height: 16rem;
+  overflow: auto;
+}
+
+/* On a phone the head keeps the readers in words, short, and drops the word Share from sight (it
+   stays in the button's name), and the crumb, so that Write and Read always fit (the prototype). */
+@media (max-width: 720px) {
+  .work-share {
+    max-width: 7rem;
+    padding: 0 var(--space-2);
+  }
+
+  .work-share .lbl {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .work-head .work-crumb {
+    display: none;
+  }
+}
+
 /* A book not named yet: the crumb offers to name it. */
 .work-hint {
   display: inline-flex;

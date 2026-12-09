@@ -3755,6 +3755,81 @@ test('a work is renamed from its page head', async ({ browser }) => {
   }
 });
 
+test('Share names who reads the work and gives the chosen player the whole of it', async ({
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const { owner, user, tenant, page, context } = await world(browser);
+  try {
+    const entry = new URL(page.url()).searchParams.get('entry') as string;
+    const campaign = await ok(
+      owner.POST('/tenants/{tenant_id}/campaigns', {
+        params: { path: { tenant_id: tenant.id } },
+        body: {
+          name: 'The table',
+          slug: `the-table-${randomUUID().slice(0, 8)}`,
+          description: '',
+          game_system: 'test',
+          secret: false,
+        },
+      }),
+    );
+    // The writer runs the table, so its players are offered by name.
+    await ok(
+      owner.PUT('/tenants/{tenant_id}/campaigns/{campaign_id}/gms/{user_id}', {
+        params: { path: { tenant_id: tenant.id, campaign_id: campaign.id, user_id: user.id } },
+      }),
+    );
+    const reader = await apiAs(`reader-${randomUUID()}`);
+    const readerUser = await ok(reader.GET('/me'));
+    await ok(
+      owner.POST('/tenants/{tenant_id}/campaigns/{campaign_id}/players', {
+        params: { path: { tenant_id: tenant.id, campaign_id: campaign.id } },
+        body: { user_id: readerUser.id },
+      }),
+    );
+    const read = () =>
+      reader.GET('/tenants/{tenant_id}/writing/entries/{id}', {
+        params: { path: { tenant_id: tenant.id, id: entry } },
+      });
+    expect((await read()).response.ok).toBe(false);
+
+    // A new work is read by GMs and Authors only, and the head says so in words.
+    const share = page.getByRole('button', { name: /Share$/ });
+    await expect(share).toContainText('GMs and Authors only');
+    await share.click();
+    const dialog = page.getByRole('dialog', { name: 'Share “Across the water”' });
+    await expect(dialog.getByRole('radio', { name: /GMs and Authors only/ })).toBeChecked();
+    await dialog.getByRole('radio', { name: /Some people/ }).check();
+    // Each name says quietly what it is: here, a player of the table.
+    await dialog.getByRole('checkbox', { name: /Player$/ }).check();
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(share).toContainText('and the GMs');
+    expect((await read()).response.ok).toBe(true);
+
+    // Sharing is a step of the page's one history: Undo takes it back.
+    await undoToast(page, /^Shared with/).click();
+    await expect(share).toContainText('GMs and Authors only');
+    await expect.poll(async () => (await read()).response.ok).toBe(false);
+    await more(page, 'Share “Across the water”…');
+    await dialog.getByRole('radio', { name: /Some people/ }).check();
+    await dialog.getByRole('checkbox', { name: /Player$/ }).check();
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(share).toContainText('and the GMs');
+    expect((await read()).response.ok).toBe(true);
+
+    // Back to GMs and Authors only: the player reads nothing of it again.
+    await more(page, 'Share “Across the water”…');
+    await dialog.getByRole('radio', { name: /GMs and Authors only/ }).check();
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(share).toContainText('GMs and Authors only');
+    expect((await read()).response.ok).toBe(false);
+  } finally {
+    await context.close();
+  }
+});
+
 test('a book is named from its crumb, its chapter titled in place, and deleted keeping it', async ({
   browser,
 }) => {
