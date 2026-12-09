@@ -129,7 +129,7 @@ def test_version_one_is_read_as_it_was_written() -> None:
 
     assert differences(full_content(), rd.decode(golden, _files(), format=1)) == []
     # V3 adds calendars; V1 and V2 remain readable unchanged.
-    assert rd.FORMAT == 50
+    assert rd.FORMAT == 51
     nothing = dict.fromkeys(("dice_count", "dice_sides", "dice_drop_mode", "dice_drop_count"))
     assert rd.encode(full_content())[0] == {
         **golden,
@@ -168,6 +168,7 @@ def test_version_one_is_read_as_it_was_written() -> None:
         "maps": {},
         "map_placements": [],
         "map_layers": {},
+        "manuscript_passages": {},
         "connections": {},
         "relationships": {},
         "relationship_through": {},
@@ -446,6 +447,17 @@ def test_numbering_format_and_previous_reader() -> None:
     assert rd.decode(document, files).manuscript_numbering == content.manuscript_numbering
     old = {k: v for k, v in document.items() if k != "manuscript_numbering"}
     assert rd.decode(old, files, format=29).manuscript_numbering == {}
+
+
+def test_passages_format_and_previous_reader() -> None:
+    """Format 50 carries a restricted passage's place (ADR 0546); before it there were none."""
+    content = Content(tenant_id=uuid.uuid4())
+    content.manuscript_passages[uuid.uuid4()] = {"before": uuid.uuid4(), "position": 2}
+    content.manuscript_passages[uuid.uuid4()] = {"before": None, "position": 0}
+    document, files = rd.encode(content)
+    assert rd.decode(document, files).manuscript_passages == content.manuscript_passages
+    old = {k: v for k, v in document.items() if k != "manuscript_passages"}
+    assert rd.decode(old, files, format=49).manuscript_passages == {}
 
 
 def test_contents_format_and_previous_reader() -> None:

@@ -8,7 +8,8 @@ export type OutlineTexts = {
   entry_id: string;
   parent_id: string | null;
   version: string;
-  texts: { payload_id: string; content: string }[];
+  /** A text inside a restricted passage carries its passage's id (ADR 0546). */
+  texts: { payload_id: string; content: string; passage_id?: string | null }[];
 };
 
 export type RailRow = {
@@ -22,6 +23,8 @@ export type RailRow = {
   words: number;
   children: string[];
   version: string;
+  /** How many passages with readers of their own this part's text holds (ADR 0546). */
+  passages?: number;
 };
 
 /** Every page of the read; a read the outline changed under starts again, a few times at most. */
@@ -69,6 +72,8 @@ export function railRows(
       children: [],
       version: item.version,
     };
+    const passages = new Set(item.texts.map((text) => text.passage_id).filter(Boolean)).size;
+    if (passages) row.passages = passages;
     byId.set(row.id, row);
     rows.push(row);
     if (parent) byId.get(parent)?.children.push(row.id);

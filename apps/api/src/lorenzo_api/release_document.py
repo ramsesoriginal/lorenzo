@@ -48,7 +48,7 @@ from lorenzo_api.repository_content import (
 )
 from lorenzo_api.roles import DEFINITION_ROLES, GROUP_ROLES
 
-FORMAT = 50
+FORMAT = 51
 _DEFINITION_ROLES = frozenset(DEFINITION_ROLES)
 _GROUP_ROLES = frozenset(GROUP_ROLES)
 
@@ -680,6 +680,12 @@ _CONTENT = _dataclass(
                 name="Content.manuscript_placements",
             )
         ),
+        "manuscript_passages": _id_map(
+            _record(
+                {"before": _optional(_ID), "position": _PLAIN},
+                name="Content.manuscript_passages",
+            )
+        ),
         "observances": _id_map(
             _record({"calendar": _ID, "rule": _PLAIN}, name="Content.observances")
         ),
@@ -1011,14 +1017,19 @@ def _read_v48(document: Document, files: Mapping[str, bytes]) -> Content:
 
 
 def _read_v49(document: Document, files: Mapping[str, bytes]) -> Content:
-    # Before format 50 information had no kind (ADR 0547): every row is unclassified.
-    information = {
-        key: {"epistemic_kind": None, **record} for key, record in document["information"].items()
-    }
-    return _read_v50({**document, "information": information}, files)
+    # Before format 50 there were no restricted passages (ADR 0546).
+    return _read_v50({**document, "manuscript_passages": {}}, files)
 
 
 def _read_v50(document: Document, files: Mapping[str, bytes]) -> Content:
+    # Before format 51 information had no kind (ADR 0547): every row is unclassified.
+    information = {
+        key: {"epistemic_kind": None, **record} for key, record in document["information"].items()
+    }
+    return _read_v51({**document, "information": information}, files)
+
+
+def _read_v51(document: Document, files: Mapping[str, bytes]) -> Content:
     content: Content = _CONTENT.decode(document, dict(files))
     return content
 
@@ -1076,6 +1087,7 @@ READERS: dict[int, Callable[[Document, Mapping[str, bytes]], Content]] = {
     48: _read_v48,
     49: _read_v49,
     50: _read_v50,
+    51: _read_v51,
 }
 
 

@@ -15,10 +15,14 @@ export type HistoryHooks = {
   current(): DraftPayload[];
   /** Put texts back, as one step of the page's history. */
   restore(changes: { payload: string; text: string }[], title: string): void;
-  /** The whole version as the page's draft, as one step; the place is left. */
-  load(payloads: DraftPayload[], title: string): void;
+  /** The whole version as the page's draft, as one step; the place is left. A passage's History
+   * restores words only. */
+  load?(payloads: DraftPayload[], title: string): void;
   /** Say what happened, as a quiet message or an error. */
   tell(kind: 'ok' | 'error', title: string): void;
+  /** Which text's history this is, where the part has passages of its own: shown first among
+   * the picks, labelled Text. */
+  texts?: HTMLSelectElement;
 };
 
 const NOW = 'now';
@@ -86,6 +90,7 @@ export async function historyPlace(host: HTMLElement, hooks: HistoryHooks) {
     label.append(select);
     return label;
   };
+  if (hooks.texts) picks.append(pickLabel('Text', hooks.texts));
   picks.append(pickLabel('Compare', older), pickLabel('with', newer));
   const acts = el('div', '', 'row history-acts');
   const restore = el('button', 'Restore the selected words', 'btn btn-secondary');
@@ -102,7 +107,7 @@ export async function historyPlace(host: HTMLElement, hooks: HistoryHooks) {
   // Until the versions are read, there is nothing to restore or load.
   restore.disabled = true;
   load.disabled = true;
-  acts.append(restore, load);
+  acts.append(restore, ...(hooks.load ? [load] : []));
   const view = el('div', '', 'history-view');
   view.setAttribute('aria-live', 'polite');
   place.append(title, intro, picks, acts, how, view);
@@ -297,7 +302,7 @@ export async function historyPlace(host: HTMLElement, hooks: HistoryHooks) {
   restore.addEventListener('click', () => void restoreChosen());
   load.addEventListener('click', () => {
     void versionOf(older.value).then((payloads) =>
-      hooks.load(structuredClone(payloads), `Loaded the version of ${label(older)}`),
+      hooks.load?.(structuredClone(payloads), `Loaded the version of ${label(older)}`),
     );
   });
   view.addEventListener('focusin', (event) => {

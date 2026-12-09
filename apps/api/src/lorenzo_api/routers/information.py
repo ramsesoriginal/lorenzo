@@ -21,6 +21,7 @@ from lorenzo_api.exceptions import (
     EntityNotFoundError,
     InformationManagementForbiddenError,
     InvalidAudienceRecipientError,
+    InvalidKindRequestError,
     MainPictureThroughEntityError,
     PayloadReplayConflictError,
     PlayerNotFoundError,
@@ -149,6 +150,11 @@ async def update_information(
 
     update = body.model_dump(exclude_unset=True)
     if update.get("type") is not None and update["type"] != information.type:
+        if information.type == "manuscript_passage":
+            # Its place in the outline goes with its type: it returns to the text there (R2).
+            raise InvalidKindRequestError(
+                detail="Return a restricted passage to the text instead of changing its type."
+            )
         await lock_entity_information(session, entity_id=information.entity_id, tenant_id=tenant_id)
         await require_singleton_type_free(
             session,
