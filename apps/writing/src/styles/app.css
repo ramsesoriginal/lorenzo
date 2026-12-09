@@ -170,6 +170,80 @@
   font-weight: 400;
 }
 
+/* A passage with readers of its own (ADR 0546): set apart by a rule and a neutral badge in words,
+   not by colour alone. */
+/* A passage with readers of its own (ADR 0546): a dashed bracket beside its text, so its shape
+   survives greyscale, and a pill that says who reads it in words (the prototype's mark). Where the
+   page has room the pill stands in the right margin, as the prototype's does; elsewhere above the
+   text, the bracket on its left. */
+.work-passage {
+  position: relative;
+  display: grid;
+  gap: var(--space-1);
+  padding-left: var(--space-3);
+  border-left: 2px dashed var(--border-strong);
+}
+
+.passage-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: var(--space-1);
+  min-height: 1.5rem;
+  max-width: 10rem;
+  padding: 1px var(--space-2);
+  border: 1px solid var(--visibility-restricted-border);
+  border-radius: var(--radius-pill);
+  background: var(--visibility-restricted-surface);
+  color: var(--visibility-restricted-text);
+  font-family: var(--font-ui);
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+
+.passage-badge .icon {
+  flex: none;
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+.passage-badge:hover {
+  border-color: var(--text-secondary);
+}
+
+.passage-badge .who {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-frame {
+  container: sheet / inline-size;
+}
+
+/* Room for the pill beyond the right gutter, the details pane not docked beside the page. */
+@container sheet (min-width: 66rem) {
+  .work-frame:not(:has(.side-drawer[data-docked="true"][data-open="true"])) .work-passage {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .work-frame:not(:has(.side-drawer[data-docked="true"][data-open="true"])) .work-passage::after {
+    content: "";
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    right: calc(-1 * var(--space-2));
+    border-left: 2px dashed var(--border-strong);
+  }
+
+  .work-frame:not(:has(.side-drawer[data-docked="true"][data-open="true"])) .passage-badge {
+    position: absolute;
+    top: 2px;
+    left: calc(100% + var(--space-4));
+  }
+}
+
 .share-names {
   max-height: 16rem;
   overflow: auto;
@@ -181,6 +255,10 @@
   .work-share {
     max-width: 7rem;
     padding: 0 var(--space-2);
+  }
+
+  .passage-badge {
+    min-height: var(--target-min);
   }
 
   .work-share .lbl {
@@ -493,6 +571,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+.rail-row .rail-passages {
+  flex: none;
+  width: 0.9em;
+  height: 0.9em;
+  color: var(--text-tertiary);
+}
+
 /* A row's ⋯ only where it is wanted: under the pointer, on the focused row and the page's own. */
 .rail-row .more {
   flex: none;
@@ -582,7 +667,7 @@
   box-shadow: none;
 }
 
-.work-text [data-payload] > div > .field-label {
+.work-text :is([data-payload] > div, [data-passage-payload]) > .field-label {
   position: absolute;
   width: 1px;
   height: 1px;

@@ -50,6 +50,19 @@ import { countSources } from './manuscript-count';
 import { exportControls } from './manuscript-export';
 import { renderWithMentions } from './mentions';
 import { Refused, type TextAccess } from './page-history';
+import { type PassageView, passageView } from './passage-view';
+import {
+  makePassage,
+  paragraphsOf,
+  readPassage,
+  refusal,
+  returnPassage,
+  setPassageReaders,
+  undoMakePassage,
+  undoReturnPassage,
+  whoCanSee,
+} from './passages';
+import { passagePlaces, passageRun } from './passages-pure';
 import { reviewAddress, reviewScreen } from './review';
 import { selectionBar } from './selection-bar';
 import { sharedRead } from './shared-read';
@@ -742,6 +755,8 @@ async function manuscript(
     }
     if (dirty || blocked || saving)
       throw new Error('Save your changes first, and settle any conflict, then try again.');
+    // What was written in a passage is saved to the passage (ADR 0546).
+    await Promise.all([...passageViews.values()].map((view) => view.flush()));
   };
   /** Where the text block `payload` is, with its neighbours, as the focus contract keeps it. */
   const placeOf = (payload: string | undefined): FocusPlace | null =>
@@ -782,9 +797,126 @@ async function manuscript(
     selectionCount,
     button('Make a Chapter', () => makeFrom(selected, 'Chapter')),
     button('Make a Scene', () => makeFrom(selected, 'Scene')),
+    button('Who can see this…', () => {
+      const ids = selected;
+      makeWho(async () => ({ blocks: ids, splits: [] }), placeOf(ids[0]));
+    }),
     button('Clear selection', () => editor.clearSelection()),
   );
   main.prepend(selection);
+
+  // Restricted passages (ADR 0546): each drawn where the outline places it among the part's own
+  // blocks, kept while the part is on the page, and saved on its own.
+  const places = passagePlaces(writingEntry.elements);
+  const passageViews = new Map<string, PassageView>();
+  const viewOf = (id: string) => {
+    let view = passageViews.get(id);
+    if (!view) {
+      view = passageView({
+        tenant,
+        id,
+        sprite: `${BRANDING_CSS_URL}/icons.svg`,
+        textEditor: (container, label, content) =>
+          textEditor(container, label, content, () => {
+            if (view) whoOfPassage(view);
+          }),
+        onWho: (chosen) => whoOfPassage(chosen),
+        onError: (said) => {
+          warning.textContent = said;
+        },
+      });
+      passageViews.set(id, view);
+    }
+    return view.element;
+  };
+  const passagesBefore = (block: string | null) =>
+    (places.get(block) ?? []).map((place) => viewOf(place.id));
+  const workReaders = () =>
+    readPassage(tenant, informationId)
+      .then((found) => found.readers)
+      .catch(() => null);
+
+  const partName = () => (heading.textContent ?? '').trim() || 'this part';
+
+  /** "Who can see this…" on blocks: they become a passage in their place, with the readers chosen.
+   * `blocks` makes the blocks first when they are paragraphs of a text, and answers the splits. */
+  const makeWho = (
+    blocks: () => Promise<{ blocks: string[]; splits: string[] }>,
+    at: FocusPlace | null,
+  ) =>
+    job(async () => {
+      const choice = await whoCanSee({
+        tenant,
+        part: partName(),
+        current: null,
+        workReaders: await workReaders(),
+      });
+      if (choice.kind !== 'readers') return;
+      await settle();
+      const made = await blocks();
+      const undoSplits = async () => {
+        for (const split of [...made.splits].reverse()) await undoSplit(tenant, entry, split, null);
+      };
+      let operation: string;
+      let passage: string;
+      try {
+        const outline = await outlineOf(tenant, entry);
+        const run = passageRun(outline.elements, made.blocks);
+        if (!run)
+          throw new Error(
+            'Choose blocks that follow one another, with no Chapter, Scene or passage between them.',
+          );
+        ({ operation, passage } = await makePassage(tenant, entry, outline.version, run));
+      } catch (error) {
+        // The paragraphs made blocks for this go back together.
+        await undoSplits().catch(() => {});
+        await page.refresh(at);
+        throw new Error(refusal(error));
+      }
+      const { entity_ids, player_ids } = choice.readers;
+      if (entity_ids.length || player_ids.length)
+        await setPassageReaders(tenant, passage, choice.readers);
+      await page.refresh(at);
+      page.done(
+        `Passage made: ${choice.words} can see it`,
+        async () => {
+          await undoMakePassage(tenant, entry, operation);
+          await undoSplits();
+        },
+        at,
+      );
+    });
+
+  /** "Who can see this…" on a passage: other readers, or everyone who reads the work, which
+   * returns its text to the work in place. */
+  const whoOfPassage = (view: PassageView) =>
+    job(async () => {
+      const current = view.readers() ?? (await readPassage(tenant, view.id));
+      const choice = await whoCanSee({
+        tenant,
+        part: partName(),
+        current,
+        workReaders: await workReaders(),
+      });
+      if (choice.kind === 'cancel') return;
+      await settle();
+      if (choice.kind === 'work') {
+        const outline = await outlineOf(tenant, entry);
+        const operation = await returnPassage(tenant, entry, outline.version, view.id);
+        await page.refresh(null);
+        page.done('Passage returned to the work', () =>
+          undoReturnPassage(tenant, entry, operation),
+        );
+        return;
+      }
+      const before = current.readers;
+      await setPassageReaders(tenant, view.id, choice.readers);
+      await view.reread();
+      page.done(`Now ${choice.words} can see the passage`, async () => {
+        await setPassageReaders(tenant, view.id, before);
+        await view.reread().catch(() => {});
+      });
+    });
 
   let editor: ReturnType<typeof renderBundleEditor>;
 
@@ -956,9 +1088,89 @@ async function manuscript(
     true,
   );
 
+  /** A text of the page, written formatted or as its source, with the page's formatting bar.
+   * `who` is "Who can see this…" for a passage's text; a block's own makes a passage of the
+   * paragraphs selected in it. */
+  function textEditor(container: HTMLElement, label: string, content: string, who?: () => void) {
+    const text = element('textarea');
+    text.value = content;
+    text.id = crypto.randomUUID();
+    text.rows = 20;
+
+    const caption = element('label', label, 'field-label');
+    caption.htmlFor = text.id;
+    container.append(caption, text);
+
+    // One set of options for both layouts: formatted and Source differ in the import only.
+    const control = (layout === 'live' ? createLiveEditor : createEditor)({
+      textarea: text,
+      reviewEntitySelection: () => review.open(),
+      completeNames: async (q) =>
+        (
+          await unwrap(
+            await client.GET('/tenants/{tenant_id}/entities', {
+              params: { path: { tenant_id: tenant }, query: { q, page: 1, size: 8 } },
+            }),
+          )
+        ).items.map((entry) => entry.name),
+      highlight: true,
+      pasteFromWord: true,
+      // Find and replace is the page's, over the whole work (RFC 0058 M15).
+      findReplace: false,
+      layout: 'tabs',
+      // No toolbar row: the page's formatting bar appears over a selection (ADR 0537).
+      toolbar: [],
+
+      // Mentions are links to their entries, which open the entry's card (ADR 0536).
+      render: (source) => renderWithMentions(tenant, source, entry),
+      markup,
+    });
+
+    controls.set(text, control);
+    if ('moveBlock' in control) lives.set(text, control as LiveEditor);
+    const review = linkReview(tenant, text, control);
+    container.append(review.element);
+
+    // The page's one formatting bar works on this text while it is being written (ADR 0537).
+    const forget = bar.add({
+      root: container,
+      text,
+      control,
+      thisIs: () => review.open(),
+      whoCanSee:
+        who ??
+        (() => {
+          const block = container.closest<HTMLElement>('[data-payload]')?.dataset.payload;
+          if (!block) return;
+          const [start, end] = [text.selectionStart, text.selectionEnd];
+          const whole = text.value;
+          makeWho(async () => {
+            const made = await paragraphsOf(tenant, entry, block, whole, start, end);
+            return { blocks: [made.block], splits: made.splits };
+          }, placeOf(block));
+        }),
+    });
+
+    return {
+      value: () => text.value,
+      focus: () => text.focus(),
+      caret: () => text.selectionStart,
+      destroy: () => {
+        forget();
+        control.destroy();
+      },
+    };
+  }
+
+  // The layout the passages' texts were drawn in: they are drawn again when it changes.
+  let passageLayout = `${layout} ${markup}`;
   function mount(payloads: DraftPayload[]) {
     editor?.destroy();
     lives.clear();
+    if (passageLayout !== `${layout} ${markup}`) {
+      passageLayout = `${layout} ${markup}`;
+      for (const view of passageViews.values()) view.remount();
+    }
 
     editor = renderBundleEditor({
       initial: payloads,
@@ -968,6 +1180,8 @@ async function manuscript(
       blocks: {
         // The parts below this one, listed after its text and before the last Add.
         tail: page.parts(),
+        // Each passage before the block that follows it (ADR 0546).
+        before: passagesBefore,
         // Grouped under Move, Make, and Readers and versions, each entry with its keys (ADR 0536).
         // Add, between parts and at the end, offers text, a picture, and what the page can place
         // here: a chapter, or a Scene (the prototype's "+ Add").
@@ -1072,6 +1286,12 @@ async function manuscript(
             run: () => makeFrom([payload.id], 'Scene'),
           },
           {
+            label: 'Who can see this…',
+            group: 'Readers and versions' as const,
+            run: () =>
+              makeWho(async () => ({ blocks: [payload.id], splits: [] }), placeOf(payload.id)),
+          },
+          {
             label: 'Copy link',
             group: 'Readers and versions' as const,
             run: () =>
@@ -1090,59 +1310,7 @@ async function manuscript(
         },
       },
 
-      createTextEditor(container, label, content) {
-        const text = element('textarea');
-        text.value = content;
-        text.id = crypto.randomUUID();
-        text.rows = 20;
-
-        const caption = element('label', label, 'field-label');
-        caption.htmlFor = text.id;
-        container.append(caption, text);
-
-        // One set of options for both layouts: formatted and Source differ in the import only.
-        const control = (layout === 'live' ? createLiveEditor : createEditor)({
-          textarea: text,
-          reviewEntitySelection: () => review.open(),
-          completeNames: async (q) =>
-            (
-              await unwrap(
-                await client.GET('/tenants/{tenant_id}/entities', {
-                  params: { path: { tenant_id: tenant }, query: { q, page: 1, size: 8 } },
-                }),
-              )
-            ).items.map((entry) => entry.name),
-          highlight: true,
-          pasteFromWord: true,
-          // Find and replace is the page's, over the whole work (RFC 0058 M15).
-          findReplace: false,
-          layout: 'tabs',
-          // No toolbar row: the page's formatting bar appears over a selection (ADR 0537).
-          toolbar: [],
-
-          // Mentions are links to their entries, which open the entry's card (ADR 0536).
-          render: (source) => renderWithMentions(tenant, source, entry),
-          markup,
-        });
-
-        controls.set(text, control);
-        if ('moveBlock' in control) lives.set(text, control as LiveEditor);
-        const review = linkReview(tenant, text, control);
-        container.append(review.element);
-
-        // The page's one formatting bar works on this text while it is being written (ADR 0537).
-        const forget = bar.add({ root: container, text, control, thisIs: () => review.open() });
-
-        return {
-          value: () => text.value,
-          focus: () => text.focus(),
-          caret: () => text.selectionStart,
-          destroy: () => {
-            forget();
-            control.destroy();
-          },
-        };
-      },
+      createTextEditor: textEditor,
     });
 
     area.replaceChildren(editor.element);
@@ -1446,6 +1614,7 @@ async function manuscript(
     clearTimeout(timer);
     clearTimeout(lengthTimer);
     editor.destroy();
+    for (const view of passageViews.values()) view.destroy();
   };
 
   window.addEventListener('pagehide', stop, { once: true, signal: off.signal });

@@ -539,7 +539,10 @@ export async function outlineRail(
   const shownWords = (row: RailRow) => (row.id === root.id ? row.words : row.own);
   const label = (row: RailRow) => {
     const n = shownWords(row);
-    return `${numberedTitle(name(row.id), shownNumber(row.id))}, ${fmt(n)} ${n === 1 ? 'word' : 'words'}`;
+    const held = row.passages
+      ? `, ${row.passages === 1 ? 'one passage' : `${row.passages} passages`} with readers of ${row.passages === 1 ? 'its' : 'their'} own`
+      : '';
+    return `${numberedTitle(name(row.id), shownNumber(row.id))}, ${fmt(n)} ${n === 1 ? 'word' : 'words'}${held}`;
   };
   const draw = (row: RailRow, into: HTMLElement, at = 1, of = 1) => {
     const item = el('li', '', 'rail-item');
@@ -560,6 +563,16 @@ export async function outlineRail(
       ' ',
       el('span', row.id === root.id ? '' : fmt(row.own), 'w'),
     );
+    // A part holding passages says so (ADR 0546): an icon before its count, as the prototype's
+    // lock, and in words in the row's name.
+    if (row.passages) {
+      const mark = svg('private');
+      mark.classList.add('rail-passages');
+      const tip = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+      tip.textContent = 'Holds passages with readers of their own';
+      mark.prepend(tip);
+      line.querySelector('.w')?.before(mark, ' ');
+    }
     const more = el('button', '', 'icon-button more');
     more.type = 'button';
     more.tabIndex = -1;

@@ -80,7 +80,7 @@ export async function readWorkShare(
 }
 
 /** Who can be chosen: characters, groups and the players of every campaign, by name. */
-async function candidates(tenant: string) {
+export async function candidates(tenant: string) {
   const [characters, groups, campaigns] = await Promise.all([
     fetchAllPages(async (page) =>
       unwrap(
