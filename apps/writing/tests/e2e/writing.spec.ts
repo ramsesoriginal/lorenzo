@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
-import { type Browser, expect, type Page, test } from '@playwright/test';
+import { type Browser, expect, type Locator, type Page, test } from '@playwright/test';
 import { apiAs, ok, refreshTokenFor } from './support/api.ts';
 import { API_URL, REFRESH_TOKEN_KEY, SITE_URL } from './support/env.ts';
 
@@ -3041,6 +3041,93 @@ test('blocks move by Alt and the arrow keys, are selected, and become a Chapter'
     await dialog.getByRole('button', { name: 'Make a Chapter' }).click();
     await expect(page.getByText('1 block selected')).toHaveCount(0);
     await expect(railRow(page, 'Carved out')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+/**
+ * Drag `grip` with the mouse, as a writer does, to the top or the bottom half of `onto`: at a
+ * point of that half in the window, moving there in steps so that each step is a dragover.
+ */
+async function dragGrip(page: Page, grip: Locator, onto: Locator, half: 'top' | 'bottom') {
+  await grip.scrollIntoViewIfNeeded();
+  const from = await grip.boundingBox();
+  if (!from) throw new Error('The grip is not shown');
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  const box = await onto.boundingBox();
+  const view = page.viewportSize();
+  if (!box || !view) throw new Error('The drop target is not shown');
+  const middle = box.y + box.height / 2;
+  const [low, high] =
+    half === 'top'
+      ? [Math.max(box.y, 0), Math.min(middle, view.height)]
+      : [Math.max(middle, 0), Math.min(box.y + box.height, view.height)];
+  if (high - low < 2) throw new Error(`The ${half} of the drop target is not in the window`);
+  const x = box.x + Math.min(40, box.width / 2);
+  // A point of that half the target is under, not the page's head.
+  const ys = Array.from({ length: 9 }, (_, i) => low + ((high - low) * (i + 1)) / 10);
+  const shown = await onto.evaluate(
+    (node, [px, list]) =>
+      (list as number[]).filter((py) => node.contains(document.elementFromPoint(px as number, py))),
+    [x, ys] as const,
+  );
+  const y = shown[Math.floor(shown.length / 2)];
+  if (y === undefined) throw new Error(`The ${half} of the drop target is covered`);
+  for (const step of [0.3, 0.7, 1, 1]) await page.mouse.move(x, from.y + (y - from.y) * step);
+  await page.mouse.up();
+}
+
+test('a block’s grip drags it to another place, and formatted a paragraph’s grip drags the paragraph', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { page, context, tenant } = await world(browser);
+  try {
+    // Tall enough for a text in Source and the grip of the next one.
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'chapter', 'Dragged chapter');
+    await page
+      .getByRole('textbox', { name: 'Manuscript', exact: true })
+      .fill('One.\n\nTwo.\n\nThree.');
+    await addTextAtEnd(page);
+    await page.getByRole('textbox', { name: 'Text 2', exact: true }).fill('Other.');
+    const saved = page.getByRole('status', { name: 'Save status' });
+    await expect(saved).toHaveText('Saved');
+    const texts = page.getByRole('textbox', { name: /^(Manuscript|Text \d)$/ });
+    const part = (words: string) =>
+      page.locator('.work-text [data-payload]').filter({ hasText: words });
+    const grip = (words: string) => part(words).getByRole('button', { name: 'Block options' });
+
+    // In Source the grip drags its whole block, here above the first.
+    await part('Other.').hover();
+    await dragGrip(page, grip('Other.'), part('One.'), 'top');
+    await expect(texts.first()).toHaveValue('Other.');
+    await expect(saved).toHaveText('Saved');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(texts.first()).toHaveValue('One.\n\nTwo.\n\nThree.');
+
+    // Formatted, it drags the paragraph it stands beside: here "One." after "Three.".
+    await more(page, 'Show the source');
+    const block = (words: string) => page.locator('.ls-block').filter({ hasText: words });
+    await block('One.').hover();
+    await dragGrip(page, grip('One.'), block('Three.'), 'bottom');
+    await expect(page.locator('.ls-block')).toHaveText(['Two.', 'Three.', 'One.', 'Other.']);
+    await expect(saved).toHaveText('Saved');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(page.locator('.ls-block')).toHaveText(['One.', 'Two.', 'Three.', 'Other.']);
+
+    // Into another text, before its paragraph.
+    await block('Two.').hover();
+    await dragGrip(page, grip('Two.'), block('Other.'), 'top');
+    await expect(page.locator('.ls-block')).toHaveText(['One.', 'Three.', 'Two.', 'Other.']);
+    await expect(saved).toHaveText('Saved');
+    await page.reload();
+    await expect(page.locator('.ls-block')).toHaveText(['One.', 'Three.', 'Two.', 'Other.']);
+    await expect(part('Other.').locator('.ls-block')).toHaveText(['Two.', 'Other.']);
   } finally {
     await context.close();
   }

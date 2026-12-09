@@ -913,6 +913,45 @@
   color: var(--text-primary);
 }
 
+.work-text [data-grip]:active {
+  cursor: grabbing;
+}
+
+/* A grip dragged: its part fades, and a line before or after a part, or a paragraph, marks
+   where the drop puts it (the prototype's). */
+.work-text [data-payload][data-dragging] {
+  opacity: 0.5;
+}
+
+.work-text :is([data-payload], .ls-block)[data-drop] {
+  position: relative;
+}
+
+.work-text :is([data-payload], .ls-block)[data-drop]::before {
+  position: absolute;
+  inset-inline: 0;
+  height: 0;
+  border-top: 2px solid var(--focus-ring);
+  content: "";
+  pointer-events: none;
+}
+
+.work-text [data-payload][data-drop="before"]::before {
+  top: calc(-1 * var(--space-2));
+}
+
+.work-text [data-payload][data-drop="after"]::before {
+  bottom: calc(-1 * var(--space-2));
+}
+
+.work-text .ls-block[data-drop="before"]::before {
+  top: calc(-1 * var(--space-2) + 1px);
+}
+
+.work-text .ls-block[data-drop="after"]::before {
+  bottom: calc(-1 * var(--space-2) - 1px);
+}
+
 /* Add, quiet, under the text. */
 .work-text [data-gap] {
   align-self: flex-start;

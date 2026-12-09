@@ -14,6 +14,7 @@ import { createEditor, type Editor } from '@lorenzo/lorenzoscript-editor';
 import {
   createEditor as createLiveEditor,
   type LiveEditor,
+  segmentsOf,
 } from '@lorenzo/lorenzoscript-semilive-editor';
 import { modernAddress } from './addresses';
 import { client, fetchAllPages, LorenzoApiError, loadFile, unwrap } from './api';
@@ -50,6 +51,7 @@ import { countSources } from './manuscript-count';
 import { exportControls } from './manuscript-export';
 import { renderWithMentions } from './mentions';
 import { Refused, type TextAccess } from './page-history';
+import { dropParagraph } from './paragraph-drop';
 import { type PassageView, passageView } from './passage-view';
 import {
   entryReaches,
@@ -1006,16 +1008,24 @@ async function manuscript(
   };
 
   /** Texts put back from an older version, as one step that checks each text before it undoes. */
-  const restoreTexts = (changes: { payload: string; text: string }[], title: string) => {
+  const restoreTexts = (
+    changes: { payload: string; text: string; caret?: number }[],
+    title: string,
+  ) => {
     const list = changes.map((c) => ({
       payload: c.payload,
       from: textOf(c.payload)?.value() ?? '',
       to: c.text,
+      caret: c.caret,
     }));
     const put = (back: boolean) => {
       for (const c of list)
         if (textOf(c.payload)?.value() !== (back ? c.to : c.from)) throw new Refused();
-      for (const c of list) textOf(c.payload)?.set(back ? c.from : c.to, 0);
+      // The text with the caret last, so that it is the one written in.
+      for (const c of [...list].sort(
+        (a, b) => Number(a.caret !== undefined) - Number(b.caret !== undefined),
+      ))
+        textOf(c.payload)?.set(back ? c.from : c.to, back ? 0 : (c.caret ?? 0));
     };
     steps.silent(() => put(false));
     page.step({
@@ -1082,6 +1092,45 @@ async function manuscript(
     const top = block.getBoundingClientRect().top - part.getBoundingClientRect().top;
     part.style.setProperty('--grip-top', `${Math.round(top)}px`);
     part.dataset.gripIndex = block.dataset.index ?? '';
+  };
+  /**
+   * Formatted, a grip dragged from beside one of several paragraphs moves that paragraph: before
+   * or after the paragraph under the pointer, in its own text or another (the prototype's drag
+   * and drop of blocks). One step undoes it. Otherwise, and in Source, the whole part moves.
+   */
+  const dropParagraphOn = (from: string, event: DragEvent, commit: boolean) => {
+    const part = area.querySelector<HTMLElement>(`[data-payload="${CSS.escape(from)}"]`);
+    const text = part?.querySelector<HTMLTextAreaElement>('textarea.editor-content');
+    const at = part?.dataset.gripIndex;
+    if (!part || !text || !lives.has(text) || !at) return 'part';
+    const spans = segmentsOf(text.value);
+    const own = spans[Number(at)];
+    if (!own || spans.filter((s) => s.type !== 'definition').length < 2) return 'part';
+    const over = (event.target as Element | null)?.closest<HTMLElement>('.ls-block');
+    const into = over?.closest<HTMLElement>('[data-payload]');
+    const other = into?.querySelector<HTMLTextAreaElement>('textarea.editor-content');
+    if (!over || !into || !other || over.closest('[data-passage-payload]')) return null;
+    const box = over.getBoundingClientRect();
+    const after = event.clientY > box.top + box.height / 2;
+    if (!commit) {
+      over.dataset.drop = after ? 'after' : 'before';
+      return 'own';
+    }
+    const to = Number(over.dataset.index);
+    const target = other === text ? null : { source: other.value, spans: segmentsOf(other.value) };
+    const moved = dropParagraph(text.value, spans, Number(at), target, to, after);
+    const goes = into.dataset.payload;
+    if (!moved || !goes) return 'own';
+    restoreTexts(
+      moved.target === null
+        ? [{ payload: from, text: moved.source, caret: moved.caret }]
+        : [
+            { payload: from, text: moved.source },
+            { payload: goes, text: moved.target, caret: moved.caret },
+          ],
+      'Paragraph moved',
+    );
+    return 'own';
   };
   area.addEventListener('pointerover', (event) => gripBeside(event.target));
   area.addEventListener('focusin', (event) => gripBeside(event.target));
@@ -1200,6 +1249,8 @@ async function manuscript(
         tail: page.parts(),
         // Each passage before the block that follows it (ADR 0546).
         before: passagesBefore,
+        // A paragraph's grip dragged moves the paragraph, formatted (the prototype's).
+        dropOn: dropParagraphOn,
         // Grouped under Move, Make, and Readers and versions, each entry with its keys (ADR 0536).
         // Add, between parts and at the end, offers text, a picture, and what the page can place
         // here: a chapter, or a Scene (the prototype's "+ Add").
