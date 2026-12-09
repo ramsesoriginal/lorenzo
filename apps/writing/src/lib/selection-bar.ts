@@ -22,6 +22,8 @@ export type BarText = {
   control: Editor;
   /** "This is…": link the selected words to an entry. */
   thisIs(): void;
+  /** "Who can see this…": a passage of the paragraphs the selection touches (ADR 0546). */
+  whoCanSee?(): void;
 };
 
 export type BarOptions = {
@@ -179,8 +181,9 @@ export function selectionBar(options: BarOptions) {
   const italic = make('Italic', 'Ctrl+I', () => run(ACTIONS.italic.run));
   const note = make('Footnote', 'Ctrl+Alt+F', () => run(footnote));
   const thisIs = make('This is…', 'Ctrl+K', () => current?.thisIs());
-  const buttons = [block, bold, italic, note, thisIs];
-  bar.append(...buttons);
+  const who = make('Who can see this…', 'Ctrl+Alt+V', () => current?.whoCanSee?.());
+  const all = [block, bold, italic, note, thisIs, who];
+  bar.append(...all);
   (block as HTMLButtonElement).tabIndex = 0;
   // A press keeps the focus, and the selection, in the text.
   bar.addEventListener('mousedown', (event) => {
@@ -306,6 +309,7 @@ export function selectionBar(options: BarOptions) {
     bar.hidden = !show;
     bar.toggleAttribute('data-docked', show && docked);
     block.textContent = docked ? 'Paragraph' : 'Text';
+    who.hidden = !current?.whoCanSee;
     if (!show || !docked) document.documentElement.style.removeProperty('--docked-bar');
     if (!show) return;
     bar.style.bottom = '';
@@ -319,11 +323,13 @@ export function selectionBar(options: BarOptions) {
   function enter() {
     pinned = true;
     update();
-    const first = buttons.find((b) => b.tabIndex === 0) ?? block;
+    const first = all.find((b) => b.tabIndex === 0 && !b.hidden) ?? block;
     first.focus();
   }
 
   bar.addEventListener('keydown', (event) => {
+    // The buttons this text offers: "Who can see this…" only where a passage can be made.
+    const buttons = all.filter((b) => !b.hidden);
     const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
     const to =
       event.key === 'ArrowRight'
@@ -366,6 +372,8 @@ export function selectionBar(options: BarOptions) {
     else if (ctrl && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k')
       take(() => text.thisIs());
     else if (ctrl && event.altKey && !altGr && event.code === 'KeyF') take(() => run(footnote));
+    else if (ctrl && event.altKey && !altGr && event.code === 'KeyV' && text.whoCanSee)
+      take(() => text.whoCanSee?.());
     else if (ctrl && event.altKey && !altGr && /^Digit[0-3]$/.test(event.code)) {
       const n = Number(event.code.slice(5));
       take(() => run(blockKind(n ? (n as BlockKind) : 'paragraph')));

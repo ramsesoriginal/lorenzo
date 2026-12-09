@@ -3,6 +3,7 @@
 import hashlib
 import json
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -24,6 +25,7 @@ from lorenzo_api.exceptions import (
 )
 from lorenzo_api.manuscript_access import require_no_new_readers
 from lorenzo_api.manuscript_digests import payload_digests, require_unchanged
+from lorenzo_api.manuscript_passages import Passage, passages_of
 from lorenzo_api.models import (
     Chapter,
     Edition,
@@ -90,11 +92,20 @@ def place(
     parent: uuid.UUID,
     ids: list[uuid.UUID],
     payload_ids: set[uuid.UUID],
+    passages: Mapping[uuid.UUID, Passage] | None = None,
 ) -> None:
+    """Places an outline's Chapters, tellings and passages before the block that follows each of
+    them, or at the end. A passage listed here becomes the parent's (ADR 0546); the parent's
+    placements are deleted before this is called, while a passage keeps its row."""
     anchor = None
     for position, child in reversed(list(enumerate(ids))):
         if child in payload_ids:
             anchor = child
+        elif passages is not None and child in passages:
+            passage = passages[child]
+            passage.info.entity_id = parent
+            passage.place.before_payload_id = anchor
+            passage.place.position = position
         else:
             session.add(
                 ManuscriptPlacement(
@@ -170,7 +181,8 @@ async def extract_elements(
     ids = [el.id for el in current.elements]
     selected = body.elements
     links = await children(session, tenant_id, id)
-    if set(ids) != {p.id for p in payloads} | {p.child_entity_id for p in links}:
+    passages = {x.id: x for x in await passages_of(session, tenant_id, id, lock=True)}
+    if set(ids) != {p.id for p in payloads} | {p.child_entity_id for p in links} | set(passages):
         raise ManuscriptMoveConflictError(
             detail="The entire outline must be readable to extract writing."
         )
@@ -182,10 +194,12 @@ async def extract_elements(
     for link in links:
         await entry(session, tenant_id, link.child_entity_id, user, lock=True)
     own = {p.id for p in payloads}
-    if as_scene and not set(selected) <= own:
+    if as_scene and not set(selected) <= own | set(passages):
         raise ManuscriptMoveConflictError(
             detail="A Scene can hold text and pictures, not Chapters or other tellings."
         )
+    # Passages go with the writing they stand in, keeping their own readers (ADR 0546).
+    carried = [passages[x] for x in selected if x in passages]
     for new_id in {target_id, placed_id}:
         if await existing_in_tenant(session, Entity, new_id, tenant_id):
             raise ClientIdUnavailableError(detail="That extraction entry id is already in use.")
@@ -223,6 +237,10 @@ async def extract_elements(
                         knower_player_id=grant.knower_player_id,
                     )
                 )
+    if as_scene:
+        await session.flush()
+        for passage in carried:
+            await require_no_new_readers(session, tenant_id, id, target_id, passage.info, None)
     taken = set(selected) & own
     if taken:
         assert info is not None
@@ -282,9 +300,9 @@ async def extract_elements(
             ManuscriptPlacement.tenant_id == tenant_id, ManuscriptPlacement.parent_entity_id == id
         )
     )
-    place(session, tenant_id, id, after, own - taken)
-    if not as_scene:
-        place(session, tenant_id, target_id, selected, taken)
+    place(session, tenant_id, id, after, own - taken, passages)
+    # A Scene's selection holds no Chapters, so only its passages are placed.
+    place(session, tenant_id, target_id, selected, taken, passages)
     for row in (source, new):
         row.updated_at = datetime.now(UTC)
         row.updated_by = user.id
@@ -293,7 +311,9 @@ async def extract_elements(
         "before": {str(id): [str(x) for x in ids]},
         "after": {str(id): [str(x) for x in after], str(target_id): [str(x) for x in selected]},
         # What the moved texts were, for the undo to check (ADR 0543).
-        "digests": await payload_digests(session, taken),
+        "digests": await payload_digests(
+            session, taken | {p.id for passage in carried for p in passage.payloads}
+        ),
     }
     if isinstance(body, ExtractScene):
         receipt = ManuscriptSceneExtraction(
@@ -455,6 +475,11 @@ async def undo_extraction(
     everything = list(payloads) + list(target_payloads)
     by_id = {p.id: p for p in everything}
     wanted = [i for i in before if i in by_id]
+    passages = {
+        x.id: x
+        for parent in (id, target_id)
+        for x in await passages_of(session, tenant_id, parent, lock=True)
+    }
     if target_payloads:
         assert info is not None and target_info is not None
         floor = min((p.order for p in everything), default=0) - len(everything) - 1
@@ -475,7 +500,7 @@ async def undo_extraction(
                 ManuscriptPlacement.parent_entity_id == parent,
             )
         )
-    place(session, tenant_id, id, before, set(wanted))
+    place(session, tenant_id, id, before, set(wanted), passages)
     await session.flush()
     from lorenzo_api.routers.information_links import require_verdicts_visible_for_delete
 

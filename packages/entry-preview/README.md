@@ -22,6 +22,8 @@ const preview = installEntryPreview({
   touch: 'off', // or 'two-taps' (the default): the first tap shows the card, the second follows
 });
 
+preview.show(element); // opens a trigger's card at once, for one that cannot take focus
+preview.hide();
 preview.destroy();
 ```
 

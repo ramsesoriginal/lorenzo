@@ -14,6 +14,11 @@ export type Step = {
   title: string;
   /** The part of the work it was made in, opened before it is undone or redone. */
   part: string;
+  /**
+   * A change to the outline, not to a text: it is undone even where the part has no text to write
+   * on, as a joined Chapter's page has not.
+   */
+  outline?: boolean;
   /** Take it back; throws `Refused`, or an error in words, when it cannot. */
   undo(): Promise<void>;
   /** Do it again, where it can be: typing and the part's own blocks can, the server's operations not. */

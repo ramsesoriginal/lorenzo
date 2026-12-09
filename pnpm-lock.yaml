@@ -823,6 +823,12 @@ importers:
       '@lorenzo/brand':
         specifier: workspace:*
         version: link:../../packages/brand
+      '@lorenzo/entity-parts':
+        specifier: workspace:*
+        version: link:../../packages/entity-parts
+      '@lorenzo/entry-preview':
+        specifier: workspace:*
+        version: link:../../packages/entry-preview
       '@lorenzo/information-editor':
         specifier: workspace:*
         version: link:../../packages/information-editor
