@@ -282,7 +282,8 @@ export function whoCanSee(options: {
     const alone = el('p', '', 'caption passage-alone');
     alone.setAttribute('role', 'status');
     // A chosen reader the work isn't given reads this passage on its own: the dialog says so
-    // before it is saved (ADR 0546).
+    // before it is saved (ADR 0546). Saving lets them see the part's entry, its name only, so
+    // that the passage can be read at all (entryReaches); the rest of its text stays hidden.
     const sayAlone = () => {
       const work = options.workReaders;
       if (choice !== 'some' || !work || work.is_public) {
@@ -292,7 +293,7 @@ export function whoCanSee(options: {
       const reads = new Set([...work.entity_ids, ...work.player_ids]);
       const outside = [...chosen].filter((id) => !reads.has(id)).map((id) => names.get(id));
       alone.textContent = outside.length
-        ? `${outside.map((n) => n ?? 'someone').join(', ')} ${outside.length === 1 ? 'doesn’t' : 'don’t'} read the rest of this work, and will read this passage on its own.`
+        ? `${outside.map((n) => n ?? 'someone').join(', ')} ${outside.length === 1 ? 'doesn’t' : 'don’t'} read the rest of this work, and will read this passage on its own, under the name “${options.part}”.`
         : '';
     };
     const option = (value: typeof choice, label: string, hint = '') => {

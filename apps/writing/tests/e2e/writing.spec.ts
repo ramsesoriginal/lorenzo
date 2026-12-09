@@ -3998,8 +3998,8 @@ test('a passage’s words are counted, found by Find in work and kept in a Histo
     await text.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(18, 25));
     await page.keyboard.press('Control+Alt+KeyV');
     await page
-      .getByRole('dialog', { name: 'Who can see this?' })
-      .getByRole('button', { name: 'Done', exact: true })
+      .getByRole('dialog', { name: 'Who can see this passage' })
+      .getByRole('button', { name: 'Save', exact: true })
       .click();
     const passage = page
       .getByRole('region', { name: 'Passage with readers of its own' })
@@ -4036,10 +4036,13 @@ test('a passage’s words are counted, found by Find in work and kept in a Histo
 
     // History offers the passage's own versions.
     await more(page, 'History and compare…');
-    await page.getByRole('combobox', { name: 'Whose history' }).selectOption({ index: 1 });
+    // Chosen first among its picks, labelled Text, and kept chosen as History is drawn again.
+    const which = page.getByRole('combobox', { name: /^Text/ });
+    await which.selectOption({ index: 1 });
     await expect(
-      page.getByRole('heading', { level: 1, name: 'History of “passage 1”' }),
+      page.getByRole('heading', { level: 1, name: /^History of “.+, passage 1”$/ }),
     ).toBeVisible();
+    await expect(page.getByRole('combobox', { name: /^Text/ })).toHaveValue(/.+/);
     await expect(page.locator('.history-column ins').first()).toContainText('told');
   } finally {
     await context.close();
@@ -4109,8 +4112,8 @@ test('a player outside a passage reads the work without a word, badge or count o
     await text.focus();
     await text.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(25, 30));
     await page.keyboard.press('Control+Alt+KeyV');
-    const who = page.getByRole('dialog', { name: 'Who can see this?' });
-    await who.getByRole('button', { name: 'Done', exact: true }).click();
+    const who = page.getByRole('dialog', { name: 'Who can see this passage' });
+    await who.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(
       page.getByRole('region', { name: 'Passage with readers of its own' }),
     ).toBeVisible();
@@ -4120,7 +4123,7 @@ test('a player outside a passage reads the work without a word, badge or count o
     const share = page.getByRole('dialog', { name: 'Share “Open and kept”' });
     await expect(share.getByText('One passage has readers of their own.')).toBeVisible();
     await share.getByRole('radio', { name: /Some people/ }).check();
-    await share.getByRole('checkbox', { name: /\(player\)$/ }).check();
+    await share.getByRole('checkbox', { name: /Player$/ }).check();
     await share.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(share).toBeHidden();
 
@@ -4176,11 +4179,11 @@ test('a player who reads only a passage gets nothing of the rest of the work, no
     await text.focus();
     await text.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(30, 35));
     await page.keyboard.press('Control+Alt+KeyV');
-    const who = page.getByRole('dialog', { name: 'Who can see this?' });
+    const who = page.getByRole('dialog', { name: 'Who can see this passage' });
     await who.getByRole('radio', { name: /Chosen people/ }).check();
-    await who.getByRole('checkbox', { name: /\(player\)$/ }).check();
+    await who.getByRole('checkbox', { name: /Player$/ }).check();
     await expect(who.getByText(/doesn’t read the rest of this work/)).toBeVisible();
-    await who.getByRole('button', { name: 'Done', exact: true }).click();
+    await who.getByRole('button', { name: 'Save', exact: true }).click();
     const passage = page.getByRole('region', { name: 'Passage with readers of its own' });
     await expect(passage.getByRole('button', { name: /Who can see this passage/ })).toContainText(
       'and the GMs',

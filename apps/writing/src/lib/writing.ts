@@ -1727,48 +1727,53 @@ async function manuscript(
       const tell = (kind: 'ok' | 'error', title: string) => {
         shell?.toast({ kind, title });
       };
-      const own = () =>
-        historyPlace(shown, {
-          tenant,
-          information: informationId,
-          title: heading.textContent ?? 'this part',
-          current: () => editor.read(),
-          restore: restoreTexts,
-          load: (payloads, title) => {
-            loadVersion(payloads, title);
-            leave();
-          },
-          tell,
-        });
+      const part = partName();
       const views = [...passageViews.values()];
-      const shown = element('div');
-      if (!views.length) {
-        place.replaceChildren(shown);
-        return own();
+      // A passage keeps versions of its own: History shows the part's text or one passage's,
+      // chosen first among its picks (ADR 0546).
+      const which = views.length ? element('select', '', 'text-input') : undefined;
+      if (which) {
+        which.dataset.fk = 'history-text';
+        which.append(new Option('The part’s own text', ''));
+        for (const [n, view] of views.entries())
+          which.append(
+            new Option(
+              `Passage ${n + 1}, ${view.readers()?.words ?? 'readers of its own'}`,
+              view.id,
+            ),
+          );
       }
-      // A passage keeps versions of its own: History shows the part's text or one passage's
-      // (ADR 0546).
-      const which = element('select', '', 'text-input');
-      which.setAttribute('aria-label', 'Whose history');
-      which.append(new Option('The part’s own text', ''));
-      for (const [n, view] of views.entries())
-        which.append(
-          new Option(`Passage ${n + 1}, ${view.readers()?.words ?? 'readers of its own'}`, view.id),
-        );
       const show = () => {
-        const view = passageViews.get(which.value);
-        if (!view) return own();
-        return historyPlace(shown, {
-          tenant,
-          information: view.id,
-          title: `passage ${views.indexOf(view) + 1}`,
-          current: () => structuredClone(view.payloads()),
-          restore: restoreTexts,
-          tell,
-        });
+        const view = which ? passageViews.get(which.value) : undefined;
+        // The picker is drawn again with each History, and keeps its focus.
+        const refocus = document.activeElement === which;
+        const shown = view
+          ? historyPlace(place, {
+              tenant,
+              information: view.id,
+              title: `${part}, passage ${views.indexOf(view) + 1}`,
+              current: () => structuredClone(view.payloads()),
+              restore: restoreTexts,
+              tell,
+              texts: which,
+            })
+          : historyPlace(place, {
+              tenant,
+              information: informationId,
+              title: part,
+              current: () => editor.read(),
+              restore: restoreTexts,
+              load: (payloads, title) => {
+                loadVersion(payloads, title);
+                leave();
+              },
+              tell,
+              texts: which,
+            });
+        if (refocus) which?.focus();
+        return shown;
       };
-      which.addEventListener('change', () => void show());
-      place.replaceChildren(which, shown);
+      which?.addEventListener('change', () => void show());
       return show();
     },
     texts: () => [

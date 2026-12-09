@@ -20,6 +20,9 @@ export type HistoryHooks = {
   load?(payloads: DraftPayload[], title: string): void;
   /** Say what happened, as a quiet message or an error. */
   tell(kind: 'ok' | 'error', title: string): void;
+  /** Which text's history this is, where the part has passages of its own: shown first among
+   * the picks, labelled Text. */
+  texts?: HTMLSelectElement;
 };
 
 const NOW = 'now';
@@ -87,6 +90,7 @@ export async function historyPlace(host: HTMLElement, hooks: HistoryHooks) {
     label.append(select);
     return label;
   };
+  if (hooks.texts) picks.append(pickLabel('Text', hooks.texts));
   picks.append(pickLabel('Compare', older), pickLabel('with', newer));
   const acts = el('div', '', 'row history-acts');
   const restore = el('button', 'Restore the selected words', 'btn btn-secondary');
