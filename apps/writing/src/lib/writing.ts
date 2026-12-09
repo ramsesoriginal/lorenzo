@@ -294,9 +294,26 @@ const editorOf = (tenant: string, information: string) =>
     ),
   );
 
-/** Start the reads that opening the part `id` will make. */
-function warmPart(tenant: string, id: string) {
-  void outlineOf(tenant, id).catch(() => {});
+/** A Scene as its own page checks it: whether this writer may write in it. */
+const sceneOf = (tenant: string, scene: string) =>
+  sharedRead(`scene:${tenant}:${scene}`, async () =>
+    unwrap(
+      await client.GET('/tenants/{tenant_id}/scenes/{scene_id}', {
+        params: { path: { tenant_id: tenant, scene_id: scene } },
+      }),
+    ),
+  );
+
+/** Start the reads that opening the part `id` will make: for a telling written in its Scene's
+ * text, the Scene's too, as soon as the telling says which. */
+function warmPart(tenant: string, id: string, telling = false) {
+  void outlineOf(tenant, id)
+    .then((outline) => {
+      if (outline.uses_scene_manuscript && outline.scene_id && !telling)
+        warmPart(tenant, outline.scene_id, true);
+      if (outline.kind === 'scene') void sceneOf(tenant, id).catch(() => {});
+    })
+    .catch(() => {});
   void entityOf(tenant, id)
     .then(({ entity }) => {
       const text = entity.information.find((i) => i.type === 'manuscript');
@@ -305,6 +322,9 @@ function warmPart(tenant: string, id: string) {
     .catch(() => {});
 }
 
+/** A telling of a Scene in a work, which writes in the Scene's own text (ADR 0536). */
+type Telling = { id: string; scene: string };
+
 async function manuscript(
   host: HTMLElement,
   account: string,
@@ -312,18 +332,17 @@ async function manuscript(
   entry: string,
   shell: ReturnType<typeof bindShell>,
   page: PageHooks,
+  telling?: Telling,
 ): Promise<Mounted | null> {
+  // The part of the work the page shows: the telling, for a Scene told in it.
+  const part = telling?.id ?? entry;
   const path = { tenant_id: tenant, entity_id: entry };
 
   // Read together: each is a round trip before the text can show. The text itself is asked for
-  // as soon as the entry names it, alongside the outline.
+  // as soon as the entry names it, alongside the outline, and a telling's Scene as soon as its
+  // outline names it.
+  warmPart(tenant, entry, Boolean(telling));
   const entityRead = entityOf(tenant, entry);
-  void entityRead
-    .then(({ entity: found }) => {
-      const text = found.information.find((i) => i.type === 'manuscript');
-      if (text) void editorOf(tenant, text.id).catch(() => {});
-    })
-    .catch(() => {});
   const [{ entity, etag: entityEtag }, writingEntry] = await Promise.all([
     entityRead,
     outlineOf(tenant, entry),
@@ -353,49 +372,13 @@ async function manuscript(
     }
     return null;
   }
-  if (writingEntry.uses_scene_manuscript) {
-    await compositionScreen(host, tenant, entry, true, { embedded: true });
-    const explanation = element('p', "This telling uses the Scene's shared manuscript.");
-    const action = button('Make independent', () => {
-      action.disabled = true;
-      void (async () => {
-        try {
-          await unwrap(
-            await client.POST('/tenants/{tenant_id}/writing/tellings/{id}/independent', {
-              params: {
-                path: { tenant_id: tenant, id: entry },
-                header: { 'if-match': writingEntry.version },
-              },
-            }),
-          );
-          await page.refresh();
-        } catch (error) {
-          explanation.textContent = message(error);
-          action.disabled = false;
-        }
-      })();
+  // A telling that uses its Scene's text is written here, in the Scene's text: the page says it
+  // is shared, and ⋯ makes it independent (the prototype's shared telling).
+  if (writingEntry.uses_scene_manuscript && writingEntry.scene_id && !telling)
+    return manuscript(host, account, tenant, writingEntry.scene_id, shell, page, {
+      id: entry,
+      scene: writingEntry.scene_id,
     });
-    host.append(explanation, action);
-    if (writingEntry.scene_id) {
-      const source = element('a', 'Edit shared Scene');
-      source.href = address(tenant, writingEntry.scene_id);
-      host.append(source);
-    }
-    const details = element('details');
-    details.append(element('summary', 'Details'));
-    const content = element('div', '', 'stack-tight');
-    details.append(content);
-    details.addEventListener('toggle', () => {
-      if (details.open && !content.children.length)
-        void writingDetails(content, tenant, entry, (version) => {
-          writingEntry.version = version;
-        }).catch((error) => {
-          content.textContent = message(error);
-        });
-    });
-    host.append(details);
-    return null;
-  }
   if (entity.kinds.includes('book')) {
     const book = await outlineOf(tenant, entry);
     const first = book.editions[0];
@@ -404,15 +387,13 @@ async function manuscript(
     return null;
   }
   if (writingEntry.kind === 'scene') {
-    const scene = await unwrap(
-      await client.GET('/tenants/{tenant_id}/scenes/{scene_id}', {
-        params: { path: { tenant_id: tenant, scene_id: entry } },
-      }),
-    );
+    const scene = await sceneOf(tenant, entry);
     if (!scene.can_manage)
       throw new LorenzoApiError('This manuscript is not available for editing.', 403);
   }
-  const scene = entity;
+  // The name shown, and renamed, is the part's: a telling has its own.
+  const own = telling ? await entityOf(tenant, telling.id) : { entity, etag: entityEtag };
+  const scene = own.entity;
 
   let info = entity.information.find((i) => i.type === 'manuscript');
 
@@ -521,7 +502,7 @@ async function manuscript(
       void writingDetails(
         worldDetails,
         tenant,
-        entry,
+        part,
         undefined,
         () =>
           editor
@@ -538,14 +519,14 @@ async function manuscript(
   title.maxLength = 300;
   title.setAttribute('aria-label', 'Draft title');
 
-  let sceneVersion = entityEtag;
+  let sceneVersion = own.etag;
 
   /** Rename the work: the title in its Details and the one in its head both come here. */
   const saveTitle = async (name: string) => {
     try {
       const result = await client.PATCH('/tenants/{tenant_id}/entities/{entity_id}', {
         params: {
-          path: { tenant_id: tenant, entity_id: entry },
+          path: { tenant_id: tenant, entity_id: part },
           header: { 'if-match': sceneVersion },
         },
         body: { name: name.trim() || 'Untitled' },
@@ -669,7 +650,21 @@ async function manuscript(
   if (number) meta.append(element('span', number), element('span', '·'), metaWords);
   else meta.append(metaWords);
   meta.lastElementChild?.previousElementSibling?.setAttribute('aria-hidden', 'true');
-  main.append(heading, meta, saveLine, warning, conflicts, area);
+  // A telling written in its Scene's text says so under its title (the prototype's shared line).
+  const shared = element('p', '', 'work-shared');
+  if (telling) {
+    const mark = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    mark.setAttribute('class', 'icon');
+    mark.setAttribute('aria-hidden', 'true');
+    use.setAttribute('href', `${BRANDING_CSS_URL}/icons.svg#icon-kind-telling`);
+    mark.append(use);
+    shared.append(
+      mark,
+      element('span', 'Shared: edits here change every place that uses this Scene.'),
+    );
+  }
+  main.append(heading, meta, ...(telling ? [shared] : []), saveLine, warning, conflicts, area);
   const frame = element('div', '', 'work-frame');
   frame.append(main, drawer);
   host.replaceChildren(frame);
@@ -701,10 +696,12 @@ async function manuscript(
   });
   tell();
   let lengthTimer: ReturnType<typeof setTimeout> | undefined;
-  const refreshCount = () => {
+  /** The part's length, said under its title and in the status bar: at once when the part is
+   * drawn, and a moment after typing stops while it is written in. */
+  const refreshCount = (now = false) => {
     count.refresh();
     clearTimeout(lengthTimer);
-    lengthTimer = setTimeout(() => {
+    const show = () => {
       const n = countSources(ownTexts());
       const words = `${n.toLocaleString()} ${n === 1 ? 'word' : 'words'}`;
       metaWords.textContent = words;
@@ -722,7 +719,9 @@ async function manuscript(
           },
         ],
       });
-    }, 400);
+    };
+    if (now) show();
+    else lengthTimer = setTimeout(show, 400);
   };
 
   let layout = savedLayout();
@@ -966,12 +965,12 @@ async function manuscript(
   };
   /** Put the blocks `to` on the page, if they are still `from`; refuses when they are not. */
   const putBlocks = async (from: DraftPayload[], to: DraftPayload[]) => {
-    const part = parts.get(entry);
-    if (!part || shapeOf(part.read()) !== shapeOf(from)) throw new Refused();
+    const shown = parts.get(part);
+    if (!shown || shapeOf(shown.read()) !== shapeOf(from)) throw new Refused();
     // The blocks as `to` has them, each kept as it is now where it is still there (its saved
     // version is the one the next save checks against), with the text `to` gives it.
-    const now = part.read();
-    part.put(
+    const now = shown.read();
+    shown.put(
       structuredClone(
         to.map((p) => {
           const kept = now.find((c) => c.id === p.id);
@@ -991,7 +990,7 @@ async function manuscript(
   const blockStep = (title: string, before: DraftPayload[], after: DraftPayload[]) =>
     page.step({
       title,
-      part: entry,
+      part,
       undo: () => putBlocks(after, before),
       redo: () => putBlocks(before, after),
     });
@@ -1034,7 +1033,7 @@ async function manuscript(
     steps.silent(() => put(false));
     page.step({
       title,
-      part: entry,
+      part,
       undo: async () => put(true),
       redo: async () => put(false),
     });
@@ -1388,7 +1387,7 @@ async function manuscript(
 
     area.replaceChildren(editor.element);
     sessionGoal.rebase();
-    refreshCount();
+    refreshCount(true);
     observed = fingerprint(editor.read());
     resync();
   }
@@ -1455,7 +1454,7 @@ async function manuscript(
     if (!payload) return;
     const before = known.get(payload) ?? '';
     known.set(payload, text.value);
-    steps.typed({ part: entry, payload, before, after: text.value, text: () => textOf(payload) });
+    steps.typed({ part, payload, before, after: text.value, text: () => textOf(payload) });
   });
   area.addEventListener(
     'keydown',
@@ -1480,7 +1479,7 @@ async function manuscript(
       changed();
     },
   };
-  parts.set(entry, self);
+  parts.set(part, self);
 
   function conflict() {
     blocked = true;
@@ -1700,6 +1699,28 @@ async function manuscript(
   window.addEventListener('pagehide', stop, { once: true, signal: off.signal });
   window.addEventListener('lorenzo:sign-out', stop, { once: true, signal: off.signal });
 
+  /** The telling gets a text of its own, a copy of the Scene's as it is now, and shows it. */
+  const makeIndependent = async (of: Telling) => {
+    try {
+      await settle();
+      // As it is now: its Details may have changed it since the page read it.
+      const now = await unwrap(
+        await client.GET('/tenants/{tenant_id}/writing/entries/{id}', {
+          params: { path: { tenant_id: tenant, id: of.id } },
+        }),
+      );
+      await unwrap(
+        await client.POST('/tenants/{tenant_id}/writing/tellings/{id}/independent', {
+          params: { path: { tenant_id: tenant, id: of.id }, header: { 'if-match': now.version } },
+        }),
+      );
+      await page.refresh();
+      shell?.toast({ kind: 'ok', title: 'This telling has a text of its own now' });
+    } catch (error) {
+      shell?.toast({ kind: 'error', title: message(error) });
+    }
+  };
+
   /** Show the source, or formatted while typing again; remembered for the account (ADR 0538). */
   const toggleSource = () => {
     layout = layout === 'source' ? 'live' : 'source';
@@ -1719,7 +1740,7 @@ async function manuscript(
       off.abort();
       watcher.disconnect();
       bar.destroy();
-      if (parts.get(entry) === self) parts.delete(entry);
+      if (parts.get(part) === self) parts.delete(part);
     },
     menu: () => ({
       view: [
@@ -1756,6 +1777,15 @@ async function manuscript(
         },
       ],
       work: [
+        ...(telling
+          ? [
+              {
+                label: 'Make an independent copy',
+                icon: 'fork',
+                run: () => void makeIndependent(telling),
+              },
+            ]
+          : []),
         {
           label: 'Export…',
           icon: 'export',
@@ -1775,6 +1805,15 @@ async function manuscript(
             ),
         },
         { label: 'Save now', icon: 'save', run: () => void save() },
+        ...(telling
+          ? [
+              {
+                label: 'Open the Scene on its own',
+                icon: 'kind-scene',
+                run: () => location.assign(address(tenant, telling.scene)),
+              },
+            ]
+          : []),
       ],
     }),
     details: () => showDetails(drawer.dataset.open !== 'true'),

@@ -648,27 +648,48 @@ test('reusing a Scene keeps tellings independent and supports a viewpoint biogra
       await expect(railRow(page, 'Across the water')).toHaveCount(n + 1);
     }
     await railRow(page, 'Across the water').first().click();
-    await expect(page.locator('article')).toContainText('The river remembers.');
-    // A telling that uses the Scene's manuscript has its Details on the page, not in a drawer.
-    await page.getByText('Details', { exact: true }).click();
+    // A telling that uses the Scene's text is written here, in the Scene's own text, and says so.
+    await expect(text).toHaveValue('The river remembers.');
+    await expect(page.locator('.work-shared')).toHaveText(
+      'Shared: edits here change every place that uses this Scene.',
+    );
+    await text.fill('The river remembers all.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    // The other telling, drawn in its place, shows the same text.
+    const drawing = page.locator('.work-body[aria-busy]');
+    await railRow(page, 'Across the water').last().click();
+    await expect(railRow(page, 'Across the water').last()).toHaveAttribute('aria-current', 'page');
+    await expect(drawing).toHaveCount(0);
+    await expect(text).toHaveValue('The river remembers all.');
+    await railRow(page, 'Across the water').first().click();
+    await expect(railRow(page, 'Across the water').first()).toHaveAttribute('aria-current', 'page');
+    await expect(drawing).toHaveCount(0);
+    await expect(text).toHaveValue('The river remembers all.');
+    // Its Details are the telling's own: its viewpoint.
+    await openDetails(page);
+    await page
+      .getByRole('complementary', { name: 'Details' })
+      .getByText('Details', { exact: true })
+      .click();
     await page.getByText('Viewpoint', { exact: true }).click();
     await page.getByLabel('Viewpoint', { exact: true }).fill('Ferryman');
     await page.getByRole('button', { name: 'Find viewpoint', exact: true }).click();
     await page.getByRole('button', { name: 'Ferryman', exact: true }).click();
     await expect(page.getByText('Viewpoint: Ferryman', { exact: true })).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('telling-desktop.png'), fullPage: true });
-    await page.getByRole('button', { name: 'Make independent', exact: true }).click();
-    await expect(text).toHaveValue('The river remembers.');
+    await more(page, 'Make an independent copy');
+    await expect(page.locator('.work-shared')).toHaveCount(0);
+    await expect(text).toHaveValue('The river remembers all.');
     await text.fill('The ferryman remembers.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     await page.goto(`/?tenant=${tenant.id}&entry=${edition}&view=read`);
     await expect(page.locator('article')).toHaveText(
-      /The ferryman remembers.*The river remembers/s,
+      /The ferryman remembers.*The river remembers all/s,
     );
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: test.info().outputPath('tellings-phone.png'), fullPage: true });
     await page.goto(`/?tenant=${tenant.id}&entry=${sceneId}`);
-    await expect(text).toHaveValue('The river remembers.');
+    await expect(text).toHaveValue('The river remembers all.');
     await page.setViewportSize({ width: 390, height: 844 });
     expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
       [],
@@ -1209,8 +1230,10 @@ test('extract a reusable Scene and make its second telling independent', async (
     await placeHere(page, 'scene', 'At the crossing');
     await expect(railRow(page, 'At the crossing')).toHaveCount(2);
     await railRow(page, 'At the crossing').last().click();
-    await expect(page.locator('article')).toContainText('The river remembers.');
-    await page.getByRole('button', { name: 'Make independent', exact: true }).click();
+    await expect(page.locator('.work-shared')).toBeVisible();
+    await expect(manuscript).toHaveValue(prose);
+    await more(page, 'Make an independent copy');
+    await expect(page.locator('.work-shared')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Block options' }).last()).toBeVisible();
     await expect(manuscript).toHaveValue(prose);
     await manuscript.fill('The ferryman remembers.');
@@ -4466,11 +4489,22 @@ test('the Scenes placed in a Chapter are rearranged on its page: by keys, by ⋯
     await addChapter(page, 'One');
     for (const name of ['Dawn', 'Noon', 'Dusk']) {
       await placeHere(page, 'scene', name);
-      await expect(railRow(page, name)).toBeVisible();
+      // Said once the page is drawn again with it.
+      await expect(
+        page
+          .getByRole('status')
+          .filter({ hasText: `Placed “${name}”` })
+          .first(),
+      ).toBeVisible({ timeout: 20000 });
     }
     const parts = page.locator('.work-part .grow');
-    const order = async (names: string[]) => {
-      await expect(parts).toHaveText(names);
+    // Each move is said once the page is drawn again with it, and the next waits for that.
+    const order = async (names: string[], said?: string) => {
+      if (said)
+        await expect(page.getByRole('status').filter({ hasText: said }).first()).toBeVisible({
+          timeout: 15000,
+        });
+      await expect(parts).toHaveText(names, { timeout: 15000 });
       await expect(railNames(page, 3)).toHaveText(names);
     };
     await order(['Dawn', 'Noon', 'Dusk']);
@@ -4479,13 +4513,13 @@ test('the Scenes placed in a Chapter are rearranged on its page: by keys, by ⋯
     const dawn = page.locator('.work-part').filter({ hasText: 'Dawn' });
     await dawn.focus();
     await page.keyboard.press('Alt+ArrowDown');
-    await order(['Noon', 'Dawn', 'Dusk']);
+    await order(['Noon', 'Dawn', 'Dusk'], 'Moved “Dawn” down');
     await expect(page.locator('.work-part').filter({ hasText: 'Dawn' })).toBeFocused();
 
     // ⋯ has the rail's menu.
     await page.getByRole('button', { name: 'More for “Dusk”' }).click();
     await page.getByRole('menuitem', { name: /^Move up/ }).click();
-    await order(['Noon', 'Dusk', 'Dawn']);
+    await order(['Noon', 'Dusk', 'Dawn'], 'Moved “Dusk” up');
 
     // Dragged, before another: in a window where the toasts are below the list.
     await page.setViewportSize({ width: 1280, height: 1400 });
@@ -4495,7 +4529,7 @@ test('the Scenes placed in a Chapter are rearranged on its page: by keys, by ⋯
       page.locator('.work-part').filter({ hasText: 'Noon' }),
       'top',
     );
-    await order(['Dawn', 'Noon', 'Dusk']);
+    await order(['Dawn', 'Noon', 'Dusk'], 'Moved “Dawn”');
     await page.reload();
     await order(['Dawn', 'Noon', 'Dusk']);
     expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(

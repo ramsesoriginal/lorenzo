@@ -438,6 +438,9 @@ export async function workPage(
           el('span', `${words.toLocaleString()} ${words === 1 ? 'word' : 'words'}`, 'w'),
         );
         row.addEventListener('click', () => void open(id));
+        // Read ahead under the pointer or with the focus, as the rail's rows do.
+        row.addEventListener('pointerenter', () => options.warm?.(id));
+        row.addEventListener('focus', () => options.warm?.(id));
         // Here as in the rail: Alt and the arrows move it among the others, ⋯ has the rail's
         // menu, and dragged it goes before or after another, or onto a row of the rail.
         const here: FocusPlace = { kind: 'key', key: `part-${id}` };

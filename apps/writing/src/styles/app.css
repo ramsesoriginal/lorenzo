@@ -1007,6 +1007,22 @@ dialog.ask-marked::backdrop {
   background: transparent;
 }
 
+/* A telling written in its Scene's text: a hatched rule on the left, with an icon and a word (the
+   prototype's shared line). */
+.work-shared {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+  margin: 0 0 var(--space-2);
+  padding-inline-start: var(--space-2h);
+  background:
+    repeating-linear-gradient(135deg, var(--border-strong) 0 2px, transparent 2px 5px) left / 4px
+    100% no-repeat;
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+}
+
 /* Add, quiet, under the text. */
 .work-text [data-gap] {
   align-self: flex-start;
