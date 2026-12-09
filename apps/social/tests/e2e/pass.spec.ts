@@ -71,16 +71,23 @@ async function everything() {
 /**
  * Axe, once what is fading in has finished: a form or a panel that is still appearing blends its
  * colours with what is behind it, and axe would measure those instead of the ones it ends with.
+ * A transition starts on the frame after the click or the class that causes it, so a single look
+ * at what is running can come first and miss it: look again after two frames, until a look finds
+ * nothing running.
  */
 async function axe(page: Page) {
-  await page.evaluate(() =>
-    Promise.all(
+  await page.evaluate(async () => {
+    const running = () =>
       document
         .getAnimations()
-        .filter((a) => a.effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY)
-        .map((a) => a.finished.catch(() => undefined)),
-    ),
-  );
+        .filter((a) => a.effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY);
+    for (let looks = 0; looks < 10; looks++) {
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const now = running();
+      if (now.length === 0) return;
+      await Promise.all(now.map((a) => a.finished.catch(() => undefined)));
+    }
+  });
   return (await new AxeBuilder({ page }).analyze()).violations;
 }
 
@@ -88,6 +95,9 @@ for (const theme of ['light', 'dark'] as const) {
   test(`every page has no axe violations in ${theme}, with its dialogs and panel open`, async ({
     browser,
   }) => {
+    // Nine pages and four states in one test: it takes about 28 s, so the default 30 s is a coin
+    // flip on a busy runner.
+    test.setTimeout(90_000);
     const { w, pages } = await everything();
     const page = await signedIn(browser, w.subject, theme);
     for (const [name, url] of pages) {

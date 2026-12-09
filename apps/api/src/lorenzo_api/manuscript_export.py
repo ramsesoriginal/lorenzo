@@ -12,11 +12,14 @@ from fastapi import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
+from lorenzo_api.campaign_access import is_tenant_author
 from lorenzo_api.chapter_numbering import projection
 from lorenzo_api.dependencies import CurrentUser
 from lorenzo_api.exceptions import ManuscriptExportError
 from lorenzo_api.manuscript_contents import contents_tree, visible_contents
+from lorenzo_api.manuscript_passages import PASSAGE
 from lorenzo_api.models import (
     Entity,
     Information,
@@ -47,6 +50,24 @@ class ExportPayload(BaseModel):
     sha256: str
 
 
+class ExportPassageReaders(BaseModel):
+    """Who a passage's own audience names, for an Author's export: everyone, and the characters,
+    groups and players its Knowledge rows name (ADR 0546)."""
+
+    everyone: bool
+    entries: list[uuid.UUID] = Field(default_factory=list)
+    players: list[uuid.UUID] = Field(default_factory=list)
+
+
+class ExportPassage(BaseModel):
+    """A restricted passage of an entry: its place is its element in `elements`, its blocks are
+    that element's `payloads`. `readers` is given to an Author only (ADR 0546)."""
+
+    id: uuid.UUID
+    title: str
+    readers: ExportPassageReaders | None = None
+
+
 class ExportEntry(BaseModel):
     id: uuid.UUID
     name: str
@@ -61,6 +82,7 @@ class ExportEntry(BaseModel):
     numbering: dict[str, Any] | None = None
     contents_settings: dict[str, Any] | None = None
     contents: list[dict[str, Any]] | None = None
+    passages: list[ExportPassage] = Field(default_factory=list)
 
 
 class ExportSnapshot(BaseModel):
@@ -122,11 +144,19 @@ async def ordinary_entries(
                     tasks.append((element.id, None))
     for id, entry in loaded.items():
         if id not in whole:
-            entry.elements = [
-                item
-                for item in entry.elements
-                if item.kind == "payload" and item.id in selected[id]
-            ]
+            # A Carrier's coverage selects blocks; a block of a passage is kept only for those who
+            # read the passage, which is who the entry's read already gave it to (ADR 0546).
+            kept: list[Element] = []
+            for item in entry.elements:
+                if item.kind == "payload" and item.id in selected[id]:
+                    kept.append(item)
+                elif item.kind == "passage" and selected[id] & set(item.payloads):
+                    kept.append(
+                        item.model_copy(
+                            update={"payloads": [p for p in item.payloads if p in selected[id]]}
+                        )
+                    )
+            entry.elements = kept
         if entry.kind in {"edition", "chapter"} and not entry.joined:
             numbers = await read_numbering(session, tenant, id, user, Response())
             entry.number = numbers.labels.get(id)
@@ -210,6 +240,53 @@ async def review_entries(
     return entries
 
 
+async def describe_passages(
+    session: AsyncSession, tenant: uuid.UUID, entries: list[ExportEntry], user: CurrentUser
+) -> None:
+    """The manifest names each passage the export holds, and, for an Author, its readers, so that
+    an import can make it again (ADR 0546). Only passages the exporter reads are in `elements`."""
+    ids = {el.id for entry in entries for el in entry.elements if el.kind == "passage"}
+    if not ids:
+        return
+    infos = {
+        info.id: info
+        for info in await session.scalars(
+            select(Information)
+            .where(Information.tenant_id == tenant, Information.id.in_(ids))
+            .options(selectinload(Information.knowledge_links))
+        )
+    }
+    author = await is_tenant_author(session, tenant_id=tenant, user_id=user.id)
+    for entry in entries:
+        entry.passages = [
+            ExportPassage(
+                id=el.id,
+                title=infos[el.id].title,
+                readers=ExportPassageReaders(
+                    everyone=infos[el.id].is_public,
+                    entries=sorted(
+                        {
+                            k.knower_entity_id
+                            for k in infos[el.id].knowledge_links
+                            if k.knower_entity_id is not None
+                        }
+                    ),
+                    players=sorted(
+                        {
+                            k.knower_player_id
+                            for k in infos[el.id].knowledge_links
+                            if k.knower_player_id is not None
+                        }
+                    ),
+                )
+                if author
+                else None,
+            )
+            for el in entry.elements
+            if el.kind == "passage" and el.id in infos
+        ]
+
+
 def check_occurrences(snapshot: ExportSnapshot) -> dict[uuid.UUID, int]:
     entries = {entry.id: entry for entry in snapshot.entries}
     path: set[uuid.UUID] = set()
@@ -238,6 +315,12 @@ def check_occurrences(snapshot: ExportSnapshot) -> dict[uuid.UUID, int]:
                 count += 1
                 if count > MAX_OCCURRENCES:
                     raise too_large()
+            elif element.kind == "passage":
+                for block in element.payloads:
+                    payload_counts[block] = payload_counts.get(block, 0) + 1
+                    count += 1
+                    if count > MAX_OCCURRENCES:
+                        raise too_large()
             elif element.kind == "coverage" and element.target_id:
                 tasks.append((element.target_id, element.payload_id, False))
             elif element.kind in {"chapter", "scene_telling"}:
@@ -253,7 +336,14 @@ async def assemble(
     snapshot = ExportSnapshot(root_id=root, entries=entries)
     occurrences = check_occurrences(snapshot)
     entry_ids = {entry.id for entry in entries}
-    payload_ids = {el.id for entry in entries for el in entry.elements if el.kind == "payload"}
+    payload_ids = {el.id for entry in entries for el in entry.elements if el.kind == "payload"} | {
+        block
+        for entry in entries
+        for el in entry.elements
+        if el.kind == "passage"
+        for block in el.payloads
+    }
+    await describe_passages(session, tenant, entries, user)
     for model, field in (
         (ManuscriptNumbering, "numbering"),
         (ManuscriptContents, "contents_settings"),
@@ -291,7 +381,7 @@ async def assemble(
         .where(
             Payload.tenant_id == tenant,
             Information.tenant_id == tenant,
-            Information.type == "manuscript",
+            Information.type.in_(("manuscript", PASSAGE)),
             Payload.id.in_(payload_ids),
         )
         .order_by(Payload.id)
@@ -372,6 +462,8 @@ def source_archive(snapshot: ExportSnapshot) -> bytes:
                 "picture files retain their original bytes.\n"
                 "Follow entry elements in order; "
                 "coverage may repeat an entry or select one payload.\n"
+                "A passage element holds its own payloads, in order; "
+                "the entry's passages list names it.\n"
                 "Notes, private material you cannot read, "
                 "history and unsent drafts are not included.\n"
                 "This is manuscript source, not a library backup. An importer is not provided.\n"

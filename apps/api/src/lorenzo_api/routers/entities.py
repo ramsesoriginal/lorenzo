@@ -1417,6 +1417,11 @@ async def require_singleton_type_free(
     `exclude_information_id` is the row being PATCHed, which may keep its
     own type.
     """
+    if type_ == "manuscript_passage":
+        # A passage has a place in its entry's outline; Writing makes one there (ADR 0546).
+        raise InvalidKindRequestError(
+            detail="Make a restricted passage from the text of a Chapter or Scene."
+        )
     if type_ == "manuscript":
         from lorenzo_api.manuscript_redirects import require_unjoined
 
@@ -1917,7 +1922,7 @@ async def authorize_information_edit(
     await authorize_entity_write(
         session, tenant_id=tenant_id, user=user, entity_id=information.entity_id
     )
-    if information.type == "manuscript" and not history_read:
+    if information.type in {"manuscript", "manuscript_passage"} and not history_read:
         from lorenzo_api.manuscript_redirects import require_unjoined
 
         await require_unjoined(session, information.entity_id)

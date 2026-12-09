@@ -105,6 +105,19 @@ export function exportArticle(snapshot: ExportSnapshot) {
       section.append(nav);
     }
     for (const element of [...entry.elements].reverse()) {
+      // A passage the exporter reads is printed in its place, as the rest of the text (ADR 0546).
+      if (element.kind === 'passage') {
+        for (const block of [...(element.payloads ?? [])].reverse())
+          if (!part.selected || block === part.selected)
+            pending.push({
+              kind: 'payload',
+              id: block,
+              parent: section,
+              scope: part.scope,
+              depth: part.depth,
+            });
+        continue;
+      }
       if (part.selected && element.id !== part.selected) continue;
       if (element.kind === 'payload')
         pending.push({

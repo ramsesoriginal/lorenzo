@@ -42,6 +42,13 @@ export function exportParts(snapshot: ExportSnapshot): Part[] {
     if (entry.joined)
       parts.push({ kind: 'text', content: 'This section was joined to another section.' });
     for (const element of [...entry.elements].reverse()) {
+      // A passage the exporter reads is written in its place, as the rest of the text (ADR 0546).
+      if (element.kind === 'passage') {
+        for (const block of [...(element.payloads ?? [])].reverse())
+          if (!task.selected || block === task.selected)
+            pending.push({ kind: 'payload', id: block, depth: task.depth });
+        continue;
+      }
       if (task.selected && element.id !== task.selected) continue;
       if (element.kind === 'payload')
         pending.push({ kind: 'payload', id: element.id, depth: task.depth });

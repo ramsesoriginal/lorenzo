@@ -103,6 +103,8 @@ from lorenzo_api.models import (
     ManuscriptJoin,
     ManuscriptMove,
     ManuscriptNumbering,
+    ManuscriptPassage,
+    ManuscriptPassageChange,
     ManuscriptPlacement,
     ManuscriptRedirect,
     ManuscriptRepositoryUpdate,
@@ -341,6 +343,8 @@ REGISTRY: tuple[CopyableTable, ...] = (
     _rows(PayloadDocument, "payload_document", carried_by="payload"),
     _rows(ManuscriptRedirect, "manuscript_redirect", carried_by="entity"),
     _rows(ManuscriptPlacement, "manuscript_placement", counted_on_purge=True),
+    # A restricted passage's place, carried by its Information (ADR 0546).
+    _rows(ManuscriptPassage, "manuscript_passage", carried_by="information"),
     _rows(CarrierCoverage, "carrier_coverage", counted_on_purge=True),
     _rows(Knowledge, "knowledge", counted_on_purge=True),
     # ADR 0550: links between two information rows, after both.
@@ -403,6 +407,7 @@ REGISTRY: tuple[CopyableTable, ...] = (
     CopyableTable("manuscript_move", ManuscriptMove, False, "none"),
     CopyableTable("manuscript_repository_update", ManuscriptRepositoryUpdate, False, "none"),
     CopyableTable("manuscript_split", ManuscriptSplit, False, "none"),
+    CopyableTable("manuscript_passage_change", ManuscriptPassageChange, False, "none"),
     CopyableTable("manuscript_extraction", ManuscriptExtraction, False, "none"),
     CopyableTable("manuscript_scene_extraction", ManuscriptSceneExtraction, False, "none"),
     CopyableTable("manuscript_revision", ManuscriptRevision, False, "none"),

@@ -1137,6 +1137,7 @@ class Kind10(StrEnum):
     chapter = "chapter"
     scene_telling = "scene_telling"
     coverage = "coverage"
+    passage = "passage"
 
 
 class Element(BaseModel):
@@ -1145,6 +1146,7 @@ class Element(BaseModel):
     name: str | None = Field(None, title="Name")
     target_id: UUID | None = Field(None, title="Target Id")
     payload_id: UUID | None = Field(None, title="Payload Id")
+    payloads: list[UUID] | None = Field([], title="Payloads")
 
 
 class EntityChangeOut(BaseModel):
@@ -1365,6 +1367,12 @@ class EventSummary(BaseModel):
     order_basis: OrderBasis | None = Field(None, title="Order Basis")
     dates: list[str] | None = Field(None, title="Dates")
     participants: list[str] | None = Field(None, title="Participants")
+
+
+class ExportPassageReaders(BaseModel):
+    everyone: bool = Field(..., title="Everyone")
+    entries: list[UUID] | None = Field(None, title="Entries")
+    players: list[UUID] | None = Field(None, title="Players")
 
 
 class Kind18(StrEnum):
@@ -2081,6 +2089,18 @@ class MakeCurrentRequest(BaseModel):
     acknowledge_breaking: bool | None = Field(False, title="Acknowledge Breaking")
 
 
+class MakePassage(BaseModel):
+    passage_id: UUID = Field(
+        ..., description="The new passage's id, chosen by the client.", title="Passage Id"
+    )
+    payload_ids: list[UUID] = Field(
+        ...,
+        description="Blocks of the manuscript that follow one another, in the outline's order.",
+        min_length=1,
+        title="Payload Ids",
+    )
+
+
 class MakeProtectedRequest(BaseModel):
     label: constr(min_length=1, max_length=80) | None = Field(None, title="Label")
     notes: constr(max_length=4000) | None = Field(None, title="Notes")
@@ -2451,6 +2471,7 @@ class OutlineOrder(BaseModel):
 class OutlineText(BaseModel):
     payload_id: UUID = Field(..., title="Payload Id")
     content: str = Field(..., title="Content")
+    passage_id: UUID | None = Field(None, title="Passage Id")
 
 
 class PageAdminUserOut(BaseModel):
@@ -2698,6 +2719,20 @@ class ParticipantOut(BaseModel):
     being_entity_id: UUID = Field(..., title="Being Entity Id")
     name: str = Field(..., title="Name")
     slug: str | None = Field(None, title="Slug")
+
+
+class PassageChange(BaseModel):
+    operation_id: UUID = Field(..., title="Operation Id")
+    entry_id: UUID = Field(..., title="Entry Id")
+    passage_id: UUID = Field(..., title="Passage Id")
+    payload_ids: list[UUID] = Field(
+        ..., description="The passage's blocks, in order.", title="Payload Ids"
+    )
+    version: str = Field(
+        ...,
+        description="The entry's version, for the next save or undo (ADR 0543).",
+        title="Version",
+    )
 
 
 class PayloadDescriptionOut(BaseModel):
@@ -3611,6 +3646,10 @@ class ResolvedSlugOut(BaseModel):
     entity_id: UUID = Field(..., title="Entity Id")
     name: str = Field(..., title="Name")
     kinds: list[Kind39] = Field(..., title="Kinds")
+
+
+class ReturnPassage(BaseModel):
+    passage_id: UUID = Field(..., title="Passage Id")
 
 
 class Kind40(StrEnum):
@@ -5177,28 +5216,10 @@ class EventComparison(BaseModel):
     path: list[RelationshipOut] = Field(..., title="Path")
 
 
-class ExportEntry(BaseModel):
+class ExportPassage(BaseModel):
     id: UUID = Field(..., title="Id")
-    name: str = Field(..., title="Name")
-    kind: str = Field(..., title="Kind")
-    elements: list[Element] = Field(..., title="Elements")
-    scene_id: UUID | None = Field(None, title="Scene Id")
-    viewpoint_id: UUID | None = Field(None, title="Viewpoint Id")
-    uses_scene_manuscript: bool | None = Field(False, title="Uses Scene Manuscript")
-    joined: bool | None = Field(False, title="Joined")
-    joined_destination: JoinedDestination | None = None
-    number: str | None = Field(None, title="Number")
-    numbering: dict[str, Any] | None = Field(None, title="Numbering")
-    contents_settings: dict[str, Any] | None = Field(None, title="Contents Settings")
-    contents: list[dict[str, Any]] | None = Field(None, title="Contents")
-
-
-class ExportSnapshot(BaseModel):
-    format: Literal["lorenzo-writing/1"] = Field("lorenzo-writing/1", title="Format")
-    root_id: UUID = Field(..., title="Root Id")
-    version: str | None = Field("", title="Version")
-    entries: list[ExportEntry] = Field(..., title="Entries")
-    payloads: list[ExportPayload] | None = Field(None, title="Payloads")
+    title: str = Field(..., title="Title")
+    readers: ExportPassageReaders | None = None
 
 
 class FlipCheckOut(BaseModel):
@@ -6542,6 +6563,31 @@ class EntityStatWriteOut(BaseModel):
     children: list[EntitySummary] = Field(..., title="Children")
     previous: PreviousOwnStat
     warnings: list[FindingOut] | None = Field(None, title="Warnings")
+
+
+class ExportEntry(BaseModel):
+    id: UUID = Field(..., title="Id")
+    name: str = Field(..., title="Name")
+    kind: str = Field(..., title="Kind")
+    elements: list[Element] = Field(..., title="Elements")
+    scene_id: UUID | None = Field(None, title="Scene Id")
+    viewpoint_id: UUID | None = Field(None, title="Viewpoint Id")
+    uses_scene_manuscript: bool | None = Field(False, title="Uses Scene Manuscript")
+    joined: bool | None = Field(False, title="Joined")
+    joined_destination: JoinedDestination | None = None
+    number: str | None = Field(None, title="Number")
+    numbering: dict[str, Any] | None = Field(None, title="Numbering")
+    contents_settings: dict[str, Any] | None = Field(None, title="Contents Settings")
+    contents: list[dict[str, Any]] | None = Field(None, title="Contents")
+    passages: list[ExportPassage] | None = Field(None, title="Passages")
+
+
+class ExportSnapshot(BaseModel):
+    format: Literal["lorenzo-writing/1"] = Field("lorenzo-writing/1", title="Format")
+    root_id: UUID = Field(..., title="Root Id")
+    version: str | None = Field("", title="Version")
+    entries: list[ExportEntry] = Field(..., title="Entries")
+    payloads: list[ExportPayload] | None = Field(None, title="Payloads")
 
 
 class GrantsOut(BaseModel):

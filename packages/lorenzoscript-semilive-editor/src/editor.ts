@@ -27,12 +27,21 @@ export type LiveOptions = EditorOptions & {
 };
 type Options = LiveOptions;
 
+/** The formatted editor: an Editor whose blocks can also be moved past each other. */
+export type LiveEditor = Editor & {
+  /**
+   * Move the block shown at `index` past the next block in a direction, footnote definitions
+   * aside. False, and nothing changes, when there is none that way: the caller may move more.
+   */
+  moveBlock(index: number, by: -1 | 1): boolean;
+};
+
 const PROSE = new Set(['paragraph', 'heading']);
 const HEADING_LEVEL = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
 
 const HISTORY_TITLES = { undo: 'Undo', redo: 'Redo' } as const;
 
-export function createEditor(options: Options): Editor {
+export function createEditor(options: Options): LiveEditor {
   const { textarea, toolbar = DEFAULT_TOOLBAR, markup = 'caret' } = options;
   const toHtml = options.render ?? ((source: string) => renderScript(parse(source)));
   const doc = textarea.ownerDocument;
@@ -469,6 +478,46 @@ export function createEditor(options: Options): Editor {
     paint();
   }
 
+  function moveBlock(index: number, by: -1 | 1): boolean {
+    if (active) {
+      // What was typed may have split or joined blocks: read them again, keeping this one.
+      const from = segments[index]?.from;
+      segments = segmentsOf(source);
+      if (from !== undefined)
+        index = segments.findIndex(
+          (s) => s.type !== 'definition' && s.from <= from && from <= s.to,
+        );
+    }
+    const own = segments[index];
+    const other = nearest(index, by);
+    const next = other === null ? undefined : segments[other];
+    if (!own || own.type === 'definition' || !next) return false;
+    const [first, second] = by < 0 ? [next, own] : [own, next];
+    const caret = active?.index === index ? active.field.read().start : null;
+    remember();
+    grouping = false;
+    const a = source.slice(first.from, first.to);
+    const b = source.slice(second.from, second.to);
+    write(
+      source.slice(0, first.from) +
+        b +
+        source.slice(first.to, second.from) +
+        a +
+        source.slice(second.to),
+    );
+    // Where the moved block now starts: in the first block's place, or after what stood between.
+    const start = by < 0 ? first.from : first.from + b.length + (second.from - first.to);
+    if (caret !== null) openAt(start + caret);
+    else {
+      active = null;
+      segments = segmentsOf(source);
+      paint();
+      const moved = segments.findIndex((s) => s.from === start);
+      surface.querySelector<HTMLElement>(`[data-index="${moved}"]`)?.focus();
+    }
+    return true;
+  }
+
   /** Undo or redo across paragraphs. */
   function step(undo: boolean) {
     grouping = false;
@@ -509,6 +558,22 @@ export function createEditor(options: Options): Editor {
         : own.length;
     open(index, at);
   });
+  // Alt and an arrow move the block written in, or the one focused, past its neighbour. At the
+  // first or last block the keys go on to whatever holds the editor.
+  surface.addEventListener(
+    'keydown',
+    (e) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      const block = (e.target as Element).closest<HTMLElement>('.ls-block');
+      if (!block) return;
+      if (moveBlock(Number(block.dataset.index), e.key === 'ArrowUp' ? -1 : 1)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    },
+    true,
+  );
   surface.addEventListener('keydown', (e) => {
     const block = (e.target as Element).closest<HTMLElement>('.ls-block:not(.ls-block-open)');
     if (block && e.target === block && (e.key === 'Enter' || e.key === 'F2')) {
@@ -573,6 +638,7 @@ export function createEditor(options: Options): Editor {
 
   return {
     element: root,
+    moveBlock,
     focus() {
       if (active) active.field.focus();
       else addBlockAtEnd();
