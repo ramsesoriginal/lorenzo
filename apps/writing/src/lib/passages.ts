@@ -6,7 +6,7 @@ import { closeDialog, fadeOnDismiss, openDialog } from '@lorenzo/app-shell';
 import { client, LorenzoApiError, unwrap } from './api';
 import { splitAtOffset } from './blocks';
 import { type Audience, entryAudience } from './passages-pure';
-import { candidates } from './share';
+import { type Candidate, candidateRow, candidates } from './share';
 import type { Readers } from './share-words';
 import { readersInWords } from './share-words';
 
@@ -227,9 +227,8 @@ export async function paragraphsOf(
 }
 
 export type WhoChoice =
-  | { kind: 'readers'; readers: Readers }
-  | { kind: 'work' }
-  | { kind: 'cancel' };
+  /** `words`: who can see it, as a sentence goes on: "only GMs and Authors", "Mira and the GMs". */
+  { kind: 'readers'; readers: Readers; words: string } | { kind: 'work' } | { kind: 'cancel' };
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = '') => {
   const node = document.createElement(tag);
@@ -245,6 +244,8 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className 
  */
 export function whoCanSee(options: {
   tenant: string;
+  /** The part the passage stands in, by name. */
+  part: string;
   current: PassageReaders | null;
   workReaders: Readers | null;
 }): Promise<WhoChoice> {
@@ -252,10 +253,18 @@ export function whoCanSee(options: {
   return new Promise((resolve) => {
     const dialog = el('dialog', '', 'share-dialog');
     const form = el('form', '', 'stack-tight');
-    const heading = el('h2', 'Who can see this?');
+    const heading = el('h2', 'Who can see this passage');
     heading.id = `who-${crypto.randomUUID()}`;
     dialog.setAttribute('aria-labelledby', heading.id);
-    form.append(heading);
+    // What the choice means, before it is made (the prototype's words).
+    const intro = el(
+      'p',
+      `It stays in its place in “${options.part}”. Anyone else reads “${options.part}” without it, and nothing shows that it is missing.`,
+      'caption',
+    );
+    intro.id = `${heading.id}-intro`;
+    dialog.setAttribute('aria-describedby', intro.id);
+    form.append(heading, intro);
     const choices = el('fieldset', '', 'stack-tight share-choice');
     choices.append(el('legend', 'Who reads this passage'));
     const chosen = new Set([
@@ -323,7 +332,7 @@ export function whoCanSee(options: {
     const row = el('div', '', 'row');
     const cancel = el('button', 'Cancel', 'btn btn-secondary');
     cancel.type = 'button';
-    const done = el('button', 'Done', 'btn btn-primary');
+    const done = el('button', 'Save', 'btn btn-primary');
     done.type = 'submit';
     row.append(cancel, done);
     form.append(choices, people, alone, status, row);
@@ -336,26 +345,25 @@ export function whoCanSee(options: {
         const known = new Set(all.map((c) => c.id));
         const kept = [...chosen]
           .filter((id) => !known.has(id))
-          .map((id) => ({
-            id,
-            name: names.get(id) ?? 'someone',
-            kind: kinds.get(id) ?? ('entity' as const),
-          }));
+          .map(
+            (id): Candidate => ({
+              id,
+              name: names.get(id) ?? 'someone',
+              kind: kinds.get(id) ?? 'entity',
+              what: kinds.get(id) === 'player' ? 'Player' : 'Chosen before',
+            }),
+          );
         list.replaceChildren();
         for (const person of [...kept, ...all]) {
           kinds.set(person.id, person.kind);
-          names.set(person.id, person.name.replace(/ \((group|player)\)$/, ''));
-          const label = el('label', '', 'settings-check');
-          const box = el('input');
-          box.type = 'checkbox';
-          box.checked = chosen.has(person.id);
-          box.addEventListener('change', () => {
-            if (box.checked) chosen.add(person.id);
-            else chosen.delete(person.id);
-            sayAlone();
-          });
-          label.append(box, ` ${person.name}`);
-          list.append(label);
+          names.set(person.id, person.name);
+          list.append(
+            candidateRow(person, chosen.has(person.id), (on) => {
+              if (on) chosen.add(person.id);
+              else chosen.delete(person.id);
+              sayAlone();
+            }),
+          );
         }
         if (!list.childElementCount)
           list.append(el('p', 'No characters, groups or players yet.', 'caption'));
@@ -377,18 +385,18 @@ export function whoCanSee(options: {
         status.textContent = 'Choose at least one name, or GMs and Authors only.';
         return;
       }
+      const readers: Readers = {
+        is_public: false,
+        entity_ids: choice === 'some' ? [...chosen].filter((id) => kinds.get(id) !== 'player') : [],
+        player_ids: choice === 'some' ? [...chosen].filter((id) => kinds.get(id) === 'player') : [],
+      };
       answer =
         choice === 'work'
           ? { kind: 'work' }
           : {
               kind: 'readers',
-              readers: {
-                is_public: false,
-                entity_ids:
-                  choice === 'some' ? [...chosen].filter((id) => kinds.get(id) !== 'player') : [],
-                player_ids:
-                  choice === 'some' ? [...chosen].filter((id) => kinds.get(id) === 'player') : [],
-              },
+              readers,
+              words: choice === 'some' ? readersInWords(readers, names) : 'only GMs and Authors',
             };
       closeDialog(dialog);
     });

@@ -25,6 +25,9 @@ export type PassageView = {
   flush(): Promise<void>;
   /** Read who reads it again, for the badge. */
   reread(): Promise<void>;
+  /** Draw its texts again with the page's text editor, keeping what was written: the page's
+   * layout changed (formatted, or its source). */
+  remount(): void;
   destroy(): void;
 };
 
@@ -68,6 +71,7 @@ export function passageView(options: {
   let info: Information | null = null;
   let receipt: BundleReceipt = { id };
   const texts = new Map<string, TextEditor>();
+  const rows = new Map<string, { row: HTMLElement; label: string }>();
   let alive = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let saving: Promise<void> = Promise.resolve();
@@ -136,6 +140,16 @@ export function passageView(options: {
       await save();
     },
     reread: async () => say(await readPassage(tenant, id)),
+    remount: () => {
+      for (const [payload, text] of texts) {
+        const at = rows.get(payload);
+        if (!at) continue;
+        const value = text.value();
+        text.destroy();
+        at.row.replaceChildren();
+        texts.set(payload, options.textEditor(at.row, at.label, value));
+      }
+    },
     destroy: () => {
       alive = false;
       clearTimeout(timer);
@@ -164,14 +178,9 @@ export function passageView(options: {
         body.append(row);
         if (payload.kind === 'description') {
           number += 1;
-          texts.set(
-            payload.id,
-            options.textEditor(
-              row,
-              number === 1 ? 'Passage' : `Passage, text ${number}`,
-              payload.content,
-            ),
-          );
+          const label = number === 1 ? 'Passage' : `Passage, text ${number}`;
+          rows.set(payload.id, { row, label });
+          texts.set(payload.id, options.textEditor(row, label, payload.content));
         } else
           renderInformationPayloads(row, {
             information: { ...found, payloads: [payload] },

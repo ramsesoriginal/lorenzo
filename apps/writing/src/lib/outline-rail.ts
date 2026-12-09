@@ -563,14 +563,15 @@ export async function outlineRail(
       ' ',
       el('span', row.id === root.id ? '' : fmt(row.own), 'w'),
     );
-    // A part holding passages says so (ADR 0546): an icon here, in words in the row's name.
+    // A part holding passages says so (ADR 0546): an icon before its count, as the prototype's
+    // lock, and in words in the row's name.
     if (row.passages) {
       const mark = svg('private');
       mark.classList.add('rail-passages');
       const tip = document.createElementNS('http://www.w3.org/2000/svg', 'title');
       tip.textContent = 'Holds passages with readers of their own';
       mark.prepend(tip);
-      line.append(mark);
+      line.querySelector('.w')?.before(mark, ' ');
     }
     const more = el('button', '', 'icon-button more');
     more.type = 'button';
