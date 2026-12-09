@@ -256,7 +256,8 @@ export async function workPage(
   void readShare();
   const share = async () => {
     try {
-      const current = await (shareRead ?? readShare());
+      // Read again: parts and passages may have come since the page opened.
+      const current = await readShare();
       const saved = await openShare({ tenant, title: book?.name ?? work.name, share: current });
       if (saved) {
         await readShare();
