@@ -101,10 +101,13 @@ export type DescriptionsContext = {
   /** What is said to an author about a link that will not work, or null. */
   linkNote(ref: EntityReference, entity: ResolvedSlug | null, hasPicture: boolean): string | null;
   viewerLocales(): Promise<string[]>;
+  /** Whether a picture from another address, not an entity's, is shown. Default: it is. */
+  externalImages?: boolean;
 };
 
 export function createDescriptions(context: DescriptionsContext) {
   const { client, apiBaseUrl, loadAppLinks, entityHref, linkNote, viewerLocales } = context;
+  const externalImages = context.externalImages ?? true;
 
   const getEntity = async (tenantId: string, entityId: string) =>
     unwrap(
@@ -289,7 +292,7 @@ export function createDescriptions(context: DescriptionsContext) {
       });
       const locale = await viewerLocales();
       return docs.map((doc, i) => ({
-        html: render(doc, { resolve: resolverFor(homes[i]), locale }),
+        html: render(doc, { resolve: resolverFor(homes[i]), locale, externalImages }),
         notes: (refs[i] ?? []).flatMap((ref) => {
           const key = keyOf(ref, homes[i]);
           if (!slugs.has(key)) return [];

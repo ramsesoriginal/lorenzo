@@ -88,6 +88,7 @@ from lorenzo_api.models import (
     LocationPart,
     ManuscriptContents,
     ManuscriptNumbering,
+    ManuscriptPassage,
     ManuscriptPlacement,
     ManuscriptRedirect,
     Map,
@@ -288,7 +289,7 @@ class InformationData:
     type: str
     is_public: bool
     order: int
-    # ADR 0547: what kind of claim it is; none in documents before format 50.
+    # ADR 0547: what kind of claim it is; none in documents before format 51.
     epistemic_kind: str | None = None
 
 
@@ -386,6 +387,8 @@ class Content:
     editions: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
     manuscript_redirects: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     manuscript_placements: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
+    # A restricted passage's Information -> {before, position}: its place (ADR 0546).
+    manuscript_passages: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     observances: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     calendars: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     clocks: dict[uuid.UUID, bool] = field(default_factory=dict)
@@ -701,6 +704,15 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
             ManuscriptPlacement.before_payload_id,
             ManuscriptPlacement.position,
             where=ManuscriptPlacement.tenant_id == t,
+        )
+    }
+    c.manuscript_passages = {
+        info: {"before": before, "position": position}
+        for info, before, position in await rows(
+            ManuscriptPassage.information_id,
+            ManuscriptPassage.before_payload_id,
+            ManuscriptPassage.position,
+            where=ManuscriptPassage.tenant_id == t,
         )
     }
     c.manuscript_contents = {

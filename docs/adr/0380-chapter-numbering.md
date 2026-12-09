@@ -52,3 +52,7 @@ reordering and anchor order, hidden branches, reviewer revocation, tenant isolat
 writes, Edition duplication, repository copying and historical releases. Exercise real-API
 numbering authoring and reading in desktop/phone browsers with accessibility checks. Regenerate
 clients and require the full stacked CI gate before review.
+
+## Addendum (2026-12-08): Writing numbers the works it starts
+
+The API's default stays off, so a work made through the API, imported or made before keeps its numbering as it was. Writing turns numbering on, with the default level (1, 2, 3), for the works it starts itself: the first Edition of a book from Home's "Write a book", and a chapter on its own. This follows the prototype, where a new book is numbered, and was decided with the maintainer. The writer turns it off in Contents and numbering.

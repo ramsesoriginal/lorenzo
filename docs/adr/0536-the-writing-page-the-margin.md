@@ -86,3 +86,7 @@ The shell itself, apart from [ADR 0541](0541-status-bar-parts-can-be-buttons.md)
 - The three screens become one, and the reloads go. The slices of Phase 3 build this page, one tested slice at a time.
 - The prototype is the reference for spacing, words and behaviour. Where an implementation differs, the difference is recorded in the slice's PR.
 - Two API changes come first ([ADR 0542](0542-one-read-for-an-outlines-texts.md), [ADR 0543](0543-structural-undo-refuses-only-when-its-own-text-changed.md)), as RFC 0058's Q4 asked.
+
+## Addendum (2026-12-08): Writing's entry card is the prototype's dialog
+
+The entry card was first built as `@lorenzo/entry-preview`'s tooltip, the one Inventory and Maps show. Writing now draws the prototype's card instead, decided with the maintainer: a small dialog beside the line, never over it, with the entry's kind, name, the stats and excerpt the reader may see, how often the work names it, "Open in" the app that keeps it, and Close (Esc). A click, a tap or Alt+Enter opens it; hover opens nothing. Opened from the keyboard it takes focus, and Esc or Close puts the caret or focus back where it was. Writing still reads the card through the package's cache and wording; only the drawing is its own. The other apps keep the tooltip unchanged.
