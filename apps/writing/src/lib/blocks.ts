@@ -13,9 +13,16 @@ export function askTitle(
   initial = '',
   /** A line under the field: where the name shows. */
   note = '',
+  /** What the name is for, marked on the page while the question is open, with no scrim over it. */
+  marks: HTMLElement[] = [],
 ): Promise<string | null> {
   return new Promise((resolve) => {
     const dialog = document.createElement('dialog');
+    if (marks.length) {
+      dialog.classList.add('ask-marked');
+      for (const mark of marks) mark.dataset.making = '';
+      marks[0]?.scrollIntoView({ block: 'center' });
+    }
     const form = document.createElement('form');
     form.className = 'stack-tight';
     const heading = document.createElement('h2');
@@ -59,6 +66,7 @@ export function askTitle(
     cancel.addEventListener('click', () => closeDialog(dialog));
     dialog.addEventListener('close', () => {
       dialog.remove();
+      for (const mark of marks) delete mark.dataset.making;
       resolve(answer);
     });
     openDialog(dialog);

@@ -990,6 +990,23 @@
   bottom: calc(-1 * var(--space-2) - 1px);
 }
 
+/* The blocks a Chapter or a Scene is being made of, while it is named: marked, with no scrim
+   over them, and the question at the top, out of their way. */
+.work-text [data-payload][data-making] {
+  border-radius: var(--radius-control);
+  background: var(--surface-selected);
+  outline: 2px solid var(--action);
+  outline-offset: var(--space-1);
+}
+
+dialog.ask-marked {
+  margin-block-start: var(--space-6);
+}
+
+dialog.ask-marked::backdrop {
+  background: transparent;
+}
+
 /* Add, quiet, under the text. */
 .work-text [data-gap] {
   align-self: flex-start;

@@ -773,7 +773,11 @@ async function manuscript(
       : null;
   const makeFrom = (ids: string[], kind: 'Chapter' | 'Scene') =>
     job(async () => {
-      const title = await askTitle(`Name the new ${kind}`, `Make a ${kind}`);
+      // The blocks it is made of are marked on the page while it is named.
+      const marks = ids.flatMap(
+        (id) => host.querySelector<HTMLElement>(`[data-payload="${CSS.escape(id)}"]`) ?? [],
+      );
+      const title = await askTitle(`Name the new ${kind}`, `Make a ${kind}`, '', '', marks);
       if (!title) return;
       await settle();
       const operation = await extractParts(

@@ -1187,6 +1187,7 @@ test('extract a reusable Scene and make its second telling independent', async (
       .getByRole('button', { name: 'Make a Scene' })
       .click();
     const dialog = page.getByRole('dialog');
+    await expect(page.locator('[data-payload][data-making]')).toHaveCount(2);
     await dialog.getByLabel('Title').fill('At the crossing');
     await page.screenshot({
       path: test.info().outputPath('scene-extraction-desktop.png'),
@@ -3037,9 +3038,21 @@ test('blocks move by Alt and the arrow keys, are selected, and become a Chapter'
       .getByRole('button', { name: 'Make a Chapter' })
       .click();
     const dialog = page.getByRole('dialog');
+    // The block being made a Chapter is marked while it is named, and only then.
+    const making = page.locator('[data-payload][data-making]');
+    await expect(making).toHaveCount(1);
+    await expect(making.getByRole('textbox')).toHaveValue('Second part.');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(making).toHaveCount(0);
+    await page
+      .getByRole('region', { name: 'Selected blocks' })
+      .getByRole('button', { name: 'Make a Chapter' })
+      .click();
+    await expect(making).toHaveCount(1);
     await dialog.getByLabel('Title').fill('Carved out');
     await dialog.getByRole('button', { name: 'Make a Chapter' }).click();
     await expect(page.getByText('1 block selected')).toHaveCount(0);
+    await expect(making).toHaveCount(0);
     await expect(railRow(page, 'Carved out')).toBeVisible();
   } finally {
     await context.close();
