@@ -48,7 +48,7 @@ from lorenzo_api.repository_content import (
 )
 from lorenzo_api.roles import DEFINITION_ROLES, GROUP_ROLES
 
-FORMAT = 49
+FORMAT = 50
 _DEFINITION_ROLES = frozenset(DEFINITION_ROLES)
 _GROUP_ROLES = frozenset(GROUP_ROLES)
 
@@ -679,6 +679,12 @@ _CONTENT = _dataclass(
                 name="Content.manuscript_placements",
             )
         ),
+        "manuscript_passages": _id_map(
+            _record(
+                {"before": _optional(_ID), "position": _PLAIN},
+                name="Content.manuscript_passages",
+            )
+        ),
         "observances": _id_map(
             _record({"calendar": _ID, "rule": _PLAIN}, name="Content.observances")
         ),
@@ -1010,6 +1016,11 @@ def _read_v48(document: Document, files: Mapping[str, bytes]) -> Content:
 
 
 def _read_v49(document: Document, files: Mapping[str, bytes]) -> Content:
+    # Before format 50 there were no restricted passages (ADR 0546).
+    return _read_v50({**document, "manuscript_passages": {}}, files)
+
+
+def _read_v50(document: Document, files: Mapping[str, bytes]) -> Content:
     content: Content = _CONTENT.decode(document, dict(files))
     return content
 
@@ -1066,6 +1077,7 @@ READERS: dict[int, Callable[[Document, Mapping[str, bytes]], Content]] = {
     47: _read_v47,
     48: _read_v48,
     49: _read_v49,
+    50: _read_v50,
 }
 
 

@@ -220,9 +220,10 @@ async def test_app_role_cannot_write_information_type() -> None:
     from lorenzo_api.db import engine
 
     async with engine.connect() as connection:
-        assert (
-            await connection.execute(text("SELECT count(*) FROM information_type"))
-        ).scalar_one() == len(SINGLETON_INFORMATION_TYPES)
+        # The singletons, and the one repeating catalog type, restricted passages (ADR 0546).
+        assert set(
+            (await connection.execute(text("SELECT name FROM information_type"))).scalars()
+        ) == {*SINGLETON_INFORMATION_TYPES, "manuscript_passage"}
         result = await connection.execute(
             text("SELECT has_table_privilege('information_type', 'INSERT')")
         )

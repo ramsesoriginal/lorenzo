@@ -11266,13 +11266,18 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "payload" | "chapter" | "scene_telling" | "coverage";
+            kind: "payload" | "chapter" | "scene_telling" | "coverage" | "passage";
             /** Name */
             name?: string | null;
             /** Target Id */
             target_id?: string | null;
             /** Payload Id */
             payload_id?: string | null;
+            /**
+             * Payloads
+             * @default []
+             */
+            payloads: string[];
         };
         /**
          * EntityChangeOut
@@ -11864,6 +11869,36 @@ export interface components {
             contents?: {
                 [key: string]: unknown;
             }[] | null;
+            /** Passages */
+            passages?: components["schemas"]["ExportPassage"][];
+        };
+        /**
+         * ExportPassage
+         * @description A restricted passage of an entry: its place is its element in `elements`, its blocks are
+         *     that element's `payloads`. `readers` is given to an Author only (ADR 0546).
+         */
+        ExportPassage: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            readers?: components["schemas"]["ExportPassageReaders"] | null;
+        };
+        /**
+         * ExportPassageReaders
+         * @description Who a passage's own audience names, for an Author's export: everyone, and the characters,
+         *     groups and players its Knowledge rows name (ADR 0546).
+         */
+        ExportPassageReaders: {
+            /** Everyone */
+            everyone: boolean;
+            /** Entries */
+            entries?: string[];
+            /** Players */
+            players?: string[];
         };
         /** ExportPayload */
         ExportPayload: {
@@ -14980,6 +15015,8 @@ export interface components {
             payload_id: string;
             /** Content */
             content: string;
+            /** Passage Id */
+            passage_id?: string | null;
         };
         /** OutlineTextsPage */
         OutlineTextsPage: {
