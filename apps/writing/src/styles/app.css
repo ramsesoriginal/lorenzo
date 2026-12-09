@@ -244,6 +244,26 @@
   }
 }
 
+/* "This is…": the entries found, each a line with its kind's icon, its name and its kind. */
+.link-picks {
+  max-height: 16rem;
+  overflow: auto;
+}
+
+.link-pick {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--target-min);
+  justify-content: flex-start;
+  text-align: start;
+}
+
+.link-pick .grow {
+  flex: 1;
+}
+
 .share-names {
   max-height: 16rem;
   overflow: auto;

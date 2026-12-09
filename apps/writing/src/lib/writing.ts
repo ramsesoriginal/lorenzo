@@ -1144,8 +1144,10 @@ async function manuscript(
 
     controls.set(text, control);
     if ('moveBlock' in control) lives.set(text, control as LiveEditor);
-    const review = linkReview(tenant, text, control);
-    container.append(review.element);
+    // "This is…": the selected words become a link, said in a toast (the prototype's).
+    const review = linkReview(tenant, text, control, {
+      linked: (title) => shell?.toast({ kind: 'ok', title }),
+    });
 
     // The page's one formatting bar works on this text while it is being written (ADR 0537).
     const forget = bar.add({

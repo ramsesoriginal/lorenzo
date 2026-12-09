@@ -1989,18 +1989,18 @@ test('an author reviews Being names before adding a private Scene reference', as
   }
 });
 
-test('reviewed manuscript links preserve the selected wording, undo and saved backlink', async ({
+test('“This is…” links the selected words to an entry found by name, in either layout, with Undo and a backlink', async ({
   browser,
 }) => {
-  test.setTimeout(120000);
+  test.setTimeout(150000);
   const { page, context, api, owner, tenant } = await world(browser);
   try {
     const scene = new URL(page.url()).searchParams.get('entry') as string;
-    const create = async (slug: string) => {
+    const create = async (name: string, slug: string) => {
       const entry = await ok(
         api.POST('/tenants/{tenant_id}/writing/biographies', {
           params: { path: { tenant_id: tenant.id } },
-          body: { name: 'Eira Vale' },
+          body: { name },
         }),
       );
       await ok(
@@ -2011,8 +2011,9 @@ test('reviewed manuscript links preserve the selected wording, undo and saved ba
       );
       return entry.id;
     };
-    const writer = await create('harbour-scribe');
-    const guide = await create('north-guide');
+    const writer = await create('Eira Vale', 'harbour-scribe');
+    await create('North guide', 'north-guide');
+    // Another library's entry of the same name is never offered.
     const other = await ok(owner.POST('/tenants', { body: { name: 'Other library' } }));
     await ok(
       owner.POST('/tenants/{tenant_id}/entities', {
@@ -2028,42 +2029,31 @@ test('reviewed manuscript links preserve the selected wording, undo and saved ba
         const area = el as HTMLTextAreaElement;
         area.focus();
         area.setSelectionRange(from, from + 9);
+        area.dispatchEvent(new Event('select', { bubbles: true }));
       }, start);
+    const bar = page.getByRole('toolbar', { name: 'Formatting' });
     await select(0);
-    await page
-      .getByRole('toolbar', { name: 'Formatting' })
-      .getByRole('button', { name: /^This is/ })
-      .click();
-    const find = page.getByRole('button', { name: 'Find matching entries', exact: true });
-    const choice = page.getByRole('button', { name: 'Eira Vale (harbour-scribe)', exact: true });
-    await expect(choice).toBeVisible();
-    await expect(
-      page.getByRole('button', { name: 'Eira Vale (north-guide)', exact: true }),
-    ).toBeVisible();
-    await expect(page.getByText(/other-eira/)).toHaveCount(0);
-    await expect(draft).toHaveValue(source);
-    await select(14);
-    await choice.click();
-    await expect(
-      page.getByText('The selection changed. Select the name and search again.'),
-    ).toBeVisible();
-    await select(0);
-    await find.click();
-    const guideChoice = page.getByRole('button', { name: 'Eira Vale (north-guide)', exact: true });
-    await expect(guideChoice).toBeVisible();
-    await ok(
-      owner.PUT('/tenants/{tenant_id}/entities/{entity_id}/slug', {
-        params: { path: { tenant_id: tenant.id, entity_id: guide } },
-        body: { slug: 'hill-guide' },
-      }),
+    await bar.getByRole('button', { name: /^This is/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Link “eIRA Vale”', exact: true });
+    // It searches for the selected words to begin with, and says what each entry is.
+    await expect(dialog.getByRole('searchbox')).toHaveValue('eIRA Vale');
+    const eira = dialog.getByRole('button', { name: /^Eira Vale/ });
+    await expect(eira).toHaveCount(1);
+    await expect(eira).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await fits(page);
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
     );
-    await guideChoice.click();
-    await expect(page.getByText('The entry changed. Find matching entries again.')).toBeVisible();
-    await find.click();
-    await choice.click();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await eira.click();
+    await expect(dialog).toHaveCount(0);
     const linked = '[[harbour-scribe|eIRA Vale]] met Eira Vale.';
     await expect(draft).toHaveValue(linked);
     await expect(draft).toBeFocused();
+    await expect(
+      page.getByRole('status').filter({ hasText: '“eIRA Vale” is Eira Vale' }),
+    ).toBeVisible();
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     const backlinks = () =>
       ok(
@@ -2076,26 +2066,55 @@ test('reviewed manuscript links preserve the selected wording, undo and saved ba
     await expect(draft).toHaveValue(source);
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     expect((await backlinks()).items).toHaveLength(0);
+
+    // Ctrl+K from the text; another name searched for, and Enter takes the first found.
+    await select(14);
+    await page.keyboard.press('ControlOrMeta+k');
+    const second = page.getByRole('dialog', { name: 'Link “Eira Vale”', exact: true });
+    await second.getByRole('searchbox').fill('north');
+    await expect(second.getByRole('button', { name: /^North guide/ })).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(second).toHaveCount(0);
+    await expect(draft).toHaveValue('eIRA Vale met [[north-guide|Eira Vale]].');
+
+    // Escape gives the text back with the words still selected.
     await select(0);
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(draft).toBeFocused();
+    await expect
+      .poll(() => draft.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd]))
+      .toEqual([0, 9]);
+
+    // Formatted, as a new account writes: the words selected on the page are the ones linked.
+    await more(page, 'Show the source');
+    await expect(page.locator('.ls-semilive')).toBeVisible();
+    await expect(
+      page.locator('.ls-semilive').getByRole('link', { name: 'Eira Vale' }),
+    ).toBeVisible();
+    // Into the paragraph, then the first two words selected from the keyboard.
+    await page.locator('.ls-semilive').getByText('eIRA Vale met').click();
+    await page.keyboard.press('Home');
+    for (let i = 0; i < 9; i++) await page.keyboard.press('Shift+ArrowRight');
+    await expect(bar).toBeVisible();
+    await bar.getByRole('button', { name: /^This is/ }).click();
     await page
-      .getByRole('toolbar', { name: 'Formatting' })
-      .getByRole('button', { name: /^This is/ })
+      .getByRole('dialog', { name: 'Link “eIRA Vale”' })
+      .getByRole('button', { name: /^Eira Vale/ })
       .click();
-    await expect(choice).toBeVisible();
-    await page.setViewportSize({ width: 390, height: 844 });
-    await fits(page);
-    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
-      [],
-    );
-    await choice.click();
-    await expect(draft).toHaveValue(linked);
+    const all = '[[harbour-scribe|eIRA Vale]] met [[north-guide|Eira Vale]].';
+    const hidden = page.locator('.work-text textarea.editor-content').first();
+    await expect(hidden).toHaveValue(all);
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     await page.reload();
-    await expect(draft).toHaveValue(linked);
+    await expect(page.locator('.work-text textarea.editor-content').first()).toHaveValue(all);
   } finally {
     await context.close();
   }
 });
+
 test('an author reviews existing calendar dates before setting a Scene period', async ({
   browser,
 }) => {
@@ -3679,8 +3698,10 @@ test('the formatting bar appears over selected words, and every button has a key
     await page.keyboard.press('Control+Alt+0');
     await expect(text).toHaveValue('The **ferryman** *waits*.\n\nA second line of text.');
     await page.keyboard.press('ControlOrMeta+k');
-    await expect(page.getByRole('button', { name: 'Find matching entries' })).toBeVisible();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const link = page.getByRole('dialog', { name: /^Link “/ });
+    await expect(link).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(link).toHaveCount(0);
     expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
       [],
     );
