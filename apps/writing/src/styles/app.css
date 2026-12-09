@@ -175,9 +175,24 @@
   overflow: auto;
 }
 
-/* At 430 the head keeps the readers in words and drops the word Share. */
+/* On a phone the head keeps the readers in words, short, and drops the word Share from sight (it
+   stays in the button's name), and the crumb, so that Write and Read always fit (the prototype). */
 @media (max-width: 720px) {
+  .work-share {
+    max-width: 7rem;
+    padding: 0 var(--space-2);
+  }
+
   .work-share .lbl {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .work-head .work-crumb {
     display: none;
   }
 }

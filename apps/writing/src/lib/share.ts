@@ -120,26 +120,54 @@ async function candidates(tenant: string) {
       ),
     )
   ).flat();
+  // Each is listed by name, with what it is beside it in words.
   return [
-    ...characters.map((c) => ({ id: c.entity_id, name: c.name, kind: 'entity' as const })),
-    ...groups.map((g) => ({ id: g.id, name: `${g.name} (group)`, kind: 'entity' as const })),
+    ...characters.map((c) => ({
+      id: c.entity_id,
+      name: c.name,
+      kind: 'entity' as const,
+      what: 'Character',
+    })),
+    ...groups.map((g) => ({ id: g.id, name: g.name, kind: 'entity' as const, what: 'Group' })),
     ...players.map((p) => ({
       id: p.id,
-      name: `${p.display_name ?? p.nickname ?? 'A player'} (player)`,
+      name: p.display_name ?? p.nickname ?? 'A player',
       kind: 'player' as const,
+      what: 'Player',
     })),
   ].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Gives every entry of the work, and each one's manuscript, the chosen readers. */
-export async function applyReaders(tenant: string, entries: string[], readers: Readers) {
-  const body = {
-    is_public: readers.is_public,
-    entity_ids: [...new Set(readers.entity_ids)].sort(),
-    player_ids: [...new Set(readers.player_ids)].sort(),
-  };
-  for (const entry of entries) {
-    const entryPath = { ...path(tenant), entity_id: entry };
+export type Candidate = Awaited<ReturnType<typeof candidates>>[number];
+
+/** One name of the list: a checkbox, the name, and what it is, quietly. */
+export function candidateRow(person: Candidate, checked: boolean, change: (on: boolean) => void) {
+  const label = el('label', '', 'settings-check share-name');
+  const box = el('input');
+  box.type = 'checkbox';
+  box.checked = checked;
+  box.addEventListener('change', () => change(box.checked));
+  label.append(box, el('span', person.name), el('span', person.what, 'caption'));
+  return label;
+}
+
+/** Who each entry of the work, and its manuscript, are read by now: what Undo puts back. */
+export type ReadersBefore = {
+  entry: string;
+  readers: Readers;
+  manuscript: { id: string; readers: Readers } | null;
+}[];
+
+const plain = (a: { is_public: boolean; entity_ids?: string[]; player_ids?: string[] }) => ({
+  is_public: a.is_public,
+  entity_ids: a.entity_ids ?? [],
+  player_ids: a.player_ids ?? [],
+});
+
+/** Put the readers each entry and manuscript had back, as Share's Undo. */
+export async function restoreReaders(tenant: string, before: ReadersBefore) {
+  for (const was of before) {
+    const entryPath = { ...path(tenant), entity_id: was.entry };
     const read = await client.GET('/tenants/{tenant_id}/entities/{entity_id}/audience', {
       params: { path: entryPath },
     });
@@ -150,16 +178,70 @@ export async function applyReaders(tenant: string, entries: string[], readers: R
           path: entryPath,
           header: { 'if-match': read.response.headers.get('etag') ?? '' },
         },
+        body: was.readers,
+      }),
+    );
+    if (!was.manuscript) continue;
+    const infoPath = { ...path(tenant), information_id: was.manuscript.id };
+    const current = await client.GET('/tenants/{tenant_id}/information/{information_id}/audience', {
+      params: { path: infoPath },
+    });
+    const now = await unwrap(current);
+    await unwrap(
+      await client.PUT('/tenants/{tenant_id}/information/{information_id}/audience', {
+        params: {
+          path: infoPath,
+          header: { 'if-match': current.response.headers.get('etag') ?? '' },
+        },
+        body: {
+          ...was.manuscript.readers,
+          ...(now.shared_with_participants === undefined
+            ? {}
+            : { shared_with_participants: now.shared_with_participants }),
+        },
+      }),
+    );
+  }
+}
+
+/** Gives every entry of the work, and each one's manuscript, the chosen readers. */
+export async function applyReaders(
+  tenant: string,
+  entries: string[],
+  readers: Readers,
+): Promise<ReadersBefore> {
+  const before: ReadersBefore = [];
+  const body = {
+    is_public: readers.is_public,
+    entity_ids: [...new Set(readers.entity_ids)].sort(),
+    player_ids: [...new Set(readers.player_ids)].sort(),
+  };
+  for (const entry of entries) {
+    const entryPath = { ...path(tenant), entity_id: entry };
+    const read = await client.GET('/tenants/{tenant_id}/entities/{entity_id}/audience', {
+      params: { path: entryPath },
+    });
+    const entryWas = plain(await unwrap(read));
+    await unwrap(
+      await client.PUT('/tenants/{tenant_id}/entities/{entity_id}/audience', {
+        params: {
+          path: entryPath,
+          header: { 'if-match': read.response.headers.get('etag') ?? '' },
+        },
         body,
       }),
     );
     const info = await manuscriptOf(tenant, entry);
-    if (!info) continue;
+    if (!info) {
+      before.push({ entry, readers: entryWas, manuscript: null });
+      continue;
+    }
     const infoPath = { ...path(tenant), information_id: info };
     const current = await client.GET('/tenants/{tenant_id}/information/{information_id}/audience', {
       params: { path: infoPath },
     });
     const was = await unwrap(current);
+    before.push({ entry, readers: entryWas, manuscript: { id: info, readers: plain(was) } });
     await unwrap(
       await client.PUT('/tenants/{tenant_id}/information/{information_id}/audience', {
         params: {
@@ -175,6 +257,7 @@ export async function applyReaders(tenant: string, entries: string[], readers: R
       }),
     );
   }
+  return before;
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = '') => {
@@ -184,12 +267,13 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className 
   return node;
 };
 
-/** Share “title”: who reads the work. Resolves the readers chosen and saved, or null. */
+/** Share “title”: who reads the work. Resolves the readers chosen and saved, with who read each
+ * part before, for Undo; or null. */
 export function openShare(options: {
   tenant: string;
   title: string;
   share: WorkShare;
-}): Promise<Readers | null> {
+}): Promise<{ readers: Readers; before: ReadersBefore } | null> {
   const { tenant, share } = options;
   return new Promise((resolve) => {
     const dialog = el('dialog', '', 'share-dialog');
@@ -266,19 +350,16 @@ export function openShare(options: {
             id,
             name: share.names.get(id) ?? 'someone',
             kind: kinds.get(id) ?? ('entity' as const),
+            what: kinds.get(id) === 'player' ? 'Player' : 'Chosen before',
           }));
         list.replaceChildren();
         for (const person of [...kept, ...all]) {
           kinds.set(person.id, person.kind);
-          const label = el('label', '', 'settings-check');
-          const box = el('input');
-          box.type = 'checkbox';
-          box.checked = chosen.has(person.id);
-          box.addEventListener('change', () =>
-            box.checked ? chosen.add(person.id) : chosen.delete(person.id),
+          list.append(
+            candidateRow(person, chosen.has(person.id), (on) =>
+              on ? chosen.add(person.id) : chosen.delete(person.id),
+            ),
           );
-          label.append(box, ` ${person.name}`);
-          list.append(label);
         }
         if (!list.childElementCount)
           list.append(el('p', 'No characters, groups or players yet.', 'caption'));
@@ -292,7 +373,7 @@ export function openShare(options: {
         label.hidden = !label.textContent?.toLowerCase().includes(term);
     });
 
-    let answer: Readers | null = null;
+    let answer: { readers: Readers; before: ReadersBefore } | null = null;
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       const next: Readers =
@@ -310,8 +391,8 @@ export function openShare(options: {
       done.disabled = true;
       status.textContent = 'Saving…';
       void applyReaders(tenant, share.entries, next)
-        .then(() => {
-          answer = next;
+        .then((before) => {
+          answer = { readers: next, before };
           closeDialog(dialog);
         })
         .catch((error) => {
