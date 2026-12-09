@@ -104,6 +104,7 @@ __all__ = [
     "ManuscriptRedirect",
     "ManuscriptMove",
     "ManuscriptRepositoryUpdate",
+    "ManuscriptPassageChange",
     "ManuscriptSplit",
     "ManuscriptExtraction",
     "ManuscriptSceneExtraction",
@@ -275,6 +276,7 @@ from lorenzo_api.models.location import EntityLocation, Location, LocationPart
 from lorenzo_api.models.manuscript import Book as Book
 from lorenzo_api.models.manuscript import Chapter as Chapter
 from lorenzo_api.models.manuscript import Edition as Edition
+from lorenzo_api.models.manuscript import ManuscriptPassage as ManuscriptPassage
 from lorenzo_api.models.manuscript import ManuscriptPlacement as ManuscriptPlacement
 from lorenzo_api.models.manuscript_join import ManuscriptJoin as ManuscriptJoin
 from lorenzo_api.models.manuscript_join import ManuscriptRedirect as ManuscriptRedirect
@@ -282,6 +284,7 @@ from lorenzo_api.models.manuscript_move import ManuscriptExtraction, ManuscriptM
 from lorenzo_api.models.manuscript_move import (
     ManuscriptSceneExtraction as ManuscriptSceneExtraction,
 )
+from lorenzo_api.models.manuscript_passage_change import ManuscriptPassageChange
 from lorenzo_api.models.manuscript_revision import ManuscriptRevision
 from lorenzo_api.models.manuscript_split import ManuscriptSplit
 from lorenzo_api.models.manuscript_update import ManuscriptRepositoryUpdate

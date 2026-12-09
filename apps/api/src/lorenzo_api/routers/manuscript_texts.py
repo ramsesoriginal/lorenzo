@@ -27,16 +27,18 @@ from lorenzo_api.entry_visibility import visible_entry_clause
 from lorenzo_api.etag import matches_if_none_match
 from lorenzo_api.exceptions import InvalidOutlineCursorError, OutlineChangedError
 from lorenzo_api.information_visibility import resolve_information_visibility
+from lorenzo_api.manuscript_passages import PASSAGE, Passage
 from lorenzo_api.models import (
     Carrier,
     Entity,
     Information,
+    ManuscriptPassage,
     ManuscriptPlacement,
     Payload,
     PayloadDescription,
     SceneTelling,
 )
-from lorenzo_api.routers.writing import entry, result
+from lorenzo_api.routers.writing import entry, passage_versions, result
 
 DEFAULT_PAGE_SIZE = 100
 MAX_PAGE_SIZE = 500
@@ -51,6 +53,8 @@ router = APIRouter(
 class OutlineText(BaseModel):
     payload_id: uuid.UUID
     content: str
+    # The restricted passage this text is in, when it is in one (ADR 0546).
+    passage_id: uuid.UUID | None = None
 
 
 class OutlineEntryTexts(BaseModel):
@@ -106,7 +110,24 @@ async def outline_texts(
         .options(selectinload(Information.knowledge_links))
     ):
         manuscripts.setdefault(info.entity_id, info)
-    readable = [info.id for info in manuscripts.values() if info.entity_id in visible]
+    # The passages each entry holds that the caller reads (ADR 0546), each with its place.
+    passages_by_entry: dict[uuid.UUID, list[tuple[Information, ManuscriptPassage]]] = defaultdict(
+        list
+    )
+    for info, place in (
+        await session.execute(
+            select(Information, ManuscriptPassage)
+            .join(ManuscriptPassage, ManuscriptPassage.information_id == Information.id)
+            .where(Information.tenant_id == tenant_id, Information.type == PASSAGE)
+            .order_by(ManuscriptPassage.position, Information.id)
+            .options(selectinload(Information.knowledge_links))
+        )
+    ).all():
+        if info.entity_id in visible and vis.can_see(info):
+            passages_by_entry[info.entity_id].append((info, place))
+    readable = [info.id for info in manuscripts.values() if info.entity_id in visible] + [
+        info.id for group in passages_by_entry.values() for info, _ in group
+    ]
     payloads: dict[uuid.UUID, list[Payload]] = defaultdict(list)
     for payload in await session.scalars(
         select(Payload)
@@ -147,6 +168,20 @@ async def outline_texts(
         own = payloads.get(text_of.id, []) if text_of else []
         readable_text = text_of is not None and vis.can_see(text_of)
         below = links.get(id, [])
+        anchors = {p.id: n for n, p in enumerate(own)}
+        passages = sorted(
+            (
+                Passage(info, place, payloads.get(info.id, []))
+                for info, place in (passages_by_entry.get(source, []) if source in visible else [])
+            ),
+            key=lambda x: (
+                anchors.get(x.place.before_payload_id, len(own))
+                if x.place.before_payload_id
+                else len(own),
+                x.place.position,
+                x.id,
+            ),
+        )
         # The same token as the entry's own read (`writing.result`).
         token = hashlib.sha256(
             repr(
@@ -161,6 +196,7 @@ async def outline_texts(
                         for link in below
                         if link.child_entity_id in visible
                     ],
+                    *passage_versions(sorted(passages, key=lambda x: (x.place.position, x.id))),
                 )
             ).encode()
         ).hexdigest()
@@ -177,6 +213,12 @@ async def outline_texts(
                     OutlineText(payload_id=p.id, content=words[p.id])
                     for p in own
                     if readable_text and p.id in words
+                ]
+                + [
+                    OutlineText(payload_id=p.id, content=words[p.id], passage_id=x.id)
+                    for x in passages
+                    for p in x.payloads
+                    if p.id in words
                 ],
             )
         )

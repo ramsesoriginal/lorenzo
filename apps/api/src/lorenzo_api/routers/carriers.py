@@ -118,7 +118,8 @@ async def target_element(
             .where(
                 Payload.id == row.target_payload_id,
                 Information.tenant_id == tenant,
-                Information.type == "manuscript",
+                # A block of a passage is covered for those who read the passage (ADR 0546).
+                Information.type.in_(("manuscript", "manuscript_passage")),
             )
             .options(selectinload(Information.knowledge_links))
         )

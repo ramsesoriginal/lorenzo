@@ -72,6 +72,32 @@ class ManuscriptPlacement(Base):
     position: Mapped[int]
 
 
+class ManuscriptPassage(Base):
+    """The place of a restricted passage in its entry's outline (ADR 0546): before a block of the
+    entry's own manuscript, or at the end. The passage itself is an Information bundle of the type
+    `manuscript_passage`, with its own audience."""
+
+    __tablename__ = "manuscript_passage"
+    __table_args__ = (
+        same_tenant_fk(
+            "manuscript_passage_information_fkey",
+            ["information_id"],
+            "information",
+            ondelete="CASCADE",
+        ),
+        same_tenant_fk(
+            "manuscript_passage_payload_fkey",
+            ["before_payload_id"],
+            "payload",
+            ondelete="NO ACTION",
+        ),
+    )
+    information_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[TenantFk]
+    before_payload_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    position: Mapped[int]
+
+
 class SceneTelling(Base):
     __tablename__ = "scene_telling"
     __table_args__ = (

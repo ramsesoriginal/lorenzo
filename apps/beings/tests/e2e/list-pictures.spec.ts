@@ -101,6 +101,8 @@ test('late pictures do not open a popup after the pointer leaves', async ({ worl
   });
   await page.goto(`/beings/?tenant=${world.tenantId}`);
   const row = page.locator('[data-list] .being-row').filter({ hasText: 'Ashfang' });
+  // boundingBox() is null for a row that is not shown yet, and the list is drawn after the load.
+  await expect(row.getByRole('link')).toBeVisible();
   expect((await row.getByRole('link').boundingBox())?.height).toBeLessThan(80);
   await row.hover();
   await page.mouse.move(0, 0);

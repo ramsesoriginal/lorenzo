@@ -1291,8 +1291,11 @@ class _Planner:
                     "entity_id": self.local["entity"][info.entity_id],
                     "title": info.title,
                     "type": info.type,
-                    "is_public": info.is_public,
-                    "shared_with_participants": info_id in c.participant_information_audiences,
+                    # A restricted passage is copied without its readers (ADR 0546, as ADR 0341
+                    # has it for every bundle): GMs and Authors read it until they are chosen.
+                    "is_public": info.is_public and info.type != "manuscript_passage",
+                    "shared_with_participants": info_id in c.participant_information_audiences
+                    and info.type != "manuscript_passage",
                     "order": info.order,
                     "created_by": user_id,
                 }
@@ -1594,6 +1597,20 @@ class _Planner:
                         "position": placement["position"],
                     }
                 )
+        # A restricted passage's place: before the same block of its copied manuscript, or at the
+        # end where that block wasn't copied (ADR 0546).
+        for info_id, place in c.manuscript_passages.items():
+            local_passage = local_information.get(info_id)
+            if local_passage is None:
+                continue
+            self.rows["manuscript_passage"].append(
+                {
+                    "information_id": local_passage,
+                    "tenant_id": tenant_id,
+                    "before_payload_id": local_payloads.get(place["before"]),
+                    "position": place["position"],
+                }
+            )
         for e, knower in c.entry_knowledge:
             if copies("entity", e):
                 target = self._local(c, "entity", knower)
@@ -1916,7 +1933,7 @@ class _Planner:
                     )
         for info_id, knower in c.knowledge:
             known = local_information.get(info_id)
-            if known is None:
+            if known is None or c.information[info_id].type == "manuscript_passage":
                 continue
             target = self._local(c, "entity", knower)
             if target is None:
