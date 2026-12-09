@@ -3957,6 +3957,227 @@ test('a block made a passage from its menu has chosen readers, said in words, an
   }
 });
 
+test('a passage’s words are counted, found by Find in work and kept in a History of their own', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { api, page, context, tenant } = await world(browser);
+  try {
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill('Open words.\n\nThe harbour secret.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await text.focus();
+    await text.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(18, 25));
+    await page.keyboard.press('Control+Alt+KeyV');
+    await page
+      .getByRole('dialog', { name: 'Who can see this?' })
+      .getByRole('button', { name: 'Done', exact: true })
+      .click();
+    const passage = page
+      .getByRole('region', { name: 'Passage with readers of its own' })
+      .getByRole('textbox', { name: 'Passage', exact: true });
+    await expect(passage).toHaveValue(/^The harbour secret\./);
+    await passage.fill('The harbour secret, told.');
+    const entry = new URL(page.url()).searchParams.get('entry') as string;
+    await expect
+      .poll(async () => {
+        const texts = await ok(
+          api.GET('/tenants/{tenant_id}/writing/entries/{id}/texts', {
+            params: { path: { tenant_id: tenant.id, id: entry } },
+          }),
+        );
+        return texts.items[0]?.texts.find((t) => t.passage_id)?.content;
+      })
+      .toBe('The harbour secret, told.');
+    // The part's words include the passage's.
+    await expect(page.locator('.work-meta')).toContainText('6 words');
+
+    // Find in work finds it, and opens it with the words selected.
+    await passage.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(4, 11));
+    await passage.press('ControlOrMeta+f');
+    await expect(page.getByRole('searchbox', { name: 'Find' })).toHaveValue('harbour');
+    const hits = page.locator('.find-hit');
+    await expect(hits).toHaveCount(1);
+    await hits.first().click();
+    await expect(passage).toBeFocused();
+    expect(
+      await passage.evaluate((el: HTMLTextAreaElement) =>
+        el.value.slice(el.selectionStart, el.selectionEnd),
+      ),
+    ).toBe('harbour');
+
+    // History offers the passage's own versions.
+    await more(page, 'History and compare…');
+    await page.getByRole('combobox', { name: 'Whose history' }).selectOption({ index: 1 });
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'History of “passage 1”' }),
+    ).toBeVisible();
+    await expect(page.locator('.history-column ins').first()).toContainText('told');
+  } finally {
+    await context.close();
+  }
+});
+
+/** A writer who runs a campaign with one player, `reader`, offered by name in Share. */
+type Client = Awaited<ReturnType<typeof apiAs>>;
+
+async function tableWith(owner: Client, tenant: string, writer: string) {
+  const campaign = await ok(
+    owner.POST('/tenants/{tenant_id}/campaigns', {
+      params: { path: { tenant_id: tenant } },
+      body: {
+        name: 'The table',
+        slug: `the-table-${randomUUID().slice(0, 8)}`,
+        description: '',
+        game_system: 'test',
+        secret: false,
+      },
+    }),
+  );
+  await ok(
+    owner.PUT('/tenants/{tenant_id}/campaigns/{campaign_id}/gms/{user_id}', {
+      params: { path: { tenant_id: tenant, campaign_id: campaign.id, user_id: writer } },
+    }),
+  );
+  const subject = `reader-${randomUUID()}`;
+  const reader = await apiAs(subject);
+  const readerUser = await ok(reader.GET('/me'));
+  await ok(
+    owner.POST('/tenants/{tenant_id}/campaigns/{campaign_id}/players', {
+      params: { path: { tenant_id: tenant, campaign_id: campaign.id } },
+      body: { user_id: readerUser.id },
+    }),
+  );
+  return { reader, subject };
+}
+
+/** Everything of the entry `entry` that reaches `reader`: its texts, outline and export. */
+async function reaches(reader: Client, tenant: string, entry: string) {
+  const path = { tenant_id: tenant, id: entry };
+  const [texts, outline, exported] = await Promise.all([
+    reader.GET('/tenants/{tenant_id}/writing/entries/{id}/texts', { params: { path } }),
+    reader.GET('/tenants/{tenant_id}/writing/entries/{id}', { params: { path } }),
+    reader.GET('/tenants/{tenant_id}/writing/entries/{id}/export', { params: { path } }),
+  ]);
+  return {
+    texts: texts.data?.items.flatMap((item) => item.texts) ?? [],
+    elements: outline.data?.elements ?? [],
+    exported: JSON.stringify(exported.data ?? null),
+  };
+}
+
+test('a player outside a passage reads the work without a word, badge or count of it', async ({
+  browser,
+}) => {
+  test.setTimeout(180000);
+  const { owner, user, page, context, tenant } = await world(browser, { start: false });
+  try {
+    const { reader, subject } = await tableWith(owner, tenant.id, user.id);
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'chapter', 'Open and kept');
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill('Everyone reads this.\n\nOnly the GMs know.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await text.focus();
+    await text.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(25, 30));
+    await page.keyboard.press('Control+Alt+KeyV');
+    const who = page.getByRole('dialog', { name: 'Who can see this?' });
+    await who.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(
+      page.getByRole('region', { name: 'Passage with readers of its own' }),
+    ).toBeVisible();
+
+    // The work is the player's to read; the passage is not.
+    await page.getByRole('button', { name: /Share$/ }).click();
+    const share = page.getByRole('dialog', { name: 'Share “Open and kept”' });
+    await expect(share.getByText('One passage has readers of their own.')).toBeVisible();
+    await share.getByRole('radio', { name: /Some people/ }).check();
+    await share.getByRole('checkbox', { name: /\(player\)$/ }).check();
+    await share.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(share).toBeHidden();
+
+    const entry = new URL(page.url()).searchParams.get('entry') as string;
+    const seen = await reaches(reader, tenant.id, entry);
+    expect(seen.texts.map((t) => t.content).join(' ')).toContain('Everyone reads this.');
+    expect(seen.texts.some((t) => t.passage_id)).toBe(false);
+    expect(seen.elements.map((e) => e.kind)).not.toContain('passage');
+    expect(seen.exported).toContain('Everyone reads this.');
+    expect(seen.exported).not.toContain('Only the GMs know');
+
+    // In Read, as the player: the work's words, and nothing of the passage.
+    const theirs = await browser.newContext({
+      storageState: {
+        cookies: [],
+        origins: [
+          {
+            origin: SITE_URL,
+            localStorage: [{ name: REFRESH_TOKEN_KEY, value: await refreshTokenFor(subject) }],
+          },
+        ],
+      },
+    });
+    try {
+      const reading = await theirs.newPage();
+      await reading.goto(`/?tenant=${tenant.id}&entry=${entry}&view=read`);
+      const article = reading.locator('article');
+      await expect(article).toContainText('Everyone reads this.', { timeout: 15000 });
+      await expect(article).not.toContainText('Only the GMs know');
+      await expect(reading.locator('.passage-badge, .work-passage')).toHaveCount(0);
+      // Its count is of the words they read.
+      await expect(reading.getByRole('treeitem', { name: /, 3 words$/ })).toBeVisible();
+    } finally {
+      await theirs.close();
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test('a player who reads only a passage gets nothing of the rest of the work, nor its count', async ({
+  browser,
+}) => {
+  test.setTimeout(180000);
+  const { owner, user, page, context, tenant } = await world(browser, { start: false });
+  try {
+    const { reader } = await tableWith(owner, tenant.id, user.id);
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'chapter', 'Kept from them');
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill('The GMs read this part.\n\nThe player reads only this.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await text.focus();
+    await text.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(30, 35));
+    await page.keyboard.press('Control+Alt+KeyV');
+    const who = page.getByRole('dialog', { name: 'Who can see this?' });
+    await who.getByRole('radio', { name: /Chosen people/ }).check();
+    await who.getByRole('checkbox', { name: /\(player\)$/ }).check();
+    await expect(who.getByText(/doesn’t read the rest of this work/)).toBeVisible();
+    await who.getByRole('button', { name: 'Done', exact: true }).click();
+    const passage = page.getByRole('region', { name: 'Passage with readers of its own' });
+    await expect(passage.getByRole('button', { name: /Who can see this passage/ })).toContainText(
+      'and the GMs',
+      { timeout: 15000 },
+    );
+    const id = (await passage.getAttribute('data-passage')) as string;
+
+    const entry = new URL(page.url()).searchParams.get('entry') as string;
+    const seen = await reaches(reader, tenant.id, entry);
+    for (const t of seen.texts) expect(t.passage_id).toBe(id);
+    expect(seen.texts.map((t) => t.content).join(' ')).not.toContain('The GMs read this part');
+    expect(seen.elements.filter((e) => e.kind === 'payload')).toEqual([]);
+    expect(seen.exported).not.toContain('The GMs read this part');
+    // The passage itself is theirs to read.
+    const theirs = await ok(
+      reader.GET('/tenants/{tenant_id}/information/{information_id}', {
+        params: { path: { tenant_id: tenant.id, information_id: id } },
+      }),
+    );
+    expect(JSON.stringify(theirs)).toContain('The player reads only this.');
+  } finally {
+    await context.close();
+  }
+});
+
 test('a book is named from its crumb, its chapter titled in place, and deleted keeping it', async ({
   browser,
 }) => {

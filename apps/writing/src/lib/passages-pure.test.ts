@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { passagePlaces, passageRun } from './passages-pure';
+import { entryAudience, passagePlaces, passageRun } from './passages-pure';
 
 const outline = [
   { id: 'a', kind: 'payload' },
@@ -24,5 +24,22 @@ describe('passages in a part', () => {
     expect(passageRun(outline, ['b', 'd'])).toBeNull();
     expect(passageRun(outline, ['b'])).toEqual(['b']);
     expect(passageRun(outline, ['x'])).toBeNull();
+  });
+});
+
+describe('entryAudience', () => {
+  const none = { is_public: false, entity_ids: [], player_ids: [] };
+  it('gives the entry to its passages’ readers, keeping who it reached', () => {
+    expect(
+      entryAudience({ ...none, entity_ids: ['wren'] }, none, [{ ...none, player_ids: ['mira'] }]),
+    ).toEqual({ is_public: false, entity_ids: ['wren'], player_ids: ['mira'] });
+  });
+  it('takes it back from a dropped reader only where nothing else gives it', () => {
+    const current = { ...none, player_ids: ['mira', 'joss', 'aldric'] };
+    const work = { ...none, player_ids: ['joss'] };
+    const other = { ...none, player_ids: ['aldric'] };
+    expect(
+      entryAudience(current, work, [other], { ...none, player_ids: ['mira', 'joss', 'aldric'] }),
+    ).toEqual({ is_public: false, entity_ids: [], player_ids: ['aldric', 'joss'] });
   });
 });
