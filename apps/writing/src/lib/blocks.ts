@@ -7,13 +7,21 @@ import { boundaryBefore } from './blocks-pure';
 import { sourceOffset } from './manuscript-split';
 
 /** A plain question for a title. Resolves the trimmed words, or null when dismissed. */
-export function askTitle(question: string, confirm: string, initial = ''): Promise<string | null> {
+export function askTitle(
+  question: string,
+  confirm: string,
+  initial = '',
+  /** A line under the field: where the name shows. */
+  note = '',
+): Promise<string | null> {
   return new Promise((resolve) => {
     const dialog = document.createElement('dialog');
     const form = document.createElement('form');
     form.className = 'stack-tight';
     const heading = document.createElement('h2');
     heading.textContent = question;
+    heading.id = `ask-${crypto.randomUUID()}`;
+    dialog.setAttribute('aria-labelledby', heading.id);
     const input = document.createElement('input');
     input.className = 'text-input';
     input.maxLength = 300;
@@ -31,7 +39,14 @@ export function askTitle(question: string, confirm: string, initial = ''): Promi
     ok.className = 'btn btn-primary';
     ok.textContent = confirm;
     row.append(cancel, ok);
-    form.append(heading, input, row);
+    form.append(heading, input);
+    if (note) {
+      const line = document.createElement('p');
+      line.className = 'caption';
+      line.textContent = note;
+      form.append(line);
+    }
+    form.append(row);
     dialog.append(form);
     document.body.append(dialog);
     fadeOnDismiss(dialog);
@@ -126,6 +141,41 @@ export async function splitAtCaret(
   if (!point)
     throw new Error(
       'Put the cursor in the section that should start the second block. A split falls between whole sections, after a blank line, never inside a list, a quotation or a footnote.',
+    );
+  const operation = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  await unwrap(
+    await client.POST('/tenants/{tenant_id}/writing/entries/{id}/splits/{operation_id}', {
+      params: {
+        path: { tenant_id: tenant, id: entry, operation_id: operation },
+        header: { 'if-match': available.version },
+      },
+      body: { payload_id: payload, second_payload_id: second, offset },
+    }),
+  );
+  return { operation, second };
+}
+
+/** Split a text block where its section at `at` (in the text as the page shows it) starts. */
+export async function splitAtOffset(
+  tenant: string,
+  entry: string,
+  payload: string,
+  at: number,
+): Promise<{ operation: string; second: string }> {
+  const available = await unwrap(
+    await client.GET(
+      '/tenants/{tenant_id}/writing/entries/{id}/payloads/{payload_id}/split-points',
+      {
+        params: { path: { tenant_id: tenant, id: entry, payload_id: payload } },
+      },
+    ),
+  );
+  const offset = sourceOffset(available.source, at);
+  if (!available.points.some((item) => item.offset === offset))
+    throw new Error(
+      available.explanation ??
+        'These paragraphs can’t be split from the rest of their block: a list, a quotation or a footnote holds them together. Choose the whole block.',
     );
   const operation = crypto.randomUUID();
   const second = crypto.randomUUID();

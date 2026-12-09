@@ -32,6 +32,7 @@ from lorenzo_api.exceptions import (
     PreconditionFailedError,
 )
 from lorenzo_api.information_visibility import resolve_information_visibility
+from lorenzo_api.manuscript_passages import PASSAGE, Passage, passages_of
 from lorenzo_api.manuscript_redirects import require_unjoined
 from lorenzo_api.models import (
     Being,
@@ -43,6 +44,7 @@ from lorenzo_api.models import (
     Information,
     ManuscriptContents,
     ManuscriptNumbering,
+    ManuscriptPassage,
     ManuscriptPlacement,
     ManuscriptRedirect,
     Payload,
@@ -79,10 +81,12 @@ class NewEdition(NewManuscript):
 
 class Element(BaseModel):
     id: uuid.UUID
-    kind: Literal["payload", "chapter", "scene_telling", "coverage"]
+    kind: Literal["payload", "chapter", "scene_telling", "coverage", "passage"]
     name: str | None = None
     target_id: uuid.UUID | None = None
     payload_id: uuid.UUID | None = None
+    # A restricted passage's blocks, in its own order (ADR 0546). Its `id` is its Information.
+    payloads: list[uuid.UUID] = []
 
 
 class ManuscriptSummary(BaseModel):
@@ -212,6 +216,27 @@ async def writing_kind(
     return kind
 
 
+def passage_element(passage: Passage) -> Element:
+    return Element(
+        id=passage.id, kind="passage", name=None, payloads=[p.id for p in passage.payloads]
+    )
+
+
+def passage_versions(passages: list[Passage]) -> list[object]:
+    """What of the passages a reader reads changes the outline's version: nothing at all of one
+    they don't read (ADR 0546)."""
+    return [
+        (
+            x.id,
+            x.info.updated_at,
+            x.place.before_payload_id,
+            x.place.position,
+            [(p.id, p.updated_at, p.order) for p in x.payloads],
+        )
+        for x in passages
+    ]
+
+
 async def result(
     session: SessionDep, tenant_id: uuid.UUID, id: uuid.UUID, user: CurrentUser, response: Response
 ) -> WritingEntry:
@@ -231,8 +256,13 @@ async def result(
     source_id = telling.scene_entity_id if telling and telling.uses_scene_manuscript else id
     if source_id in visible:
         info, payloads = await manuscript_payloads(session, tenant_id, source_id)
+        # A passage is listed only to those who read it; for anyone else the outline and its
+        # version are as if it didn't exist (ADR 0546).
+        passages = [
+            x for x in await passages_of(session, tenant_id, source_id) if vis.can_see(x.info)
+        ]
     else:
-        info, payloads = None, []
+        info, payloads, passages = None, [], []
     token = hashlib.sha256(
         repr(
             (
@@ -244,6 +274,7 @@ async def result(
                     for p in links
                     if p.child_entity_id in visible
                 ],
+                *passage_versions(passages),
             )
         ).encode()
     ).hexdigest()
@@ -257,16 +288,26 @@ async def result(
     )
 
     def add_links(anchor: uuid.UUID | None) -> None:
-        for link in links:
-            if link.before_payload_id == anchor and link.child_entity_id in visible:
-                elements.append(
-                    Element(
-                        id=link.child_entity_id,
-                        kind="scene_telling"
-                        if telling_ids and link.child_entity_id in telling_ids
-                        else "chapter",
-                    )
-                )
+        here: list[tuple[int, uuid.UUID, Element]] = [
+            (
+                link.position,
+                link.child_entity_id,
+                Element(
+                    id=link.child_entity_id,
+                    kind="scene_telling"
+                    if telling_ids and link.child_entity_id in telling_ids
+                    else "chapter",
+                ),
+            )
+            for link in links
+            if link.before_payload_id == anchor and link.child_entity_id in visible
+        ]
+        here += [
+            (x.place.position, x.id, passage_element(x))
+            for x in passages
+            if x.place.before_payload_id == anchor
+        ]
+        elements.extend(element for _, _, element in sorted(here, key=lambda row: row[:2]))
 
     for p in payloads:
         add_links(p.id)
@@ -274,7 +315,7 @@ async def result(
             elements.append(Element(id=p.id, kind="payload"))
     add_links(None)
     for el in elements:
-        if el.kind != "payload":
+        if el.kind not in {"payload", "passage"}:
             child = await session.get(Entity, el.id)
             assert child is not None
             el.name = child.name
@@ -425,6 +466,7 @@ async def arrange(
     if not await session.get(Edition, id) and not await session.get(Chapter, id):
         raise InvalidKindRequestError(detail="Arrange an Edition or Chapter.")
     _, payloads = await manuscript_payloads(session, tenant_id, id, lock=True)
+    passages = {x.id: x for x in await passages_of(session, tenant_id, id, lock=True)}
     current = await result(session, tenant_id, id, user, response)
     if if_match is None:
         raise EventOrderPreconditionRequiredError(
@@ -436,7 +478,11 @@ async def arrange(
     own = {p.id for p in payloads}
     if len(ids) != len(set(ids)) or not own.issubset(ids):
         raise InvalidKindRequestError(detail="Include each prose and picture element exactly once.")
-    wanted = set(ids) - own
+    # Only Authors compose, and an Author reads every passage: each is placed again, or the
+    # composition is refused, so that none is dropped unseen (ADR 0546).
+    if not set(passages).issubset(ids):
+        raise InvalidKindRequestError(detail="Include each passage exactly once.")
+    wanted = set(ids) - own - set(passages)
     for child_id in wanted:
         await entry(session, tenant_id, child_id, user)
         await require_unjoined(session, child_id)
@@ -477,6 +523,9 @@ async def arrange(
     for n, child_id in reversed(list(enumerate(ids))):
         if child_id in own:
             anchor = child_id
+        elif child_id in passages:
+            passages[child_id].place.before_payload_id = anchor
+            passages[child_id].place.position = n
         else:
             session.add(
                 ManuscriptPlacement(
@@ -503,24 +552,27 @@ async def copy_manuscript(
 ) -> dict[uuid.UUID, uuid.UUID]:
     payload_map: dict[uuid.UUID, uuid.UUID] = {}
     info, payloads = await manuscript_payloads(session, tenant_id, source_id, lock=True)
-    if info:
-        vis = await resolve_information_visibility(session, tenant_id=tenant_id, user_id=user.id)
-        if not vis.can_see(info):
-            raise InformationManagementForbiddenError(
-                detail="The entire manuscript must be readable to copy this Edition."
-            )
+    passages = await passages_of(session, tenant_id, source_id, lock=True)
+    vis = await resolve_information_visibility(session, tenant_id=tenant_id, user_id=user.id)
+    if (info and not vis.can_see(info)) or any(not vis.can_see(x.info) for x in passages):
+        raise InformationManagementForbiddenError(
+            detail="The entire manuscript must be readable to copy this Edition."
+        )
+
+    async def copy_bundle(title: str, type_: str, blocks: list[Payload]) -> uuid.UUID:
+        # Copied without its readers (ADR 0341): GMs and Authors read it until they are chosen.
         copied = Information(
             id=uuid.uuid4(),
             entity_id=target,
             tenant_id=tenant_id,
-            title=info.title,
-            type="manuscript",
+            title=title,
+            type=type_,
             is_public=False,
             created_by=user.id,
         )
         session.add(copied)
         await session.flush()
-        for p in payloads:
+        for p in blocks:
             new_id = uuid.uuid4()
             payload_map[p.id] = new_id
             session.add(
@@ -536,6 +588,24 @@ async def copy_manuscript(
                         if c.name not in {"payload_id", "tenant_id"} and c.computed is None
                     }
                     session.add(model(payload_id=new_id, tenant_id=tenant_id, **values))
+        return copied.id
+
+    if info:
+        await copy_bundle(info.title, "manuscript", payloads)
+    # Each passage too, in the same place, and without its readers (ADR 0546).
+    for x in passages:
+        copied_passage = await copy_bundle(x.info.title, PASSAGE, x.payloads)
+        session.add(
+            ManuscriptPassage(
+                information_id=copied_passage,
+                tenant_id=tenant_id,
+                before_payload_id=payload_map.get(x.place.before_payload_id)
+                if x.place.before_payload_id
+                else None,
+                position=x.place.position,
+            )
+        )
+    await session.flush()
     return payload_map
 
 

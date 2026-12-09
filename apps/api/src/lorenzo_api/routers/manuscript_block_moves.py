@@ -16,6 +16,7 @@ from lorenzo_api.dependencies import (
 )
 from lorenzo_api.exceptions import ManuscriptMoveConflictError
 from lorenzo_api.manuscript_access import require_no_new_readers
+from lorenzo_api.manuscript_passages import Passage, passages_of
 from lorenzo_api.models import (
     Chapter,
     Edition,
@@ -79,6 +80,7 @@ async def move_block(
     response.headers["Cache-Control"] = "private, no-store"
     bundles = {}
     outlines = {}
+    passages: dict[uuid.UUID, Passage] = {}
     for key in sorted(rows):
         info, payloads = await manuscript_payloads(session, tenant_id, key, lock=True)
         if info:
@@ -90,13 +92,18 @@ async def move_block(
         require_version(if_match if key == id else body.destination_version, outline.version)
         outlines[key] = [el.id for el in outline.elements]
         links = await children(session, tenant_id, key)
-        if set(outlines[key]) != {p.id for p in payloads} | {p.child_entity_id for p in links}:
+        own_passages = {x.id: x for x in await passages_of(session, tenant_id, key, lock=True)}
+        passages |= own_passages
+        if set(outlines[key]) != {p.id for p in payloads} | {
+            p.child_entity_id for p in links
+        } | set(own_passages):
             raise ManuscriptMoveConflictError(
                 detail="Read the complete outlines before moving writing."
             )
     source_info, source_payloads = bundles[id]
     destination_info, destination_payloads = bundles[destination_id]
     moved = next((p for p in source_payloads if p.id == payload_id), None)
+    # A passage stays where it stands, before whatever block now follows it (ADR 0546).
     if moved is None or source_info is None:
         raise ManuscriptMoveConflictError(detail="That text or picture is not in this Chapter.")
     before = body.before_element_id
@@ -159,8 +166,8 @@ async def move_block(
             ManuscriptPlacement.parent_entity_id.in_(rows),
         )
     )
-    place(session, tenant_id, id, rest, {x for x in rest if x in by_id})
-    place(session, tenant_id, destination_id, target, {x for x in target if x in by_id})
+    place(session, tenant_id, id, rest, {x for x in rest if x in by_id}, passages)
+    place(session, tenant_id, destination_id, target, {x for x in target if x in by_id}, passages)
     for row in rows.values():
         row.updated_at = datetime.now(UTC)
         row.updated_by = user.id

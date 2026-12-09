@@ -49,9 +49,12 @@ export async function writeTexts(
           params: { path: { tenant_id: tenant, entity_id: entry } },
         }),
       );
-      const info = entity.information.find((i) => i.type === 'manuscript');
+      // The part's own texts, and those of the passages in it the writer reads (ADR 0546).
       const payloads = new Map(
-        (info?.payloads ?? []).flatMap((p) => (p.kind === 'description' ? [[p.id, p]] : [])),
+        entity.information
+          .filter((i) => i.type === 'manuscript' || i.type === 'manuscript_passage')
+          .flatMap((i) => i.payloads)
+          .flatMap((p) => (p.kind === 'description' ? [[p.id, p] as const] : [])),
       );
       for (const change of list)
         if (payloads.get(change.payload)?.content !== change.from) throw refuse();
