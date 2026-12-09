@@ -438,17 +438,66 @@ export async function workPage(
           el('span', `${words.toLocaleString()} ${words === 1 ? 'word' : 'words'}`, 'w'),
         );
         row.addEventListener('click', () => void open(id));
-        // Dragged onto a row of the rail, a part moves there, as a row of the rail does.
+        // Read ahead under the pointer or with the focus, as the rail's rows do.
+        row.addEventListener('pointerenter', () => options.warm?.(id));
+        row.addEventListener('focus', () => options.warm?.(id));
+        // Here as in the rail: Alt and the arrows move it among the others, ⋯ has the rail's
+        // menu, and dragged it goes before or after another, or onto a row of the rail.
+        const here: FocusPlace = { kind: 'key', key: `part-${id}` };
+        row.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
+        row.addEventListener('keydown', (event) => {
+          if (!event.altKey || event.ctrlKey || event.metaKey) return;
+          if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+          event.preventDefault();
+          void rail?.reorder(id, event.key === 'ArrowUp' ? -1 : 1, here);
+        });
         row.draggable = true;
         row.addEventListener('dragstart', (event) => {
           event.dataTransfer?.setData(CHAPTER_DRAG, `${node}|${id}`);
           if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+          partDragged = id;
+          setTimeout(() => {
+            if (partDragged === id) row.dataset.dragging = '';
+          });
         });
-        item.append(row);
+        row.addEventListener('dragend', () => {
+          partDragged = null;
+          delete row.dataset.dragging;
+        });
+        const half = (event: DragEvent) => {
+          const box = row.getBoundingClientRect();
+          return event.clientY > box.top + box.height / 2 ? 'after' : 'before';
+        };
+        row.addEventListener('dragover', (event) => {
+          if (!partDragged || partDragged === id || !ids.includes(partDragged)) return;
+          event.preventDefault();
+          if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+          row.dataset.drop = half(event);
+        });
+        row.addEventListener('dragleave', () => {
+          delete row.dataset.drop;
+        });
+        row.addEventListener('drop', (event) => {
+          delete row.dataset.drop;
+          const dragged = partDragged;
+          if (!dragged || dragged === id || !ids.includes(dragged)) return;
+          event.preventDefault();
+          rail?.drop(dragged, id, half(event), { kind: 'key', key: `part-${dragged}` });
+        });
+        const more = el('button', '', 'icon-button work-part-more');
+        more.type = 'button';
+        more.dataset.fk = `part-more-${id}`;
+        more.setAttribute('aria-label', `More for “${rail?.name(id) ?? 'Untitled'}”`);
+        more.setAttribute('aria-haspopup', 'menu');
+        more.append(icon('more'));
+        more.addEventListener('click', () => rail?.menu(more, id));
+        item.append(row, more);
         return item;
       }),
     );
   };
+  /** The part of this page's list being dragged, to drop before or after another of them. */
+  let partDragged: string | null = null;
   const partsHere = () => {
     fillParts();
     return partsBox;

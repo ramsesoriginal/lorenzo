@@ -69,6 +69,12 @@ export type Rail = {
   children(id: string): string[];
   /** Add a new Chapter in `parent`, at `at` (the end by default), and open it to name. */
   add(parent: string, at?: number): Promise<void>;
+  /** The ⋯ menu of the part `id`, as its row's, at `anchor`. */
+  menu(anchor: HTMLElement, id: string): void;
+  /** Move the part `id` one place up or down among its parent's, then put focus at `place`. */
+  reorder(id: string, step: -1 | 1, place?: FocusPlace): Promise<void>;
+  /** Move the part `dragged` before or after its sibling `target`, as a drop on a row does. */
+  drop(dragged: string, target: string, where: 'before' | 'after', place?: FocusPlace): void;
 };
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = '') => {
@@ -166,12 +172,13 @@ export async function outlineRail(
   const change = async (
     id: string,
     run: () => Promise<{ title: string; undo?: () => Promise<void> } | null>,
+    place: FocusPlace = { kind: 'row', entry: id },
   ) => {
     try {
       await hooks.settle();
       const made = await run();
       if (!made) return;
-      await hooks.refresh({ kind: 'row', entry: id });
+      await hooks.refresh(place);
       hooks.done(made.title, made.undo);
     } catch (error) {
       hooks.refuse(error instanceof Error ? error.message : 'This change could not be made.');
@@ -216,43 +223,47 @@ export async function outlineRail(
     return { parent, before: ids[ids.indexOf(id) + 1] ?? null };
   };
 
-  const reorder = (id: string, step: -1 | 1) =>
-    change(id, async () => {
-      const row = byId.get(id);
-      if (!row?.parent) return null;
-      const page = await fresh(row.parent);
-      const before = page.elements.map((element) => element.id);
-      const parts = before.filter((x) => byId.has(x));
-      const at = parts.indexOf(id);
-      const other = parts[at + step];
-      const parent = row.parent;
-      const ids = [...before];
-      if (!other) {
-        // The first part can still go before its parent's own text, and the last after it: the
-        // reading order mixes text and parts (ADR 0341).
-        const from = before.indexOf(id);
-        const past = step < 0 ? before.slice(0, from) : before.slice(from + 1);
-        if (!past.length) {
-          hooks.refuse(step < 0 ? 'It is already first.' : 'It is already last.');
-          return null;
+  const reorder = (id: string, step: -1 | 1, place?: FocusPlace) =>
+    change(
+      id,
+      async () => {
+        const row = byId.get(id);
+        if (!row?.parent) return null;
+        const page = await fresh(row.parent);
+        const before = page.elements.map((element) => element.id);
+        const parts = before.filter((x) => byId.has(x));
+        const at = parts.indexOf(id);
+        const other = parts[at + step];
+        const parent = row.parent;
+        const ids = [...before];
+        if (!other) {
+          // The first part can still go before its parent's own text, and the last after it: the
+          // reading order mixes text and parts (ADR 0341).
+          const from = before.indexOf(id);
+          const past = step < 0 ? before.slice(0, from) : before.slice(from + 1);
+          if (!past.length) {
+            hooks.refuse(step < 0 ? 'It is already first.' : 'It is already last.');
+            return null;
+          }
+          ids.splice(from, 1);
+          if (step < 0) ids.unshift(id);
+          else ids.push(id);
+          await compose(parent, ids);
+          return {
+            title: `Moved “${name(id)}” ${step < 0 ? 'before' : 'after'} the text`,
+            undo: () => compose(parent, before),
+          };
         }
-        ids.splice(from, 1);
-        if (step < 0) ids.unshift(id);
-        else ids.push(id);
+        ids[ids.indexOf(id)] = other;
+        ids[before.indexOf(other)] = id;
         await compose(parent, ids);
         return {
-          title: `Moved “${name(id)}” ${step < 0 ? 'before' : 'after'} the text`,
+          title: `Moved “${name(id)}” ${step < 0 ? 'up' : 'down'}`,
           undo: () => compose(parent, before),
         };
-      }
-      ids[ids.indexOf(id)] = other;
-      ids[before.indexOf(other)] = id;
-      await compose(parent, ids);
-      return {
-        title: `Moved “${name(id)}” ${step < 0 ? 'up' : 'down'}`,
-        undo: () => compose(parent, before),
-      };
-    });
+      },
+      place,
+    );
 
   const nest = (id: string) =>
     change(id, async () => {
@@ -346,6 +357,7 @@ export async function outlineRail(
     target: string,
     where: Zone,
     alt: boolean,
+    place?: FocusPlace,
   ) => {
     const row = byId.get(target);
     const source = from ?? byId.get(dragged)?.parent ?? null;
@@ -363,22 +375,28 @@ export async function outlineRail(
         : where === 'after'
           ? (list[list.indexOf(target) + 1] ?? null)
           : null;
-    void change(dragged, async () => {
-      if (parent === source) {
-        const page = await fresh(parent);
-        const old = page.elements.map((element) => element.id);
-        const ids = old.filter((x) => x !== dragged);
-        ids.splice(before ? ids.indexOf(before) : ids.length, 0, dragged);
-        await compose(parent, ids);
-        return { title: `Moved “${name(dragged)}”`, undo: () => compose(parent, old) };
-      }
-      const back = await whereIs(dragged, source);
-      await move(dragged, source, parent, before);
-      return {
-        title: `Moved “${name(dragged)}” into “${name(parent)}”`,
-        undo: () => move(dragged, parent, back.parent, back.before),
-      };
-    });
+    void change(
+      dragged,
+      async () => {
+        if (parent === source) {
+          // Dropped just after the part before it: it is already there.
+          if (before === dragged) return null;
+          const page = await fresh(parent);
+          const old = page.elements.map((element) => element.id);
+          const ids = old.filter((x) => x !== dragged);
+          ids.splice(before ? ids.indexOf(before) : ids.length, 0, dragged);
+          await compose(parent, ids);
+          return { title: `Moved “${name(dragged)}”`, undo: () => compose(parent, old) };
+        }
+        const back = await whereIs(dragged, source);
+        await move(dragged, source, parent, before);
+        return {
+          title: `Moved “${name(dragged)}” into “${name(parent)}”`,
+          undo: () => move(dragged, parent, back.parent, back.before),
+        };
+      },
+      place,
+    );
   };
 
   /** A new Chapter in `parent` at `at` (the end by default), opened with its title to type. */
@@ -783,5 +801,8 @@ export async function outlineRail(
     current: mark,
     children: (id) => [...(byId.get(id)?.children ?? [])],
     add: addChapter,
+    menu: menuFor,
+    reorder,
+    drop: (dragged, target, where, place) => drop(dragged, null, target, where, false, place),
   };
 }
