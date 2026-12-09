@@ -31,6 +31,9 @@ export type BlockOptions = {
   /** Shown after the last part, before the plus that follows it: what the page lists below its
    * text, so that the plus stays last. */
   tail?: HTMLElement | null;
+  /** What the page draws in front of the part `id`, or after the last one (null): texts of
+   * other bundles that stand in this one's order, such as restricted passages (ADR 0546). */
+  before?(id: string | null): HTMLElement[];
 };
 type LoadFile = (payload: Extract<Payload, { kind: 'picture' | 'document' }>) => Promise<string>;
 const button = (label: string, action: () => void) => {
@@ -205,7 +208,12 @@ export function renderBundleEditor(options: {
     if (blocks) {
       // The plus between parts, and one after the last: it is where the end buttons used to be.
       list.replaceChildren(
-        ...rows.flatMap((r, i) => [...(i === 0 ? [] : [gap(i)]), r.element]),
+        ...rows.flatMap((r, i) => [
+          ...(i === 0 ? [] : [gap(i)]),
+          ...(blocks.before?.(r.payload.id) ?? []),
+          r.element,
+        ]),
+        ...(blocks.before?.(null) ?? []),
         ...(blocks.tail ? [blocks.tail] : []),
         gap(rows.length),
       );
