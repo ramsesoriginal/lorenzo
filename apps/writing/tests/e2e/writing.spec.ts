@@ -3847,10 +3847,14 @@ test('Who can see this… makes paragraphs a passage in place, edited there and 
     await text.focus();
     await text.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(15, 20));
     await page.keyboard.press('Control+Alt+KeyV');
-    const who = page.getByRole('dialog', { name: 'Who can see this?' });
+    const who = page.getByRole('dialog', { name: 'Who can see this passage' });
+    // It says what the choice means before it is made.
+    await expect(who).toHaveAccessibleDescription(
+      'It stays in its place in “Kept back”. Anyone else reads “Kept back” without it, and nothing shows that it is missing.',
+    );
     await expect(who.getByRole('radio', { name: /GMs and Authors only/ })).toBeChecked();
     await expect(who.getByRole('radio', { name: /Everyone who reads this work/ })).toHaveCount(0);
-    await who.getByRole('button', { name: 'Done', exact: true }).click();
+    await who.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(who).toBeHidden();
 
     const passage = page.getByRole('region', { name: 'Passage with readers of its own' });
@@ -3860,6 +3864,9 @@ test('Who can see this… makes paragraphs a passage in place, edited there and 
     await expect(passage.getByRole('button', { name: /Who can see this passage/ })).toContainText(
       'GMs and Authors only',
     );
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Passage made: only GMs and Authors can see it' }),
+    ).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toHaveValue(
       'Open words.\n\n',
     );
@@ -3885,12 +3892,21 @@ test('Who can see this… makes paragraphs a passage in place, edited there and 
       'Secret, rewritten.',
       { timeout: 15000 },
     );
+    // Its text is shown as the page's are: formatted while typing, and as its source again.
+    await more(page, 'Show the source');
+    await expect(passage.locator('.ls-semilive')).toHaveCount(1);
+    await expect(passage.getByText('Secret, rewritten.')).toBeVisible();
+    await more(page, 'Show the source');
+    await expect(passage.locator('.ls-semilive')).toHaveCount(0);
+    await expect(passage.getByRole('textbox', { name: 'Passage', exact: true })).toHaveValue(
+      'Secret, rewritten.',
+    );
 
     // Everyone who reads the work: its text returns to the work in its place, and Undo makes the
     // passage again.
     await passage.getByRole('button', { name: /Who can see this passage/ }).click();
     await who.getByRole('radio', { name: /Everyone who reads this work/ }).check();
-    await who.getByRole('button', { name: 'Done', exact: true }).click();
+    await who.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(passage).toHaveCount(0);
     await expect(page.getByRole('textbox', { name: 'Text 2', exact: true })).toHaveValue(
       'Secret, rewritten.',
@@ -3927,17 +3943,17 @@ test('a block made a passage from its menu has chosen readers, said in words, an
 
     await page.getByRole('button', { name: 'Block options' }).first().click();
     await page.getByRole('menuitem', { name: /Who can see this…/ }).click();
-    const who = page.getByRole('dialog', { name: 'Who can see this?' });
+    const who = page.getByRole('dialog', { name: 'Who can see this passage' });
     await who.getByRole('radio', { name: /Chosen people/ }).check();
-    // Done without a name says what is missing.
-    await who.getByRole('button', { name: 'Done', exact: true }).click();
+    // Save without a name says what is missing.
+    await who.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(
       who.getByRole('status').filter({ hasText: 'Choose at least one name' }),
     ).toBeVisible();
-    await who.getByRole('checkbox', { name: 'Wren' }).check();
+    await who.getByRole('checkbox', { name: /^Wren/ }).check();
     // Wren doesn't read the rest of the work, and the dialog says so before it is saved.
     await expect(who.getByText('Wren doesn’t read the rest of this work')).toBeVisible();
-    await who.getByRole('button', { name: 'Done', exact: true }).click();
+    await who.getByRole('button', { name: 'Save', exact: true }).click();
 
     const passage = page.getByRole('region', { name: 'Passage with readers of its own' });
     const badge = passage.getByRole('button', { name: /Who can see this passage/ });
@@ -3949,9 +3965,9 @@ test('a block made a passage from its menu has chosen readers, said in words, an
     // Its readers change from its badge, and back with Undo.
     await badge.click();
     await who.getByRole('radio', { name: /GMs and Authors only/ }).check();
-    await who.getByRole('button', { name: 'Done', exact: true }).click();
+    await who.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(badge).toContainText('GMs and Authors only');
-    await undoToast(page, 'Readers of the passage changed').click();
+    await undoToast(page, 'Now only GMs and Authors can see the passage').click();
     await expect(
       page
         .getByRole('region', { name: 'Passage with readers of its own' })
@@ -3959,7 +3975,7 @@ test('a block made a passage from its menu has chosen readers, said in words, an
     ).toContainText('Wren and the GMs');
 
     // Making it can be undone too: the block is the work's again.
-    await undoToast(page, 'Passage made').click();
+    await undoToast(page, 'Passage made: Wren and the GMs can see it').click();
     await expect(passage).toHaveCount(0);
     await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toHaveValue(
       'Only for Wren.',

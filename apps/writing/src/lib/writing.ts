@@ -836,6 +836,8 @@ async function manuscript(
       .then((found) => found.readers)
       .catch(() => null);
 
+  const partName = () => (heading.textContent ?? '').trim() || 'this part';
+
   /** "Who can see this…" on blocks: they become a passage in their place, with the readers chosen.
    * `blocks` makes the blocks first when they are paragraphs of a text, and answers the splits. */
   const makeWho = (
@@ -843,7 +845,12 @@ async function manuscript(
     at: FocusPlace | null,
   ) =>
     job(async () => {
-      const choice = await whoCanSee({ tenant, current: null, workReaders: await workReaders() });
+      const choice = await whoCanSee({
+        tenant,
+        part: partName(),
+        current: null,
+        workReaders: await workReaders(),
+      });
       if (choice.kind !== 'readers') return;
       await settle();
       const made = await blocks();
@@ -871,7 +878,7 @@ async function manuscript(
         await setPassageReaders(tenant, passage, choice.readers);
       await page.refresh(at);
       page.done(
-        'Passage made',
+        `Passage made: ${choice.words} can see it`,
         async () => {
           await undoMakePassage(tenant, entry, operation);
           await undoSplits();
@@ -885,7 +892,12 @@ async function manuscript(
   const whoOfPassage = (view: PassageView) =>
     job(async () => {
       const current = view.readers() ?? (await readPassage(tenant, view.id));
-      const choice = await whoCanSee({ tenant, current, workReaders: await workReaders() });
+      const choice = await whoCanSee({
+        tenant,
+        part: partName(),
+        current,
+        workReaders: await workReaders(),
+      });
       if (choice.kind === 'cancel') return;
       await settle();
       if (choice.kind === 'work') {
@@ -900,7 +912,7 @@ async function manuscript(
       const before = current.readers;
       await setPassageReaders(tenant, view.id, choice.readers);
       await view.reread();
-      page.done('Readers of the passage changed', async () => {
+      page.done(`Now ${choice.words} can see the passage`, async () => {
         await setPassageReaders(tenant, view.id, before);
         await view.reread().catch(() => {});
       });
@@ -1150,9 +1162,15 @@ async function manuscript(
     };
   }
 
+  // The layout the passages' texts were drawn in: they are drawn again when it changes.
+  let passageLayout = `${layout} ${markup}`;
   function mount(payloads: DraftPayload[]) {
     editor?.destroy();
     lives.clear();
+    if (passageLayout !== `${layout} ${markup}`) {
+      passageLayout = `${layout} ${markup}`;
+      for (const view of passageViews.values()) view.remount();
+    }
 
     editor = renderBundleEditor({
       initial: payloads,
