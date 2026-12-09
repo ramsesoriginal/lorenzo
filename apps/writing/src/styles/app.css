@@ -213,7 +213,7 @@
 }
 
 /* At 430 the head keeps the readers in words and drops the word Share. */
-@media (max-width: 600px) {
+@media (max-width: 720px) {
   .work-share .lbl {
     display: none;
   }
