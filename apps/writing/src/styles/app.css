@@ -24,6 +24,7 @@
   position: sticky;
   top: var(--space-2);
   width: 16rem;
+  min-height: calc(100vh - 8rem);
   max-height: calc(100vh - 8rem);
   overflow: auto;
   padding: var(--space-2);
@@ -33,6 +34,12 @@
 
 .work:is([data-rail="closed"], [data-rail="none"]) .work-rail {
   display: none;
+}
+
+/* Without the rail in the row (closed, none, or a sheet over the page), the page takes the whole
+   width and centres its column in it, as it does beside the rail. */
+.work:not([data-rail="open"]) {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* Below 1100px the open rail is a sheet from the left, over a scrim. */
@@ -61,7 +68,15 @@
   min-width: 0;
 }
 
-/* The page head: back, Outline, the title, Write/Read and ⋯. Quiet, as wide as the page. */
+/* The page: one column of at most 720px, with a gutter each side for the grip and the marks,
+   centred in what the rail leaves (the prototype's sheet, RFC 0058). */
+.work {
+  --gutter: 3.5rem;
+  --measure: 45rem;
+}
+
+/* The page head: back, Outline, Write/Read and ⋯. Quiet, as wide as the page and its gutters,
+   and see-through enough that the text shows under it as it scrolls. */
 .work-head {
   position: sticky;
   top: 0;
@@ -69,10 +84,10 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2) 0;
-  margin-bottom: var(--space-4);
-  border-bottom: 1px solid var(--border-subtle);
-  background: var(--surface-canvas);
+  padding-block: var(--space-2);
+  padding-inline: max(0px, calc((100% - var(--measure) - 2 * var(--gutter) - 10rem) / 2));
+  background: color-mix(in srgb, var(--surface-canvas) 92%, transparent);
+  backdrop-filter: blur(6px);
 }
 
 .work-head .grow {
@@ -104,6 +119,176 @@
   display: none;
 }
 
+.work-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.work-crumb .crumb-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A book not named yet: the crumb offers to name it. */
+.work-hint {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-1);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  font-size: var(--fs-micro);
+}
+
+/* The parts below the part shown, under its text: one quiet row each (the prototype's). */
+.work-parts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.work-part {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--target-min);
+  padding: var(--space-2) var(--space-2h);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.work-part:hover {
+  background: var(--fill-soft);
+}
+
+.work-part .n,
+.work-part .w {
+  color: var(--text-tertiary);
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.work-part .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A place of the page (Contents and numbering): wider than the text, as the prototype's. */
+.work-place {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 65rem;
+  margin-inline: auto;
+  padding: var(--space-4) var(--space-5) var(--space-7);
+}
+
+.place-title {
+  margin: 0 0 var(--space-1);
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: var(--fs-title);
+}
+
+.place-title:focus {
+  outline: none;
+}
+
+.place-sub {
+  max-width: 70ch;
+  margin: 0 0 var(--space-4);
+  color: var(--text-secondary);
+}
+
+.settings-status:empty {
+  display: none;
+}
+
+.settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+}
+
+.settings-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target-min);
+}
+
+/* Deleting a work: what becomes of what is in it, a choice of two. */
+.delete-choice {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.delete-choice > legend {
+  margin-bottom: var(--space-1);
+  padding: 0;
+  font-weight: 600;
+}
+
+/* The numbering: a row a level, its name, its style, where it starts, and the number above. */
+.settings-levels {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.settings-level {
+  display: grid;
+  grid-template-columns: 8rem minmax(0, 1fr) 6rem minmax(0, 1.2fr);
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.settings-level-name {
+  align-self: center;
+  font-weight: 500;
+}
+
+.settings-level .settings-check {
+  font-size: var(--fs-meta);
+}
+
+.settings-editions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.place-results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Fields as wide as they need, not the whole column (the brand's forms). */
+.work-place .settings-fields {
+  align-items: flex-start;
+  max-width: 34rem;
+}
+
+.work-place .settings-fields > .settings-field,
+.work-place .settings-levels {
+  align-self: stretch;
+}
+
 /* Focus hides the chrome: only the text and its way out are left. */
 .work[data-focus] .work-rail,
 .work[data-focus] .work-scrim {
@@ -112,10 +297,20 @@
 
 /* The text, ink on paper, in one column of at most 720px. */
 .work-text {
-  max-width: 45rem;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--measure) + 2 * var(--gutter));
+  margin-inline: auto;
+  padding: var(--space-5) var(--gutter) var(--space-7);
+  gap: 0;
 }
 
-/* The save status, and Save now beside it while something waits. */
+.work-text > :is(.card, [role="alert"]:not(:empty)) {
+  margin-bottom: var(--space-4);
+}
+
+/* The save status, and Save now beside it while something waits. The status bar says the rest
+   (ADR 0541), so the line is read out but not shown until there is something to do. */
 .work-save {
   display: flex;
   flex-wrap: wrap;
@@ -123,9 +318,34 @@
   gap: var(--space-2);
 }
 
+.work-save:not(:has(> .btn:not([hidden]))) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .work-title {
-  margin: 0;
+  margin: 0 0 var(--space-2);
   font-family: var(--font-display);
+  font-weight: 400;
+  font-size: var(--fs-title);
+  line-height: 1.15;
+}
+
+/* Under the title: its number, if the work is numbered, and its words. */
+.work-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+}
+
+.work-text > p.work-meta {
+  margin: 0 0 var(--space-5);
 }
 
 .work-title:focus {
@@ -134,10 +354,17 @@
 
 /* The rail's outline: Word's navigation pane, driven by keys (ADR 0536). */
 .rail-heading {
-  margin: var(--space-2) var(--space-2) var(--space-1);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-1) var(--space-2);
   font-size: var(--fs-micro);
   font-weight: 500;
   color: var(--text-tertiary);
+}
+
+.rail-heading .grow {
+  flex: 1;
 }
 
 .rail-tree {
@@ -197,6 +424,21 @@
   color: var(--text-tertiary);
   font-size: var(--fs-micro);
   font-variant-numeric: tabular-nums;
+}
+
+/* A row's ⋯ only where it is wanted: under the pointer, on the focused row and the page's own. */
+.rail-row .more {
+  flex: none;
+  visibility: hidden;
+}
+
+.rail-row:hover .more,
+.rail-row[aria-current="page"] .more {
+  visibility: visible;
+}
+
+.rail-item:focus-visible > .rail-row .more {
+  visibility: visible;
 }
 
 .rail-item:focus-visible > .rail-row {
@@ -264,11 +506,38 @@
   margin-top: var(--space-4);
 }
 
-/* The Live layout: formatted paragraphs, the open one a text area (ADR 0511). */
+/* The Live layout: formatted paragraphs, the open one a text area (ADR 0511). On a work's page
+   it is the page itself: no frame, no label, serif text at reading size. */
+.work-text .ls-editor.ls-semilive {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.work-text [data-payload] > div > .field-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .ls-semilive-blocks {
   display: grid;
   gap: var(--space-3);
   padding: var(--space-4);
+}
+
+.work-text .ls-semilive-blocks {
+  gap: 0;
+  padding: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-reading);
+  line-height: 1.6;
+  color: var(--text-primary);
+  caret-color: var(--action);
 }
 
 .ls-semilive-blocks .ls-block {
@@ -276,9 +545,75 @@
   border-radius: var(--radius-control);
 }
 
+.work-text .ls-semilive-blocks .ls-block {
+  margin: 0 calc(-1 * var(--space-1)) var(--space-3);
+  padding: 2px var(--space-1);
+  cursor: text;
+}
+
+.work-text .ls-block :is(p, ul, ol, blockquote, pre) {
+  margin: 0;
+}
+
+/* A name linked in the text reads as the text, marked by a dotted line (the prototype's links). */
+.work-text .ls-block a,
+.work[data-mode="read"] :where(article.ls-content) a {
+  color: inherit;
+  text-decoration: underline dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.work-text .ls-block a:hover,
+.work[data-mode="read"] :where(article.ls-content) a:hover {
+  text-decoration-style: solid;
+}
+
+/* A note shows under its paragraph only when its number is chosen, quietly, in the UI face. */
+.work-text .ls-fnref a {
+  padding: 0 2px;
+  border-radius: var(--radius-control);
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+.work-text .ls-fnref a:hover,
+.work-text .ls-fnref a[aria-expanded="true"] {
+  background: var(--fill-soft);
+  color: var(--text-primary);
+}
+
+.work-text .ls-footnotes {
+  margin-top: var(--space-1);
+  padding-inline-start: var(--space-2);
+  border-inline-start: 2px solid var(--border-strong);
+  font-family: var(--font-ui);
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+}
+
+.work-text .ls-footnotes ol {
+  margin: 0;
+  padding-inline-start: 1.4em;
+}
+
+.work-text .ls-block:not([data-notes-open]) > .ls-footnotes {
+  display: none;
+}
+
+.work-text .ls-fnref {
+  font-family: var(--font-ui);
+  font-size: var(--fs-micro);
+}
+
 .ls-semilive-blocks .ls-block:not(.ls-block-open):hover,
 .ls-semilive-blocks .ls-block:focus-visible {
   background: var(--fill-soft);
+}
+
+/* On the page the paragraph being written shows its caret, not a box. */
+.work-text .ls-semilive-blocks .ls-block:not(.ls-block-open):hover {
+  background: transparent;
 }
 
 .ls-semilive-blocks .ls-block[data-selected] {
@@ -307,6 +642,10 @@
   outline: 2px solid var(--focus-ring);
 }
 
+.work-text .ls-block-open:focus-within {
+  outline: none;
+}
+
 .ls-semilive-text .ls-mk {
   color: var(--text-secondary);
   font-weight: normal;
@@ -321,6 +660,13 @@
 .ls-semilive-text [data-m="image"] {
   color: var(--action);
   text-decoration: underline;
+}
+
+.work-text .ls-semilive-text [data-m="link"] {
+  color: inherit;
+  text-decoration: underline dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
 }
 
 .ls-semilive-text [data-m="footnote"]:not([data-open])::after {
@@ -363,6 +709,53 @@
    order, and shows when it has the focus. */
 [data-payload]:not([data-current], :hover) [data-grip]:not(:focus-visible) {
   opacity: 0;
+}
+
+/* On a work's page the grip stands in the left gutter, beside the first line of the paragraph
+   under the pointer or written in; the script says where that paragraph starts. */
+.work-text [data-payload] {
+  --grip-top: 0px;
+  position: relative;
+}
+
+.work-text [data-payload] > .row:has(> [data-grip]) {
+  position: absolute;
+  top: calc(var(--grip-top) + (1.6 * var(--fs-reading) - var(--target-min)) / 2 + 2px);
+  inset-inline-end: 100%;
+  width: var(--gutter);
+  justify-content: flex-end;
+  padding-inline-end: var(--space-2);
+}
+
+.work-text [data-grip] {
+  min-width: var(--target-min);
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: grab;
+}
+
+.work-text [data-grip]:hover {
+  background: var(--fill-soft);
+  color: var(--text-primary);
+}
+
+/* Add, quiet, under the text. */
+.work-text [data-gap] {
+  align-self: flex-start;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.work-text [data-gap]::after {
+  content: " Add";
+}
+
+.work-text [data-gap]:hover {
+  background: var(--fill-soft);
+  color: var(--text-primary);
 }
 
 /* No toolbar row in a text: the page's formatting bar is used instead. */
@@ -426,6 +819,18 @@ textarea.ls-hl-text {
 }
 
 @media (max-width: 720px) {
+  .settings-level {
+    grid-template-columns: minmax(0, 1fr) 6rem;
+  }
+
+  .settings-level-name {
+    grid-column: 1 / -1;
+  }
+
+  .work-place {
+    padding-inline: var(--space-3);
+  }
+
   .review-toggle {
     display: inline-flex;
     position: sticky;
@@ -574,19 +979,101 @@ details.card > summary {
   .history-two {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  /* A phone has no gutters: the grip stands at the block's end instead. */
+  .work {
+    --gutter: 0px;
+  }
+
+  .work-text {
+    padding: var(--space-4) var(--space-4) var(--space-7);
+  }
+
+  .work-text [data-payload] > .row:has(> [data-grip]) {
+    position: static;
+    width: auto;
+    padding: 0;
+  }
+}
+
+/* Read: the same column as Write, set as a book (the prototype's reading page). */
+.work[data-mode="read"] .work-body {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--measure) + 2 * var(--gutter));
+  margin-inline: auto;
+  padding: var(--space-5) var(--gutter) var(--space-7);
+}
+
+.work[data-mode="read"] :where(.work-body) > h1 {
+  margin: 0 0 var(--space-5);
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: var(--fs-title);
+  line-height: 1.15;
+}
+
+.work[data-mode="read"] .work-body > article.ls-content {
+  font-family: var(--font-display);
+  font-size: var(--fs-reading);
+  line-height: 1.6;
+}
+
+.work[data-mode="read"] :where(article.ls-content) > h2 {
+  margin: var(--space-7) 0 var(--space-4);
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: var(--fs-title);
+  line-height: 1.15;
+  /* Below the page head, when Read opens at a part. */
+  scroll-margin-top: calc(var(--target-min) + var(--space-6));
+}
+
+/* A part below a part: a step smaller than a chapter (the prototype's lv1). */
+.work[data-mode="read"] :where(article.ls-content) > h2[data-depth]:not([data-depth="1"]) {
+  font-size: calc(var(--fs-title) * 0.7);
+}
+
+.work[data-mode="read"] :where(article.ls-content section) :is(h1, h2, h3, h4) {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: var(--fs-heading);
+  line-height: 1.3;
+}
+
+/* What a reading offers besides the text: under it, quiet. */
+.read-tools {
+  margin-top: var(--space-7);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
 }
 
 /* Read's notes: each chapter ends with its notes, numbered through it (ADR 0536). */
 .ls-content .read-notes {
-  margin-top: var(--space-5);
+  max-width: 34em;
+  margin-block: var(--space-3) var(--space-5);
   padding-top: var(--space-2);
   border-top: 1px solid var(--border-subtle);
-  font-size: 0.875em;
+  font-family: var(--font-ui);
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
 }
 
+.ls-content .read-notes ol {
+  margin: 0;
+  padding-inline-start: 1.4em;
+}
+
+/* The heading is read out, not shown: the rule above the notes says what they are. */
 .ls-content .read-notes > :is(h2, h3) {
-  margin-top: 0;
-  font-size: var(--fs-sub);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* A note opened in place, beside the words it belongs to, and closed again by its number. */
@@ -654,6 +1141,121 @@ details.card > summary {
   }
 }
 
+/* Home: one centred column (the prototype's shelf). */
+.shelf {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 57rem;
+  margin-inline: auto;
+  padding-block: var(--space-5) var(--space-7);
+}
+
+.shelf-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.shelf-start {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* "Write a book ▾": two buttons that read as one. */
+.shelf-split {
+  display: inline-flex;
+}
+
+.shelf-split > .btn:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.shelf-split > .btn + .btn {
+  padding-inline: var(--space-2);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  border-inline-start: 1px solid color-mix(in srgb, var(--surface-canvas) 40%, transparent);
+}
+
+.shelf-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.shelf-tools > .text-input {
+  width: 15rem;
+}
+
+/* The works: quiet rows, a rule between them, the name and then its words and date. */
+.shelf-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.shelf-list > li {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.shelf-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 3rem;
+  padding: var(--space-2);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.shelf-row:hover {
+  background: var(--fill-soft);
+}
+
+.shelf-row:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.shelf-row .icon {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.shelf-name {
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.shelf-name:focus-visible {
+  outline: none;
+}
+
+/* The whole row opens the work. */
+.shelf-name::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.shelf-meta {
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* Home's first row: Continue where you stopped (RFC 0058 Q1). */
 .shelf-continue {
   display: flex;
@@ -679,5 +1281,89 @@ details.card > summary {
 
 .shelf-continue-name {
   font-family: var(--font-display);
+  font-size: calc(var(--fs-heading) * 1.25);
+}
+
+.shelf-continue > svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+/* Headings in a text on a work's page: the UI face, as the prototype has them. Last, so the
+   page's other headings don't have to be more particular than these. */
+.work-text .ls-block :is(h1, h2, h3, h4) {
+  margin: var(--space-4) 0 0;
+  font-family: var(--font-ui);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.work-text .ls-block h1 {
+  font-size: calc(var(--fs-heading) * 1.35);
+}
+
+.work-text .ls-block h2 {
   font-size: var(--fs-heading);
+}
+
+.work-text .ls-block :is(h3, h4) {
+  font-size: var(--fs-sub);
+}
+
+.shelf > .shelf-head > h1 {
+  margin: 0;
+}
+
+/* A name's card (RFC 0058 M11, the prototype's): beside the line, never over it. A surface with a
+   border, as every card has; it is a dialog, so it can be reached and closed by the keyboard. */
+.entry-dialog {
+  position: fixed;
+  z-index: 50;
+  width: min(20rem, calc(100vw - 1rem));
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface-default);
+  color: var(--text-primary);
+  font-size: var(--fs-ui);
+}
+
+.entry-dialog-name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-heading);
+  font-weight: 400;
+}
+
+.entry-dialog-kind {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+}
+
+.entry-dialog ul {
+  margin: var(--space-2) 0;
+  padding-inline-start: var(--space-4);
+}
+
+.entry-dialog-count {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--fs-meta);
+}
+
+.entry-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.entry-dialog-actions kbd {
+  margin-inline-start: var(--space-1);
+  color: var(--text-tertiary);
+  font-size: var(--fs-micro);
 }

@@ -7,13 +7,21 @@ import { boundaryBefore } from './blocks-pure';
 import { sourceOffset } from './manuscript-split';
 
 /** A plain question for a title. Resolves the trimmed words, or null when dismissed. */
-export function askTitle(question: string, confirm: string, initial = ''): Promise<string | null> {
+export function askTitle(
+  question: string,
+  confirm: string,
+  initial = '',
+  /** A line under the field: where the name shows. */
+  note = '',
+): Promise<string | null> {
   return new Promise((resolve) => {
     const dialog = document.createElement('dialog');
     const form = document.createElement('form');
     form.className = 'stack-tight';
     const heading = document.createElement('h2');
     heading.textContent = question;
+    heading.id = `ask-${crypto.randomUUID()}`;
+    dialog.setAttribute('aria-labelledby', heading.id);
     const input = document.createElement('input');
     input.className = 'text-input';
     input.maxLength = 300;
@@ -31,7 +39,14 @@ export function askTitle(question: string, confirm: string, initial = ''): Promi
     ok.className = 'btn btn-primary';
     ok.textContent = confirm;
     row.append(cancel, ok);
-    form.append(heading, input, row);
+    form.append(heading, input);
+    if (note) {
+      const line = document.createElement('p');
+      line.className = 'caption';
+      line.textContent = note;
+      form.append(line);
+    }
+    form.append(row);
     dialog.append(form);
     document.body.append(dialog);
     fadeOnDismiss(dialog);

@@ -146,3 +146,29 @@ it('puts the caret at a source offset, in the block that holds it, after the tex
   editor.select(5);
   expect((field() as HTMLTextAreaElement).value).toBe('One.');
 });
+
+it('moves a block past its neighbour, footnote definitions aside, and says when it cannot', async () => {
+  textarea.value = 'One.[^1]\n\n[^1]: A note.\n\nTwo.\n\nThree.';
+  const editor = createEditor({ textarea });
+  await flush();
+  expect(editor.moveBlock(0, -1)).toBe(false);
+  expect(editor.moveBlock(0, 1)).toBe(true);
+  expect(textarea.value).toBe('Two.\n\n[^1]: A note.\n\nOne.[^1]\n\nThree.');
+  await flush();
+  expect(document.activeElement?.textContent).toContain('One.');
+  const last = blocks().at(-1) as HTMLElement;
+  key(last, 'ArrowUp', { altKey: true });
+  expect(textarea.value).toBe('Two.\n\n[^1]: A note.\n\nThree.\n\nOne.[^1]');
+  editor.destroy();
+});
+
+it('lets Alt and an arrow go on at the first block, for whatever holds the editor', async () => {
+  textarea.value = 'One.\n\nTwo.';
+  createEditor({ textarea });
+  await flush();
+  let outer = 0;
+  document.body.addEventListener('keydown', () => outer++);
+  key(blocks()[0] as HTMLElement, 'ArrowUp', { altKey: true });
+  expect(outer).toBe(1);
+  expect(textarea.value).toBe('One.\n\nTwo.');
+});

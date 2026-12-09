@@ -42,7 +42,15 @@ part, Alt with the arrow keys, a plus between parts, selecting parts, Split here
 or a Scene, move to another Chapter from the menu, [ADR 0520](../../docs/adr/0520-move-a-block-to-another-chapter.md)),
 with the Layout menu (Source, Split, Live, the last from `@lorenzo/lorenzoscript-semilive-editor`),
 paste from Word, and the outline of the work beside its pages, where parts
-and Chapters can be dragged. The page keeps one undo history
+and Chapters can be dragged; closed, it gives its room back to the page. The name in the page head
+names the work: a Book and its Edition together while they share the name. The ⋯ menu deletes it,
+and asks whether its chapters are kept on Home, each on its own (the default), or deleted too. Chapters are added from the book's row in the
+outline, from a row's ⋯ (Add a chapter after), or from the plus at the end of a page, which also
+places a chapter written before or a Scene from elsewhere. A chapter opens with its title ready to
+type, and a title is written on its page like its text. A part's page lists the parts inside it,
+which can be dragged onto the outline. **Contents and numbering** (from ⋯, or the book's row) is one
+page of settings, each saved as it changes: the numbering levels, the contents list, a chapter's own
+number and what it is, the Editions, and composition updates. The page keeps one undo history
 ([ADR 0540](../../docs/adr/0540-one-undo-history-for-the-writing-page.md)): typing, in steps a pause,
 a new paragraph, formatting or a move elsewhere ends, and every structural change (split, Make a
 Chapter or a Scene, a move to another Chapter, the part's own blocks moved, added or removed, the
@@ -72,7 +80,7 @@ the state of each slice is in the ADR.
 
 ## Moving writing
 
-The outline's **Move** action finds an Edition or Chapter by title, chooses a position,
+**Move to another book…**, in a row's menu of the outline, finds an Edition or Chapter by title, chooses a position,
 promotes a nested entry one level, or makes it unassigned. A Chapter moves with its subtree;
 a Scene telling keeps its identity and shared or independent manuscript. Text, pictures and
 notes are preserved. Moves check the entry and both outlines, reject cycles and refuse to add
@@ -80,7 +88,7 @@ reviewers implicitly. A retry acknowledges the original operation without applyi
 Operational move receipts and structural checkpoints are excluded from repository copies.
 
 This is RFC 0047 W5a ([ADR 0344](../../docs/adr/0344-atomic-manuscript-moves.md)).
-The optional **Extract a Chapter** action moves a consecutive range of complete text blocks,
+**Make a Chapter**, from the selected blocks, moves a consecutive range of complete text blocks,
 pictures and child entries into a new Chapter at the same position (W5b,
 [ADR 0345](../../docs/adr/0345-extract-outline-into-chapter.md)). It preserves payload identities,
 LorenzoScript, audiences and notes, with a saved manuscript revision and structural checkpoint.
@@ -97,36 +105,38 @@ heading anchors together. Texts with contents directives, abbreviations or local
 still stay whole. Place the cursor after a blank line at the start of the next section;
 an unsafe boundary is refused without moving the cursor's choice.
 
-**Join with previous** combines adjacent sibling Chapters ([ADR 0348](../../docs/adr/0348-chapter-joins-and-guarded-redirects.md)).
+**Join with the one above…**, in a row's menu or by an Alt drop, combines adjacent sibling Chapters ([ADR 0348](../../docs/adr/0348-chapter-joins-and-guarded-redirects.md)).
 Text blocks, pictures and children keep their identities and wording. The former Chapter keeps
 its notes and history, with a link to its section in the destination when that section is still
 available to the reader. Matching sharing and current versions are required. Old unsent text
-can be copied from a read-only recovery view. **Join into parent** ([ADR 0374](../../docs/adr/0374-join-chapter-into-parent.md)) removes a
+can be copied from a read-only recovery view. For the first Chapter it joins into the part it is in ([ADR 0374](../../docs/adr/0374-join-chapter-into-parent.md)): it removes a
 Chapter heading from the outline and puts its text, pictures and children in its place,
 preserving the reading order. The parent may be a Chapter or Edition; the old Chapter keeps
 the same guarded link, notes and history as a sibling join.
 
-**Extract a Scene** ([ADR 0378](../../docs/adr/0378-extract-writing-into-a-scene.md)) moves
+**Make a Scene** ([ADR 0378](../../docs/adr/0378-extract-writing-into-a-scene.md)) moves
 consecutive text blocks and pictures into a reusable Scene, leaving a shared telling in their
 place. It preserves payload identities, wording, pictures and sharing; notes stay at the source.
-Selections containing Chapters or tellings are refused. Use the Scene elsewhere to share edits,
+Selections containing Chapters or tellings are refused. Place it elsewhere with **A Scene from elsewhere…** from the plus to share edits,
 or **Make independent** on a telling to write a separate version.
 
 **Carriers** ([ADR 0379](../../docs/adr/0379-carriers-and-ordered-coverage.md)) can stand alone
-with their own writing. In Outline, **Carrier form** selects ordinary prototype parents, and
+with their own writing. In **Form and covered writing…**, **Carrier form** selects ordinary prototype parents, and
 **Covered writing** includes whole Editions, Chapters, Scenes or tellings, or a single text/picture
 block. References can cross Books and interleave with direct prose. Source edits remain visible;
 removing coverage leaves the source intact. Coverage grants no access and is not physical containment.
 
 **Chapter numbering** ([ADR 0380](../../docs/adr/0380-chapter-numbering.md)) is optional and
-separate from titles. Open Numbering in an Edition's outline (or an unassigned Chapter tree)
-to choose each level's format, start and parent restart behavior. Chapter controls can override
+separate from titles. Open **Contents and numbering…** on an Edition (or an unassigned Chapter tree)
+to choose each level's style and start, and whether it shows the number above; "No number" at a
+level ends the numbering there. On a Chapter, the same page can override
 a number, leave a Chapter unnumbered, restart or end a sequence. Outlines, continuous reading
 and Book reviews show the resulting labels. Moving Chapters recalculates them; copies retain
-the settings. Hidden Chapters do not leave numbering gaps.
+the settings. Hidden Chapters do not leave numbering gaps. A book from **Write a book** and a
+chapter on its own start numbered 1, 2, 3; anything else starts unnumbered (ADR 0380's Addendum).
 
 **Structural contents and special Chapters** ([ADR 0381](../../docs/adr/0381-structural-contents-and-special-chapters.md))
-use the closed Contents control in Outline. An Edition or standalone Chapter tree chooses its
+are set in **Contents and numbering…**. An Edition or standalone Chapter tree chooses its
 list, depth and a text template with `{title}` and optional `{number}`. Each Chapter can be
 included or excluded independently; included descendants remain listed. Contents Chapters place
 the generated list before their authored prose. Index and Glossary Chapters stay authored
@@ -137,6 +147,11 @@ combine headings inside separate texts, and do not generate indexes, glossaries 
 select one name in manuscript prose, find accessible entries and choose by link name. The
 label keeps the exact selected wording. Undo, autosave and saved backlinks use the ordinary
 LorenzoScript editing path.
+
+A linked name opens **the entry card** ([ADR 0536's Addendum](../../docs/adr/0536-the-writing-page-the-margin.md)):
+a click, a tap or Alt+Enter at the caret shows the entry's kind, name, what the reader may see of
+it and how often the work names it, beside the line, with **Open in** the app that keeps it and
+**Close** (Esc). It is Writing's own dialog; the other apps keep `@lorenzo/entry-preview`'s tooltip.
 
 **Suggested Being references** ([ADR 0395](../../docs/adr/0395-reviewed-being-references.md))
 appear in Details when editing a Scene. Choose **Check names** to scan the current prose for
@@ -195,7 +210,7 @@ set an empty Scene period. Ambiguous names use the manual Period lookup. Existin
 dates and dates not yet created in a calendar are never filled or replaced automatically.
 
 **Repository updates** ([ADR 0438](../../docs/adr/0438-atomic-manuscript-repository-updates.md))
-are available in Details and Outline under **Composition updates**. Review connected writing,
+are available in Details and in **Contents and numbering…** under **Composition updates**. Review connected writing,
 attachments and structure against the original copy, choose which changes to keep or take, then
 apply the selected changes together. This covers Books, Editions, Chapters, Scenes and tellings,
 biographies and Carriers, including placements, coverage, redirects, numbering and contents.
