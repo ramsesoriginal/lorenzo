@@ -33,3 +33,31 @@ export function passageRun(
   if (run.length !== at.length || run.some((e) => e.kind !== 'payload')) return null;
   return run.map((e) => e.id);
 }
+
+export type Audience = { is_public: boolean; entity_ids: string[]; player_ids: string[] };
+
+/**
+ * Who the entry itself reaches (ADR 0546): a reader of one of its passages reads the entry's name,
+ * as they read their passage, whether or not they read the rest of its text. `current` is the
+ * entry's own audience now and `work` its text's; a reader in `dropped`, whom a passage no longer
+ * gives the entry, keeps it only where the text or another passage still gives it.
+ */
+export function entryAudience(
+  current: Audience,
+  work: Audience,
+  passages: readonly Audience[],
+  dropped: Audience | null = null,
+): Audience {
+  const given = (key: 'entity_ids' | 'player_ids') =>
+    new Set([work, ...passages].flatMap((a) => a[key]));
+  const ids = (key: 'entity_ids' | 'player_ids') => {
+    const keep = given(key);
+    const gone = new Set((dropped?.[key] ?? []).filter((id) => !keep.has(id)));
+    return [...new Set([...current[key], ...keep])].filter((id) => !gone.has(id)).sort();
+  };
+  return {
+    is_public: current.is_public,
+    entity_ids: ids('entity_ids'),
+    player_ids: ids('player_ids'),
+  };
+}

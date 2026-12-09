@@ -7,6 +7,7 @@ import { closeDialog, fadeOnDismiss, openDialog } from '@lorenzo/app-shell';
 import { client, fetchAllPages, LorenzoApiError, unwrap } from './api';
 import { entityOf } from './composition';
 import { readOutlineTexts } from './outline-texts';
+import { entryReaches } from './passages';
 import { type Choice, choiceOf, passagesLine, type Readers, readersInWords } from './share-words';
 
 export { choiceOf, type Readers };
@@ -218,19 +219,15 @@ export async function applyReaders(
   };
   for (const entry of entries) {
     const entryPath = { ...path(tenant), entity_id: entry };
-    const read = await client.GET('/tenants/{tenant_id}/entities/{entity_id}/audience', {
-      params: { path: entryPath },
-    });
-    const entryWas = plain(await unwrap(read));
-    await unwrap(
-      await client.PUT('/tenants/{tenant_id}/entities/{entity_id}/audience', {
-        params: {
-          path: entryPath,
-          header: { 'if-match': read.response.headers.get('etag') ?? '' },
-        },
-        body,
-      }),
+    const entryWas = plain(
+      await unwrap(
+        await client.GET('/tenants/{tenant_id}/entities/{entity_id}/audience', {
+          params: { path: entryPath },
+        }),
+      ),
     );
+    // The entry itself reaches the work's readers, and its passages' readers too (ADR 0546).
+    await entryReaches(tenant, entry, { readers: body });
     const info = await manuscriptOf(tenant, entry);
     if (!info) {
       before.push({ entry, readers: entryWas, manuscript: null });

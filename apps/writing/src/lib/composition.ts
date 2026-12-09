@@ -47,7 +47,11 @@ function warmBelow(tenant: string, outline: Awaited<ReturnType<typeof outlineOf>
   if (depth > 8) return;
   for (const item of outline.elements) {
     const below =
-      item.kind === 'coverage' ? item.target_id : item.kind === 'payload' ? null : item.id;
+      item.kind === 'coverage'
+        ? item.target_id
+        : item.kind === 'payload' || item.kind === 'passage'
+          ? null
+          : item.id;
     if (!below) continue;
     void outlineOf(tenant, below)
       .then((part) => {
@@ -190,9 +194,11 @@ export async function compositionScreen(
           }
           continue;
         }
+        // A passage the reader reads is a text of the entry's own (ADR 0546); one they don't read
+        // is neither in the outline nor among the entry's information.
         const payloads = new Map(
           entry.information
-            .filter((i) => i.type === 'manuscript')
+            .filter((i) => i.type === 'manuscript' || i.type === 'manuscript_passage')
             .flatMap((i) => i.payloads)
             .map((p) => [p.id, p]),
         );
@@ -227,6 +233,12 @@ export async function compositionScreen(
                 payloadId: item.payload_id ?? undefined,
                 depth: (task.depth ?? 0) + 1,
               });
+          } else if (item.kind === 'passage') {
+            // Read and print draw a passage in its place, as the rest of the text, without a badge.
+            for (const block of [...(item.payloads ?? [])].reverse()) {
+              const payload = payloads.get(block);
+              if (payload) tasks.push({ kind: 'payload', payload });
+            }
           } else if (item.kind !== 'payload')
             tasks.push({ kind: 'entry', id: item.id, contents, depth: (task.depth ?? 0) + 1 });
           else {

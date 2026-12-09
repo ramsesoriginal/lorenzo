@@ -17,6 +17,10 @@ export type PassageView = {
   element: HTMLElement;
   /** Who reads it, once read. */
   readers(): PassageReaders | null;
+  /** Its blocks, its texts as written on the page now, for History. */
+  payloads(): Information['payloads'];
+  /** Its texts, as written on the page now. */
+  texts(): { payload: string; content: string }[];
   /** Save what was written in it, and wait for that save. */
   flush(): Promise<void>;
   /** Read who reads it again, for the badge. */
@@ -129,6 +133,8 @@ export function passageView(options: {
     id,
     element,
     readers: () => readers,
+    payloads: () => written(),
+    texts: () => [...texts].map(([payload, text]) => ({ payload, content: text.value() })),
     flush: async () => {
       clearTimeout(timer);
       await save();

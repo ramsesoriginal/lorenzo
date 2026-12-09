@@ -52,6 +52,7 @@ import { renderWithMentions } from './mentions';
 import { Refused, type TextAccess } from './page-history';
 import { type PassageView, passageView } from './passage-view';
 import {
+  entryReaches,
   makePassage,
   paragraphsOf,
   readPassage,
@@ -115,8 +116,10 @@ const controls = new WeakMap<HTMLTextAreaElement, Editor>();
 
 /** The text `payload` where it is on the page now, as the history reads and writes it (ADR 0540). */
 function textOf(payload: string): TextAccess | null {
+  // A text of the part, or of a passage in it (ADR 0546).
+  const id = CSS.escape(payload);
   const text = document.querySelector<HTMLTextAreaElement>(
-    `[data-payload="${CSS.escape(payload)}"] textarea.editor-content`,
+    `[data-payload="${id}"] textarea.editor-content, [data-passage-payload="${id}"] textarea.editor-content`,
   );
   const control = text && controls.get(text);
   if (!text || !control) return null;
@@ -606,13 +609,13 @@ async function manuscript(
     renderAudienceControl({ client, tenantId: tenant, informationId }),
   );
 
-  const count = draftCount(
-    () => editor.read().flatMap((p) => (p.kind === 'description' ? [p.content] : [])),
-    { tenant, id: entry, scope: 'direct' },
-  );
-  const sessionGoal = writingSession(API_BASE_URL, account, tenant, () =>
-    editor.read().flatMap((p) => (p.kind === 'description' ? [p.content] : [])),
-  );
+  // The part's words: its own texts and those of the passages in it the writer reads (ADR 0546).
+  const ownTexts = () => [
+    ...editor.read().flatMap((p) => (p.kind === 'description' ? [p.content] : [])),
+    ...[...passageViews.values()].flatMap((view) => view.texts().map((t) => t.content)),
+  ];
+  const count = draftCount(ownTexts, { tenant, id: entry, scope: 'direct' });
+  const sessionGoal = writingSession(API_BASE_URL, account, tenant, ownTexts);
   count.element.append(sessionGoal.element);
   count.element.append(writingTimer(API_BASE_URL, account, tenant));
   // Details: a context helper, a right pane from 1200px and a sheet below it (ADR 0536). It is
@@ -700,9 +703,7 @@ async function manuscript(
     count.refresh();
     clearTimeout(lengthTimer);
     lengthTimer = setTimeout(() => {
-      const n = countSources(
-        editor.read().flatMap((p) => (p.kind === 'description' ? [p.content] : [])),
-      );
+      const n = countSources(ownTexts());
       const words = `${n.toLocaleString()} ${n === 1 ? 'word' : 'words'}`;
       metaWords.textContent = words;
       page.counted(n);
@@ -816,10 +817,15 @@ async function manuscript(
         tenant,
         id,
         sprite: `${BRANDING_CSS_URL}/icons.svg`,
-        textEditor: (container, label, content) =>
-          textEditor(container, label, content, () => {
+        textEditor: (container, label, content) => {
+          // Typing in it is a step of the page's history too (ADR 0540).
+          const payload =
+            container.closest<HTMLElement>('[data-passage-payload]')?.dataset.passagePayload;
+          if (payload) known.set(payload, content);
+          return textEditor(container, label, content, () => {
             if (view) whoOfPassage(view);
-          }),
+          });
+        },
         onWho: (chosen) => whoOfPassage(chosen),
         onError: (said) => {
           warning.textContent = said;
@@ -874,13 +880,17 @@ async function manuscript(
         throw new Error(refusal(error));
       }
       const { entity_ids, player_ids } = choice.readers;
-      if (entity_ids.length || player_ids.length)
+      if (entity_ids.length || player_ids.length) {
         await setPassageReaders(tenant, passage, choice.readers);
+        // Its readers read the entry's name too, and nothing else of its text (ADR 0546).
+        await entryReaches(tenant, entry, { work: informationId });
+      }
       await page.refresh(at);
       page.done(
         `Passage made: ${choice.words} can see it`,
         async () => {
           await undoMakePassage(tenant, entry, operation);
+          await entryReaches(tenant, entry, { work: informationId, dropped: choice.readers });
           await undoSplits();
         },
         at,
@@ -903,17 +913,21 @@ async function manuscript(
       if (choice.kind === 'work') {
         const outline = await outlineOf(tenant, entry);
         const operation = await returnPassage(tenant, entry, outline.version, view.id);
+        await entryReaches(tenant, entry, { work: informationId, dropped: current.readers });
         await page.refresh(null);
-        page.done('Passage returned to the work', () =>
-          undoReturnPassage(tenant, entry, operation),
-        );
+        page.done('Passage returned to the work', async () => {
+          await undoReturnPassage(tenant, entry, operation);
+          await entryReaches(tenant, entry, { work: informationId });
+        });
         return;
       }
       const before = current.readers;
       await setPassageReaders(tenant, view.id, choice.readers);
+      await entryReaches(tenant, entry, { work: informationId, dropped: before });
       await view.reread();
       page.done(`Now ${choice.words} can see the passage`, async () => {
         await setPassageReaders(tenant, view.id, before);
+        await entryReaches(tenant, entry, { work: informationId, dropped: choice.readers });
         await view.reread().catch(() => {});
       });
     });
@@ -940,6 +954,8 @@ async function manuscript(
     const read = editor.read();
     known.clear();
     for (const p of read) if (p.kind === 'description') known.set(p.id, p.content);
+    for (const view of passageViews.values())
+      for (const t of view.texts()) known.set(t.payload, t.content);
     blocks = structuredClone(read);
   };
   /** Put the blocks `to` on the page, if they are still `from`; refuses when they are not. */
@@ -1364,6 +1380,12 @@ async function manuscript(
 
   for (const event of ['input', 'change', 'click'])
     area.addEventListener(event, () => queueMicrotask(changed));
+  // Typing in a passage changes the part's words, not its own blocks.
+  area.addEventListener('input', (event) => {
+    if (!(event.target instanceof Element) || !event.target.closest('.work-passage')) return;
+    refreshCount();
+    sessionGoal.changed();
+  });
 
   // A run of typing in one text is one step; a pause, a new paragraph, formatting or a move
   // elsewhere ends it (ADR 0540).
@@ -1371,7 +1393,8 @@ async function manuscript(
     const text = event.target;
     if (!(text instanceof HTMLTextAreaElement) || !text.classList.contains('editor-content'))
       return;
-    const payload = text.closest<HTMLElement>('[data-payload]')?.dataset.payload;
+    const row = text.closest<HTMLElement>('[data-payload], [data-passage-payload]');
+    const payload = row?.dataset.payload ?? row?.dataset.passagePayload;
     if (!payload) return;
     const before = known.get(payload) ?? '';
     known.set(payload, text.value);
@@ -1700,28 +1723,70 @@ async function manuscript(
     details: () => showDetails(drawer.dataset.open !== 'true'),
     focusMode,
     source: toggleSource,
-    history: (place, leave) =>
-      historyPlace(place, {
-        tenant,
-        information: informationId,
-        title: heading.textContent ?? 'this part',
-        current: () => editor.read(),
-        restore: restoreTexts,
-        load: (payloads, title) => {
-          loadVersion(payloads, title);
-          leave();
-        },
-        tell: (kind, title) => {
-          shell?.toast({ kind, title });
-        },
-      }),
-    texts: () =>
-      editor
+    history: async (place, leave) => {
+      const tell = (kind: 'ok' | 'error', title: string) => {
+        shell?.toast({ kind, title });
+      };
+      const part = partName();
+      const views = [...passageViews.values()];
+      // A passage keeps versions of its own: History shows the part's text or one passage's,
+      // chosen first among its picks (ADR 0546).
+      const which = views.length ? element('select', '', 'text-input') : undefined;
+      if (which) {
+        which.dataset.fk = 'history-text';
+        which.append(new Option('The part’s own text', ''));
+        for (const [n, view] of views.entries())
+          which.append(
+            new Option(
+              `Passage ${n + 1}, ${view.readers()?.words ?? 'readers of its own'}`,
+              view.id,
+            ),
+          );
+      }
+      const show = () => {
+        const view = which ? passageViews.get(which.value) : undefined;
+        // The picker is drawn again with each History, and keeps its focus.
+        const refocus = document.activeElement === which;
+        const shown = view
+          ? historyPlace(place, {
+              tenant,
+              information: view.id,
+              title: `${part}, passage ${views.indexOf(view) + 1}`,
+              current: () => structuredClone(view.payloads()),
+              restore: restoreTexts,
+              tell,
+              texts: which,
+            })
+          : historyPlace(place, {
+              tenant,
+              information: informationId,
+              title: part,
+              current: () => editor.read(),
+              restore: restoreTexts,
+              load: (payloads, title) => {
+                loadVersion(payloads, title);
+                leave();
+              },
+              tell,
+              texts: which,
+            });
+        if (refocus) which?.focus();
+        return shown;
+      };
+      which?.addEventListener('change', () => void show());
+      return show();
+    },
+    texts: () => [
+      ...editor
         .read()
         .flatMap((p) => (p.kind === 'description' ? [{ payload: p.id, content: p.content }] : [])),
+      // A passage's texts, as written on the page now (ADR 0546).
+      ...[...passageViews.values()].flatMap((view) => view.texts()),
+    ],
     select: (payload, start, end) => {
+      const id = CSS.escape(payload);
       const text = host.querySelector<HTMLTextAreaElement>(
-        `[data-payload="${CSS.escape(payload)}"] textarea.editor-content`,
+        `[data-payload="${id}"] textarea.editor-content, [data-passage-payload="${id}"] textarea.editor-content`,
       );
       const control = text && controls.get(text);
       if (control) control.select(start, end);

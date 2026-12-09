@@ -5,6 +5,7 @@
 import { closeDialog, fadeOnDismiss, openDialog } from '@lorenzo/app-shell';
 import { client, LorenzoApiError, unwrap } from './api';
 import { splitAtOffset } from './blocks';
+import { type Audience, entryAudience } from './passages-pure';
 import { type Candidate, candidateRow, candidates } from './share';
 import type { Readers } from './share-words';
 import { readersInWords } from './share-words';
@@ -60,6 +61,67 @@ export async function setPassageReaders(tenant: string, passage: string, readers
         entity_ids: [...new Set(readers.entity_ids)].sort(),
         player_ids: [...new Set(readers.player_ids)].sort(),
       },
+    }),
+  );
+}
+
+async function audienceOf(tenant: string, information: string): Promise<Audience> {
+  const found = await unwrap(
+    await client.GET('/tenants/{tenant_id}/information/{information_id}/audience', {
+      params: { path: path(tenant, information) },
+    }),
+  );
+  return {
+    is_public: found.is_public,
+    entity_ids: found.entity_ids ?? [],
+    player_ids: found.player_ids ?? [],
+  };
+}
+
+/**
+ * The entry reaches its passages' readers (ADR 0546): each reads the entry's name and the passages
+ * that are theirs, and nothing else of its text. `work` is the entry's text; `dropped`, readers a
+ * passage no longer gives the entry. `readers`, when given, is the text's audience as it will be.
+ */
+export async function entryReaches(
+  tenant: string,
+  entry: string,
+  options: { work?: string | null; readers?: Audience; dropped?: Audience | null } = {},
+) {
+  // An entry without an outline of its own (a Book) holds no passages.
+  const outline = await client.GET('/tenants/{tenant_id}/writing/entries/{id}', {
+    params: { path: { tenant_id: tenant, id: entry } },
+  });
+  const elements = outline.response.status === 404 ? [] : (await unwrap(outline)).elements;
+  const passages = await Promise.all(
+    elements.filter((e) => e.kind === 'passage').map((e) => audienceOf(tenant, e.id)),
+  );
+  const none: Audience = { is_public: false, entity_ids: [], player_ids: [] };
+  const work = options.readers ?? (options.work ? await audienceOf(tenant, options.work) : none);
+  const entryPath = { tenant_id: tenant, entity_id: entry };
+  const read = await client.GET('/tenants/{tenant_id}/entities/{entity_id}/audience', {
+    params: { path: entryPath },
+  });
+  const found = await unwrap(read);
+  const current: Audience = options.readers
+    ? options.readers
+    : {
+        is_public: found.is_public,
+        entity_ids: found.entity_ids ?? [],
+        player_ids: found.player_ids ?? [],
+      };
+  const wanted = entryAudience(current, work, passages, options.dropped ?? null);
+  const same = (a: string[], b: string[]) => [...a].sort().join() === [...b].sort().join();
+  if (
+    wanted.is_public === found.is_public &&
+    same(wanted.entity_ids, found.entity_ids ?? []) &&
+    same(wanted.player_ids, found.player_ids ?? [])
+  )
+    return;
+  await unwrap(
+    await client.PUT('/tenants/{tenant_id}/entities/{entity_id}/audience', {
+      params: { path: entryPath, header: { 'if-match': read.response.headers.get('etag') ?? '' } },
+      body: wanted,
     }),
   );
 }
@@ -220,7 +282,8 @@ export function whoCanSee(options: {
     const alone = el('p', '', 'caption passage-alone');
     alone.setAttribute('role', 'status');
     // A chosen reader the work isn't given reads this passage on its own: the dialog says so
-    // before it is saved (ADR 0546).
+    // before it is saved (ADR 0546). Saving lets them see the part's entry, its name only, so
+    // that the passage can be read at all (entryReaches); the rest of its text stays hidden.
     const sayAlone = () => {
       const work = options.workReaders;
       if (choice !== 'some' || !work || work.is_public) {
@@ -230,7 +293,7 @@ export function whoCanSee(options: {
       const reads = new Set([...work.entity_ids, ...work.player_ids]);
       const outside = [...chosen].filter((id) => !reads.has(id)).map((id) => names.get(id));
       alone.textContent = outside.length
-        ? `${outside.map((n) => n ?? 'someone').join(', ')} ${outside.length === 1 ? 'doesn’t' : 'don’t'} read the rest of this work, and will read this passage on its own.`
+        ? `${outside.map((n) => n ?? 'someone').join(', ')} ${outside.length === 1 ? 'doesn’t' : 'don’t'} read the rest of this work, and will read this passage on its own, under the name “${options.part}”.`
         : '';
     };
     const option = (value: typeof choice, label: string, hint = '') => {
