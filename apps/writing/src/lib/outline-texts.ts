@@ -8,7 +8,8 @@ export type OutlineTexts = {
   entry_id: string;
   parent_id: string | null;
   version: string;
-  texts: { payload_id: string; content: string }[];
+  /** A text inside a restricted passage carries its passage's id (ADR 0546). */
+  texts: { payload_id: string; content: string; passage_id?: string | null }[];
 };
 
 export type RailRow = {

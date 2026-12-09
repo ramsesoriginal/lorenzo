@@ -130,6 +130,58 @@
   text-overflow: ellipsis;
 }
 
+/* Share names who reads the work in words (ADR 0536): an icon, the readers, then "Share". */
+.work-share {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--target-min);
+  max-width: 34%;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--fs-meta);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.work-share:hover {
+  background: var(--fill-soft);
+  color: var(--text-primary);
+}
+
+.work-share .who {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.work-share .lbl {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.work-share .lbl::before {
+  content: "·";
+  margin-right: var(--space-1);
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.share-names {
+  max-height: 16rem;
+  overflow: auto;
+}
+
+/* At 430 the head keeps the readers in words and drops the word Share. */
+@media (max-width: 600px) {
+  .work-share .lbl {
+    display: none;
+  }
+}
+
 /* A book not named yet: the crumb offers to name it. */
 .work-hint {
   display: inline-flex;

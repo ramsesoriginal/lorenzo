@@ -21,6 +21,7 @@ import { type PageHistory, pageHistory, Refused, type Step } from './page-histor
 import { choosePart, composeAs, type PartKind, placePart } from './place-part';
 import { reviewAddress } from './review';
 import { settingsPlace } from './settings-place';
+import { choiceOf, openShare, readWorkShare, type WorkShare } from './share';
 import { rememberWork, takeFresh } from './shelf-list';
 import { readWorkTexts, type TextChange, writeTexts } from './work-texts';
 
@@ -231,7 +232,43 @@ export async function workPage(
   modes.append(writeButton, readButton);
   const more = iconButton('more', 'More for this work', 'more');
   more.setAttribute('aria-haspopup', 'menu');
-  head.append(back, outline, crumb, grow, modes, more);
+  // Share names who reads the work in words, and opens who can read it (ADR 0536, ADR 0546 R3).
+  const shareButton = el('button', '', 'work-share');
+  shareButton.type = 'button';
+  shareButton.dataset.fk = 'share';
+  shareButton.setAttribute('aria-haspopup', 'dialog');
+  const shareWords = el('span', '', 'who');
+  const drawShare = (words: string, open: boolean) => {
+    shareButton.replaceChildren(icon(open ? 'visibility' : 'private'), shareWords);
+    shareWords.textContent = words;
+    shareButton.append(el('span', 'Share', 'lbl'));
+    shareButton.title = `Share: ${words}`;
+  };
+  drawShare('Share', false);
+  let shareRead: Promise<WorkShare> | null = null;
+  const readShare = () => {
+    shareRead = readWorkShare(tenant, work.id, book?.id ?? null);
+    void shareRead
+      .then((s) => drawShare(s.words, s.readers.is_public || choiceOf(s.readers) !== 'staff'))
+      .catch(() => drawShare('Share', false));
+    return shareRead;
+  };
+  void readShare();
+  const share = async () => {
+    try {
+      const current = await (shareRead ?? readShare());
+      const saved = await openShare({ tenant, title: book?.name ?? work.name, share: current });
+      if (saved) {
+        await readShare();
+        say(`Shared: ${(await shareRead)?.words ?? ''}`);
+      }
+    } catch (error) {
+      say(error instanceof Error ? error.message : 'Who reads this work could not be read.');
+    }
+    if (shareButton.isConnected) shareButton.focus();
+  };
+  shareButton.addEventListener('click', () => void share());
+  head.append(back, outline, crumb, grow, shareButton, modes, more);
 
   const say = (text: string) => {
     live.textContent = '';
@@ -1042,6 +1079,11 @@ export async function workPage(
           ]
         : []),
       { label: 'Print…', keys: `${mod()} P`, run: () => void print() },
+      {
+        label: `Share “${book?.name ?? work.name}”…`,
+        icon: 'visibility',
+        run: () => void share(),
+      },
       ...part.work,
       ...(work.kind === 'edition'
         ? [{ label: 'Review and reviewers', href: reviewAddress(tenant, work.id) }]
