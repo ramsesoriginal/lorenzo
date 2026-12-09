@@ -3394,6 +3394,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/writing/entries/{id}/passages/{operation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make Passage
+         * @description Makes the given blocks a passage in their place, read by GMs and Authors only.
+         *
+         *     The blocks must follow one another in the outline, with no Chapter, telling or passage between
+         *     them. `If-Match` carries the entry's version. A retry with the same operation id and request
+         *     answers the same. A Carrier, and a telling that shares its Scene's text, hold no passages.
+         */
+        post: operations["make_passage"];
+        /**
+         * Undo Make Passage
+         * @description Returns a passage the caller made to the text, while it holds the blocks it was made of, as
+         *     they were left. An edit to another text of the entry does not block it; `If-Match` is optional
+         *     and, while it matches, the blocks are not checked.
+         */
+        delete: operations["undo_make_passage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/writing/entries/{id}/passage-returns/{operation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Return Passage
+         * @description Returns a passage's blocks to the text in its place, read by the work's readers again, and
+         *     deletes the passage. `If-Match` carries the entry's version.
+         */
+        post: operations["return_passage"];
+        /**
+         * Undo Return Passage
+         * @description Makes a passage the caller returned again, with the same id and readers, while its blocks
+         *     still follow one another in the text as they were left. `If-Match` is optional, as for the
+         *     other undos.
+         */
+        delete: operations["undo_return_passage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/writing/entries/{id}/payloads/{payload_id}/move": {
         parameters: {
             query?: never;
@@ -11457,13 +11514,18 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "payload" | "chapter" | "scene_telling" | "coverage";
+            kind: "payload" | "chapter" | "scene_telling" | "coverage" | "passage";
             /** Name */
             name?: string | null;
             /** Target Id */
             target_id?: string | null;
             /** Payload Id */
             payload_id?: string | null;
+            /**
+             * Payloads
+             * @default []
+             */
+            payloads: string[];
         };
         /**
          * EntityChangeOut
@@ -12062,6 +12124,36 @@ export interface components {
             contents?: {
                 [key: string]: unknown;
             }[] | null;
+            /** Passages */
+            passages?: components["schemas"]["ExportPassage"][];
+        };
+        /**
+         * ExportPassage
+         * @description A restricted passage of an entry: its place is its element in `elements`, its blocks are
+         *     that element's `payloads`. `readers` is given to an Author only (ADR 0546).
+         */
+        ExportPassage: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            readers?: components["schemas"]["ExportPassageReaders"] | null;
+        };
+        /**
+         * ExportPassageReaders
+         * @description Who a passage's own audience names, for an Author's export: everyone, and the characters,
+         *     groups and players its Knowledge rows name (ADR 0546).
+         */
+        ExportPassageReaders: {
+            /** Everyone */
+            everyone: boolean;
+            /** Entries */
+            entries?: string[];
+            /** Players */
+            players?: string[];
         };
         /** ExportPayload */
         ExportPayload: {
@@ -14142,6 +14234,20 @@ export interface components {
              */
             acknowledge_breaking: boolean;
         };
+        /** MakePassage */
+        MakePassage: {
+            /**
+             * Passage Id
+             * Format: uuid
+             * @description The new passage's id, chosen by the client.
+             */
+            passage_id: string;
+            /**
+             * Payload Ids
+             * @description Blocks of the manuscript that follow one another, in the outline's order.
+             */
+            payload_ids: string[];
+        };
         /**
          * MakeProtectedRequest
          * @description `PUT .../protected` (ADR 0434): the first release of a private repository made protected,
@@ -15234,6 +15340,8 @@ export interface components {
             payload_id: string;
             /** Content */
             content: string;
+            /** Passage Id */
+            passage_id?: string | null;
         };
         /** OutlineTextsPage */
         OutlineTextsPage: {
@@ -16041,6 +16149,34 @@ export interface components {
             name: string;
             /** Slug */
             slug?: string | null;
+        };
+        /** PassageChange */
+        PassageChange: {
+            /**
+             * Operation Id
+             * Format: uuid
+             */
+            operation_id: string;
+            /**
+             * Entry Id
+             * Format: uuid
+             */
+            entry_id: string;
+            /**
+             * Passage Id
+             * Format: uuid
+             */
+            passage_id: string;
+            /**
+             * Payload Ids
+             * @description The passage's blocks, in order.
+             */
+            payload_ids: string[];
+            /**
+             * Version
+             * @description The entry's version, for the next save or undo (ADR 0543).
+             */
+            version: string;
         };
         /** PayloadDescriptionOut */
         PayloadDescriptionOut: {
@@ -18186,6 +18322,14 @@ export interface components {
             name: string;
             /** Kinds */
             kinds: ("item" | "item_instance" | "being" | "character" | "fact" | "calendar" | "clock" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "feature_instance" | "calendar_period" | "event" | "observance" | "book" | "carrier" | "edition" | "chapter" | "scene_telling" | "scene" | "scene_appearance" | "session")[];
+        };
+        /** ReturnPassage */
+        ReturnPassage: {
+            /**
+             * Passage Id
+             * Format: uuid
+             */
+            passage_id: string;
         };
         /** Review */
         Review: {
@@ -33945,6 +34089,290 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UndoneSplit"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    make_passage: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+            };
+            path: {
+                tenant_id: string;
+                id: string;
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MakePassage"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassageChange"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    undo_make_passage: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+            };
+            path: {
+                tenant_id: string;
+                id: string;
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassageChange"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    return_passage: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+            };
+            path: {
+                tenant_id: string;
+                id: string;
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReturnPassage"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassageChange"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    undo_return_passage: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+            };
+            path: {
+                tenant_id: string;
+                id: string;
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassageChange"];
                 };
             };
             /** @description Validation Error */

@@ -77,6 +77,7 @@ from lorenzo_api.models import (
     LocationPart,
     ManuscriptContents,
     ManuscriptNumbering,
+    ManuscriptPassage,
     ManuscriptPlacement,
     ManuscriptRedirect,
     Map,
@@ -855,6 +856,21 @@ async def seed_every_content_table(
             before_payload_id=None,
             position=0,
             tenant_id=tenant_id,
+        )
+    )
+    # A restricted passage at the end of the Edition (ADR 0546).
+    passage = Information(
+        tenant_id=tenant_id,
+        entity_id=edition.id,
+        title="A secret",
+        type="manuscript_passage",
+        is_public=False,
+    )
+    session.add(passage)
+    await session.flush()
+    session.add(
+        ManuscriptPassage(
+            information_id=passage.id, tenant_id=tenant_id, before_payload_id=None, position=1
         )
     )
     await session.flush()

@@ -1408,3 +1408,19 @@ GET /tenants/{tenant_id}/repositories/{repository_id}/updates added the new `tem
 GET /tenants/{tenant_id}/relationship-problems added the new `member_not_in_group` enum value to the `items/items/kind` response property for the response status `200`
 GET /tenants/{tenant_id}/relationship-problems added the new `through_ends_do_not_meet` enum value to the `items/items/kind` response property for the response status `200`
 GET /tenants/{tenant_id}/relationship-problems the `kind` response property const value `through_ends_do_not_meet` was removed for the status `200`
+
+# ADR 0546: an outline lists a restricted passage as an element of the kind `passage`, to those who read it.
+POST /tenants/{tenant_id}/writing/biographies added the new `passage` enum value to the `elements/items/kind` response property for the response status `201`
+POST /tenants/{tenant_id}/writing/books added the new `passage` enum value to the `elements/items/kind` response property for the response status `201`
+POST /tenants/{tenant_id}/writing/carriers added the new `passage` enum value to the `elements/items/kind` response property for the response status `201`
+PUT /tenants/{tenant_id}/writing/carriers/{id}/coverage added the new `passage` enum value to the `elements/items/kind` response property for the response status `200`
+PUT /tenants/{tenant_id}/writing/carriers/{id}/parents added the new `passage` enum value to the `elements/items/kind` response property for the response status `200`
+POST /tenants/{tenant_id}/writing/chapters added the new `passage` enum value to the `elements/items/kind` response property for the response status `201`
+POST /tenants/{tenant_id}/writing/editions added the new `passage` enum value to the `elements/items/kind` response property for the response status `201`
+GET /tenants/{tenant_id}/writing/entries/{id} added the new `passage` enum value to the `elements/items/kind` response property for the response status `200`
+PUT /tenants/{tenant_id}/writing/entries/{id}/composition added the new `passage` enum value to the `elements/items/kind` response property for the response status `200`
+GET /tenants/{tenant_id}/writing/entries/{id}/export added the new `passage` enum value to the `entries/items/elements/items/kind` response property for the response status `200`
+GET /tenants/{tenant_id}/writing/reviews/{id}/export added the new `passage` enum value to the `entries/items/elements/items/kind` response property for the response status `200`
+POST /tenants/{tenant_id}/writing/tellings added the new `passage` enum value to the `elements/items/kind` response property for the response status `201`
+POST /tenants/{tenant_id}/writing/tellings/{id}/independent added the new `passage` enum value to the `elements/items/kind` response property for the response status `200`
+PUT /tenants/{tenant_id}/writing/tellings/{id}/viewpoint added the new `passage` enum value to the `elements/items/kind` response property for the response status `200`

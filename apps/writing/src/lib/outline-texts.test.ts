@@ -6,7 +6,11 @@ const item = (entry_id: string, parent_id: string | null, ...texts: string[]) =>
   entry_id,
   parent_id,
   version: `W/"${entry_id}"`,
-  texts: texts.map((content, n) => ({ payload_id: `${entry_id}-${n}`, content })),
+  texts: texts.map((content, n) => ({
+    payload_id: `${entry_id}-${n}`,
+    content,
+    passage_id: null as string | null,
+  })),
 });
 const count = (sources: readonly string[]) =>
   sources.reduce((sum, source) => sum + (source.match(/\S+/g)?.length ?? 0), 0);
@@ -40,4 +44,11 @@ it('builds the rail in outline order, with levels and the words of each part and
 it('starts at the part it is read from', () => {
   const rows = railRows([item('ferry', 'edition', 'One two.'), item('crossing', 'ferry')], count);
   expect(rows[0]).toMatchObject({ id: 'ferry', parent: null, level: 1, words: 2 });
+});
+
+it('counts the passages with readers of their own that a part holds', () => {
+  const ferry = item('ferry', null, 'Open.', 'Kept.', 'Also kept.');
+  ferry.texts = ferry.texts.map((text, n) => ({ ...text, passage_id: n ? 'p1' : null }));
+  const rows = railRows([ferry, item('salt', 'ferry', 'Plain.')], count);
+  expect(rows.map((row) => row.passages)).toEqual([1, undefined]);
 });

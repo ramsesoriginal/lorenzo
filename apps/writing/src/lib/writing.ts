@@ -1,6 +1,7 @@
 import { accountPreferences, getAppLinks, showBell } from '@lorenzo/api-client';
 import { bindShell, confirmDialog, openMenu } from '@lorenzo/app-shell';
 import {
+  type BlockItem,
   type BundleReceipt,
   type DraftPayload,
   type Information,
@@ -9,9 +10,11 @@ import {
   sameBundle,
   saveInformationBundle,
 } from '@lorenzo/information-editor';
-import { parse, render } from '@lorenzo/lorenzoscript';
 import { createEditor, type Editor } from '@lorenzo/lorenzoscript-editor';
-import { createEditor as createLiveEditor } from '@lorenzo/lorenzoscript-semilive-editor';
+import {
+  createEditor as createLiveEditor,
+  type LiveEditor,
+} from '@lorenzo/lorenzoscript-semilive-editor';
 import { modernAddress } from './addresses';
 import { client, fetchAllPages, LorenzoApiError, loadFile, unwrap } from './api';
 import { isAuthConfigured, isAuthenticated, login, logout } from './auth';
@@ -24,7 +27,12 @@ import {
   splitAtCaret,
   undoSplit,
 } from './blocks';
-import { compositionScreen, outlineOf, writingAddress } from './composition';
+import {
+  compositionScreen,
+  entityRead as entityOf,
+  outlineOf,
+  writingAddress,
+} from './composition';
 import { API_BASE_URL, BRANDING_CSS_URL } from './config';
 import {
   draftKey,
@@ -40,12 +48,27 @@ import { historyPlace } from './history-place';
 import { linkReview } from './link-review';
 import { countSources } from './manuscript-count';
 import { exportControls } from './manuscript-export';
+import { renderWithMentions } from './mentions';
 import { Refused, type TextAccess } from './page-history';
+import { type PassageView, passageView } from './passage-view';
+import {
+  entryReaches,
+  makePassage,
+  paragraphsOf,
+  readPassage,
+  refusal,
+  returnPassage,
+  setPassageReaders,
+  undoMakePassage,
+  undoReturnPassage,
+  whoCanSee,
+} from './passages';
+import { passagePlaces, passageRun } from './passages-pure';
 import { reviewAddress, reviewScreen } from './review';
 import { selectionBar } from './selection-bar';
+import { sharedRead } from './shared-read';
 import { shelf } from './shelf';
 import {
-  LAYOUTS,
   rememberBar,
   rememberLayout,
   rememberMarkup,
@@ -93,8 +116,10 @@ const controls = new WeakMap<HTMLTextAreaElement, Editor>();
 
 /** The text `payload` where it is on the page now, as the history reads and writes it (ADR 0540). */
 function textOf(payload: string): TextAccess | null {
+  // A text of the part, or of a passage in it (ADR 0546).
+  const id = CSS.escape(payload);
   const text = document.querySelector<HTMLTextAreaElement>(
-    `[data-payload="${CSS.escape(payload)}"] textarea.editor-content`,
+    `[data-payload="${id}"] textarea.editor-content, [data-passage-payload="${id}"] textarea.editor-content`,
   );
   const control = text && controls.get(text);
   if (!text || !control) return null;
@@ -235,6 +260,7 @@ export async function start() {
         mode: at.mode,
         outline: at.outline,
         shell,
+        warm: (id) => warmPart(tenant, id),
         mount: async (body, id, page) => {
           try {
             return await manuscript(body, me.id, tenant, id, shell, page);
@@ -255,6 +281,28 @@ export async function start() {
   }
 }
 
+// A part's first reads, shared (ADR 0536): what the rail starts under the pointer, the page then
+// takes up instead of asking again, so a part opens as soon as it is chosen.
+const editorOf = (tenant: string, information: string) =>
+  sharedRead(`editor:${tenant}:${information}`, async () =>
+    unwrap(
+      await client.GET('/tenants/{tenant_id}/information/{information_id}/editor', {
+        params: { path: { tenant_id: tenant, information_id: information } },
+      }),
+    ),
+  );
+
+/** Start the reads that opening the part `id` will make. */
+function warmPart(tenant: string, id: string) {
+  void outlineOf(tenant, id).catch(() => {});
+  void entityOf(tenant, id)
+    .then(({ entity }) => {
+      const text = entity.information.find((i) => i.type === 'manuscript');
+      if (text) void editorOf(tenant, text.id).catch(() => {});
+    })
+    .catch(() => {});
+}
+
 async function manuscript(
   host: HTMLElement,
   account: string,
@@ -265,12 +313,19 @@ async function manuscript(
 ): Promise<Mounted | null> {
   const path = { tenant_id: tenant, entity_id: entry };
 
-  // Read together: each is a round trip before the text can show.
-  const [entityResult, writingEntry] = await Promise.all([
-    client.GET('/tenants/{tenant_id}/entities/{entity_id}', { params: { path } }),
+  // Read together: each is a round trip before the text can show. The text itself is asked for
+  // as soon as the entry names it, alongside the outline.
+  const entityRead = entityOf(tenant, entry);
+  void entityRead
+    .then(({ entity: found }) => {
+      const text = found.information.find((i) => i.type === 'manuscript');
+      if (text) void editorOf(tenant, text.id).catch(() => {});
+    })
+    .catch(() => {});
+  const [{ entity, etag: entityEtag }, writingEntry] = await Promise.all([
+    entityRead,
     outlineOf(tenant, entry),
   ]);
-  const entity = await unwrap(entityResult);
   if (writingEntry.joined) {
     await compositionScreen(host, tenant, entry, true, { embedded: true });
     const drafts = await readDrafts(draftKey(API_BASE_URL, account, tenant, entry)).catch(() => []);
@@ -390,7 +445,7 @@ async function manuscript(
   // Authorization precedes every local draft read, including reload and account changes.
 
   try {
-    info = await read();
+    info = await editorOf(tenant, informationId);
   } catch (error) {
     if (error instanceof LorenzoApiError && [401, 403, 404].includes(error.status))
       await forgetDrafts(key);
@@ -481,7 +536,7 @@ async function manuscript(
   title.maxLength = 300;
   title.setAttribute('aria-label', 'Draft title');
 
-  let sceneVersion = entityResult.response.headers.get('etag') ?? '';
+  let sceneVersion = entityEtag;
 
   /** Rename the work: the title in its Details and the one in its head both come here. */
   const saveTitle = async (name: string) => {
@@ -508,6 +563,40 @@ async function manuscript(
     void saveTitle(title.value);
   });
 
+  // The title is renamed where it is, as the prototype's is: Enter or leaving it keeps the new
+  // name, Escape puts the old one back. Its name stays its words, not "Title".
+  heading.contentEditable = 'plaintext-only';
+  heading.spellcheck = true;
+  heading.title = 'The title: type to rename';
+  let named = scene.name;
+  heading.addEventListener('focus', () => {
+    named = heading.textContent ?? '';
+  });
+  // Typed in, the title undoes its own typing; untouched, Ctrl+Z is the page's (work-page.ts).
+  heading.addEventListener('input', () => {
+    heading.dataset.edited = '';
+  });
+  heading.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      heading.blur();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      heading.textContent = named;
+      heading.blur();
+    }
+  });
+  heading.addEventListener('blur', () => {
+    delete heading.dataset.edited;
+    const typed = (heading.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (!typed) heading.textContent = named;
+    else if (typed !== named) {
+      named = typed;
+      void saveTitle(typed);
+    }
+  });
+
   details.append(
     title,
     rename,
@@ -520,13 +609,13 @@ async function manuscript(
     renderAudienceControl({ client, tenantId: tenant, informationId }),
   );
 
-  const count = draftCount(
-    () => editor.read().flatMap((p) => (p.kind === 'description' ? [p.content] : [])),
-    { tenant, id: entry, scope: 'direct' },
-  );
-  const sessionGoal = writingSession(API_BASE_URL, account, tenant, () =>
-    editor.read().flatMap((p) => (p.kind === 'description' ? [p.content] : [])),
-  );
+  // The part's words: its own texts and those of the passages in it the writer reads (ADR 0546).
+  const ownTexts = () => [
+    ...editor.read().flatMap((p) => (p.kind === 'description' ? [p.content] : [])),
+    ...[...passageViews.values()].flatMap((view) => view.texts().map((t) => t.content)),
+  ];
+  const count = draftCount(ownTexts, { tenant, id: entry, scope: 'direct' });
+  const sessionGoal = writingSession(API_BASE_URL, account, tenant, ownTexts);
   count.element.append(sessionGoal.element);
   count.element.append(writingTimer(API_BASE_URL, account, tenant));
   // Details: a context helper, a right pane from 1200px and a sheet below it (ADR 0536). It is
@@ -571,7 +660,14 @@ async function manuscript(
   saveNow.hidden = true;
   const saveLine = element('div', '', 'work-save');
   saveLine.append(status, saveNow);
-  main.append(heading, saveLine, warning, conflicts, area);
+  // Under the title, as on paper: its number and its words (the prototype's meta line).
+  const meta = element('p', '', 'work-meta');
+  const metaWords = element('span', '');
+  const number = page.number();
+  if (number) meta.append(element('span', number), element('span', '·'), metaWords);
+  else meta.append(metaWords);
+  meta.lastElementChild?.previousElementSibling?.setAttribute('aria-hidden', 'true');
+  main.append(heading, meta, saveLine, warning, conflicts, area);
   const frame = element('div', '', 'work-frame');
   frame.append(main, drawer);
   host.replaceChildren(frame);
@@ -607,10 +703,9 @@ async function manuscript(
     count.refresh();
     clearTimeout(lengthTimer);
     lengthTimer = setTimeout(() => {
-      const n = countSources(
-        editor.read().flatMap((p) => (p.kind === 'description' ? [p.content] : [])),
-      );
+      const n = countSources(ownTexts());
       const words = `${n.toLocaleString()} ${n === 1 ? 'word' : 'words'}`;
+      metaWords.textContent = words;
       page.counted(n);
       // The count is a part of the status bar that opens Count (ADR 0541).
       shell?.statusBar({
@@ -661,6 +756,8 @@ async function manuscript(
     }
     if (dirty || blocked || saving)
       throw new Error('Save your changes first, and settle any conflict, then try again.');
+    // What was written in a passage is saved to the passage (ADR 0546).
+    await Promise.all([...passageViews.values()].map((view) => view.flush()));
   };
   /** Where the text block `payload` is, with its neighbours, as the focus contract keeps it. */
   const placeOf = (payload: string | undefined): FocusPlace | null =>
@@ -701,9 +798,139 @@ async function manuscript(
     selectionCount,
     button('Make a Chapter', () => makeFrom(selected, 'Chapter')),
     button('Make a Scene', () => makeFrom(selected, 'Scene')),
+    button('Who can see this…', () => {
+      const ids = selected;
+      makeWho(async () => ({ blocks: ids, splits: [] }), placeOf(ids[0]));
+    }),
     button('Clear selection', () => editor.clearSelection()),
   );
   main.prepend(selection);
+
+  // Restricted passages (ADR 0546): each drawn where the outline places it among the part's own
+  // blocks, kept while the part is on the page, and saved on its own.
+  const places = passagePlaces(writingEntry.elements);
+  const passageViews = new Map<string, PassageView>();
+  const viewOf = (id: string) => {
+    let view = passageViews.get(id);
+    if (!view) {
+      view = passageView({
+        tenant,
+        id,
+        sprite: `${BRANDING_CSS_URL}/icons.svg`,
+        textEditor: (container, label, content) => {
+          // Typing in it is a step of the page's history too (ADR 0540).
+          const payload =
+            container.closest<HTMLElement>('[data-passage-payload]')?.dataset.passagePayload;
+          if (payload) known.set(payload, content);
+          return textEditor(container, label, content, () => {
+            if (view) whoOfPassage(view);
+          });
+        },
+        onWho: (chosen) => whoOfPassage(chosen),
+        onError: (said) => {
+          warning.textContent = said;
+        },
+      });
+      passageViews.set(id, view);
+    }
+    return view.element;
+  };
+  const passagesBefore = (block: string | null) =>
+    (places.get(block) ?? []).map((place) => viewOf(place.id));
+  const workReaders = () =>
+    readPassage(tenant, informationId)
+      .then((found) => found.readers)
+      .catch(() => null);
+
+  const partName = () => (heading.textContent ?? '').trim() || 'this part';
+
+  /** "Who can see this…" on blocks: they become a passage in their place, with the readers chosen.
+   * `blocks` makes the blocks first when they are paragraphs of a text, and answers the splits. */
+  const makeWho = (
+    blocks: () => Promise<{ blocks: string[]; splits: string[] }>,
+    at: FocusPlace | null,
+  ) =>
+    job(async () => {
+      const choice = await whoCanSee({
+        tenant,
+        part: partName(),
+        current: null,
+        workReaders: await workReaders(),
+      });
+      if (choice.kind !== 'readers') return;
+      await settle();
+      const made = await blocks();
+      const undoSplits = async () => {
+        for (const split of [...made.splits].reverse()) await undoSplit(tenant, entry, split, null);
+      };
+      let operation: string;
+      let passage: string;
+      try {
+        const outline = await outlineOf(tenant, entry);
+        const run = passageRun(outline.elements, made.blocks);
+        if (!run)
+          throw new Error(
+            'Choose blocks that follow one another, with no Chapter, Scene or passage between them.',
+          );
+        ({ operation, passage } = await makePassage(tenant, entry, outline.version, run));
+      } catch (error) {
+        // The paragraphs made blocks for this go back together.
+        await undoSplits().catch(() => {});
+        await page.refresh(at);
+        throw new Error(refusal(error));
+      }
+      const { entity_ids, player_ids } = choice.readers;
+      if (entity_ids.length || player_ids.length) {
+        await setPassageReaders(tenant, passage, choice.readers);
+        // Its readers read the entry's name too, and nothing else of its text (ADR 0546).
+        await entryReaches(tenant, entry, { work: informationId });
+      }
+      await page.refresh(at);
+      page.done(
+        `Passage made: ${choice.words} can see it`,
+        async () => {
+          await undoMakePassage(tenant, entry, operation);
+          await entryReaches(tenant, entry, { work: informationId, dropped: choice.readers });
+          await undoSplits();
+        },
+        at,
+      );
+    });
+
+  /** "Who can see this…" on a passage: other readers, or everyone who reads the work, which
+   * returns its text to the work in place. */
+  const whoOfPassage = (view: PassageView) =>
+    job(async () => {
+      const current = view.readers() ?? (await readPassage(tenant, view.id));
+      const choice = await whoCanSee({
+        tenant,
+        part: partName(),
+        current,
+        workReaders: await workReaders(),
+      });
+      if (choice.kind === 'cancel') return;
+      await settle();
+      if (choice.kind === 'work') {
+        const outline = await outlineOf(tenant, entry);
+        const operation = await returnPassage(tenant, entry, outline.version, view.id);
+        await entryReaches(tenant, entry, { work: informationId, dropped: current.readers });
+        await page.refresh(null);
+        page.done('Passage returned to the work', async () => {
+          await undoReturnPassage(tenant, entry, operation);
+          await entryReaches(tenant, entry, { work: informationId });
+        });
+        return;
+      }
+      const before = current.readers;
+      await setPassageReaders(tenant, view.id, choice.readers);
+      await entryReaches(tenant, entry, { work: informationId, dropped: before });
+      await view.reread();
+      page.done(`Now ${choice.words} can see the passage`, async () => {
+        await setPassageReaders(tenant, view.id, before);
+        await entryReaches(tenant, entry, { work: informationId, dropped: choice.readers });
+        await view.reread().catch(() => {});
+      });
+    });
 
   let editor: ReturnType<typeof renderBundleEditor>;
 
@@ -727,6 +954,8 @@ async function manuscript(
     const read = editor.read();
     known.clear();
     for (const p of read) if (p.kind === 'description') known.set(p.id, p.content);
+    for (const view of passageViews.values())
+      for (const t of view.texts()) known.set(t.payload, t.content);
     blocks = structuredClone(read);
   };
   /** Put the blocks `to` on the page, if they are still `from`; refuses when they are not. */
@@ -816,8 +1045,148 @@ async function manuscript(
     return serial;
   };
 
+  /** The formatted editors of the texts on the page, by their text areas. */
+  const lives = new Map<HTMLTextAreaElement, LiveEditor>();
+
+  /**
+   * Formatted, the grip stands beside one paragraph (the prototype's block), and its Move up and
+   * Move down move that paragraph within its text. At the first or last paragraph they move the
+   * whole text, as Alt and the arrows do.
+   */
+  const paragraphMoves = (anchor: HTMLElement, items: BlockItem[]): BlockItem[] => {
+    const part = anchor.closest<HTMLElement>('[data-payload]');
+    const text = part?.querySelector<HTMLTextAreaElement>('textarea.editor-content');
+    const live = text ? lives.get(text) : undefined;
+    const at = part?.dataset.gripIndex;
+    const block = at ? part?.querySelector<HTMLElement>(`.ls-block[data-index="${at}"]`) : null;
+    if (!live || !block) return items;
+    return items.map((item) => {
+      if (item.label !== 'Move up' && item.label !== 'Move down') return item;
+      const by = item.label === 'Move up' ? -1 : 1;
+      const near = by < 0 ? block.previousElementSibling : block.nextElementSibling;
+      return {
+        ...item,
+        disabled: !near && item.disabled,
+        run: () => {
+          if (!live.moveBlock(Number(at), by)) item.run();
+        },
+      };
+    });
+  };
+
+  /** Stand the grip beside the paragraph under the pointer, or the one written in. */
+  const gripBeside = (target: EventTarget | null) => {
+    const block = target instanceof Element ? target.closest<HTMLElement>('.ls-block') : null;
+    const part = block?.closest<HTMLElement>('[data-payload]');
+    if (!block || !part || part.dataset.gripIndex === block.dataset.index) return;
+    const top = block.getBoundingClientRect().top - part.getBoundingClientRect().top;
+    part.style.setProperty('--grip-top', `${Math.round(top)}px`);
+    part.dataset.gripIndex = block.dataset.index ?? '';
+  };
+  area.addEventListener('pointerover', (event) => gripBeside(event.target));
+  area.addEventListener('focusin', (event) => gripBeside(event.target));
+
+  // A note's number opens the note under its paragraph, and closes it again (the prototype's
+  // footnotes); the notes are all at the end of the chapter in Read.
+  area.addEventListener(
+    'click',
+    (event) => {
+      const link = (event.target as Element).closest<HTMLAnchorElement>('.ls-fnref a');
+      const block = link?.closest<HTMLElement>('.ls-block:not(.ls-block-open)');
+      if (!link || !block) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const open = !block.hasAttribute('data-notes-open');
+      block.toggleAttribute('data-notes-open', open);
+      for (const ref of block.querySelectorAll('.ls-fnref a'))
+        ref.setAttribute('aria-expanded', String(open));
+    },
+    true,
+  );
+
+  /** A text of the page, written formatted or as its source, with the page's formatting bar.
+   * `who` is "Who can see this…" for a passage's text; a block's own makes a passage of the
+   * paragraphs selected in it. */
+  function textEditor(container: HTMLElement, label: string, content: string, who?: () => void) {
+    const text = element('textarea');
+    text.value = content;
+    text.id = crypto.randomUUID();
+    text.rows = 20;
+
+    const caption = element('label', label, 'field-label');
+    caption.htmlFor = text.id;
+    container.append(caption, text);
+
+    // One set of options for both layouts: formatted and Source differ in the import only.
+    const control = (layout === 'live' ? createLiveEditor : createEditor)({
+      textarea: text,
+      reviewEntitySelection: () => review.open(),
+      completeNames: async (q) =>
+        (
+          await unwrap(
+            await client.GET('/tenants/{tenant_id}/entities', {
+              params: { path: { tenant_id: tenant }, query: { q, page: 1, size: 8 } },
+            }),
+          )
+        ).items.map((entry) => entry.name),
+      highlight: true,
+      pasteFromWord: true,
+      // Find and replace is the page's, over the whole work (RFC 0058 M15).
+      findReplace: false,
+      layout: 'tabs',
+      // No toolbar row: the page's formatting bar appears over a selection (ADR 0537).
+      toolbar: [],
+
+      // Mentions are links to their entries, which open the entry's card (ADR 0536).
+      render: (source) => renderWithMentions(tenant, source, entry),
+      markup,
+    });
+
+    controls.set(text, control);
+    if ('moveBlock' in control) lives.set(text, control as LiveEditor);
+    const review = linkReview(tenant, text, control);
+    container.append(review.element);
+
+    // The page's one formatting bar works on this text while it is being written (ADR 0537).
+    const forget = bar.add({
+      root: container,
+      text,
+      control,
+      thisIs: () => review.open(),
+      whoCanSee:
+        who ??
+        (() => {
+          const block = container.closest<HTMLElement>('[data-payload]')?.dataset.payload;
+          if (!block) return;
+          const [start, end] = [text.selectionStart, text.selectionEnd];
+          const whole = text.value;
+          makeWho(async () => {
+            const made = await paragraphsOf(tenant, entry, block, whole, start, end);
+            return { blocks: [made.block], splits: made.splits };
+          }, placeOf(block));
+        }),
+    });
+
+    return {
+      value: () => text.value,
+      focus: () => text.focus(),
+      caret: () => text.selectionStart,
+      destroy: () => {
+        forget();
+        control.destroy();
+      },
+    };
+  }
+
+  // The layout the passages' texts were drawn in: they are drawn again when it changes.
+  let passageLayout = `${layout} ${markup}`;
   function mount(payloads: DraftPayload[]) {
     editor?.destroy();
+    lives.clear();
+    if (passageLayout !== `${layout} ${markup}`) {
+      passageLayout = `${layout} ${markup}`;
+      for (const view of passageViews.values()) view.remount();
+    }
 
     editor = renderBundleEditor({
       initial: payloads,
@@ -825,17 +1194,37 @@ async function manuscript(
       textLabel: 'Manuscript',
       loadFile,
       blocks: {
+        // The parts below this one, listed after its text and before the last Add.
+        tail: page.parts(),
+        // Each passage before the block that follows it (ADR 0546).
+        before: passagesBefore,
         // Grouped under Move, Make, and Readers and versions, each entry with its keys (ADR 0536).
+        // Add, between parts and at the end, offers text, a picture, and what the page can place
+        // here: a chapter, or a Scene (the prototype's "+ Add").
         openMenu: (anchor, items) =>
-          openMenu(anchor, groupedMenu(items.filter((item) => !item.disabled)), {
-            label: 'Block options',
-            sprite: `${BRANDING_CSS_URL}/icons.svg`,
-          }),
+          anchor.hasAttribute('data-gap')
+            ? openMenu(
+                anchor,
+                [
+                  ...items.map((item) => ({
+                    label: item.label === 'Add text' ? 'Text' : 'Picture…',
+                    icon: item.label === 'Add text' ? 'edit' : 'picture',
+                    run: item.run,
+                  })),
+                  ...(page.adds().length ? [{ separator: true as const }, ...page.adds()] : []),
+                ],
+                { label: 'Add', sprite: `${BRANDING_CSS_URL}/icons.svg` },
+              )
+            : openMenu(
+                anchor,
+                groupedMenu(paragraphMoves(anchor, items).filter((i) => !i.disabled)),
+                { label: 'Block options', sprite: `${BRANDING_CSS_URL}/icons.svg` },
+              ),
         extraItems: (payload, caret) => [
           ...(payload.kind === 'description'
             ? [
                 {
-                  label: 'Split here',
+                  label: 'Split at the cursor',
                   group: 'Make' as const,
                   run: () =>
                     job(async () => {
@@ -854,7 +1243,7 @@ async function manuscript(
               ]
             : []),
           {
-            label: 'Move to another Chapter',
+            label: 'Move to another Chapter…',
             group: 'Move' as const,
             run: () =>
               job(async () => {
@@ -903,14 +1292,20 @@ async function manuscript(
               }),
           },
           {
-            label: 'Make a Chapter',
+            label: 'Make a Chapter of it',
             group: 'Make' as const,
             run: () => makeFrom([payload.id], 'Chapter'),
           },
           {
-            label: 'Make a Scene',
+            label: 'Make a Scene, to use elsewhere',
             group: 'Make' as const,
             run: () => makeFrom([payload.id], 'Scene'),
+          },
+          {
+            label: 'Who can see this…',
+            group: 'Readers and versions' as const,
+            run: () =>
+              makeWho(async () => ({ blocks: [payload.id], splits: [] }), placeOf(payload.id)),
           },
           {
             label: 'Copy link',
@@ -931,57 +1326,7 @@ async function manuscript(
         },
       },
 
-      createTextEditor(container, label, content) {
-        const text = element('textarea');
-        text.value = content;
-        text.id = crypto.randomUUID();
-        text.rows = 20;
-
-        const caption = element('label', label, 'field-label');
-        caption.htmlFor = text.id;
-        container.append(caption, text);
-
-        // One set of options for every layout: Source, Split and Live differ in the import only.
-        const control = (layout === 'live' ? createLiveEditor : createEditor)({
-          textarea: text,
-          reviewEntitySelection: () => review.open(),
-          completeNames: async (q) =>
-            (
-              await unwrap(
-                await client.GET('/tenants/{tenant_id}/entities', {
-                  params: { path: { tenant_id: tenant }, query: { q, page: 1, size: 8 } },
-                }),
-              )
-            ).items.map((entry) => entry.name),
-          highlight: true,
-          pasteFromWord: true,
-          // Find and replace is the page's, over the whole work (RFC 0058 M15).
-          findReplace: false,
-          layout: layout === 'split' ? 'split' : 'tabs',
-          // No toolbar row: the page's formatting bar appears over a selection (ADR 0537).
-          toolbar: [],
-
-          render: (source) => render(parse(source), { externalImages: false }),
-          markup,
-        });
-
-        controls.set(text, control);
-        const review = linkReview(tenant, text, control);
-        container.append(review.element);
-
-        // The page's one formatting bar works on this text while it is being written (ADR 0537).
-        const forget = bar.add({ root: container, text, control, thisIs: () => review.open() });
-
-        return {
-          value: () => text.value,
-          focus: () => text.focus(),
-          caret: () => text.selectionStart,
-          destroy: () => {
-            forget();
-            control.destroy();
-          },
-        };
-      },
+      createTextEditor: textEditor,
     });
 
     area.replaceChildren(editor.element);
@@ -1035,6 +1380,12 @@ async function manuscript(
 
   for (const event of ['input', 'change', 'click'])
     area.addEventListener(event, () => queueMicrotask(changed));
+  // Typing in a passage changes the part's words, not its own blocks.
+  area.addEventListener('input', (event) => {
+    if (!(event.target instanceof Element) || !event.target.closest('.work-passage')) return;
+    refreshCount();
+    sessionGoal.changed();
+  });
 
   // A run of typing in one text is one step; a pause, a new paragraph, formatting or a move
   // elsewhere ends it (ADR 0540).
@@ -1042,7 +1393,8 @@ async function manuscript(
     const text = event.target;
     if (!(text instanceof HTMLTextAreaElement) || !text.classList.contains('editor-content'))
       return;
-    const payload = text.closest<HTMLElement>('[data-payload]')?.dataset.payload;
+    const row = text.closest<HTMLElement>('[data-payload], [data-passage-payload]');
+    const payload = row?.dataset.payload ?? row?.dataset.passagePayload;
     if (!payload) return;
     const before = known.get(payload) ?? '';
     known.set(payload, text.value);
@@ -1285,10 +1637,18 @@ async function manuscript(
     clearTimeout(timer);
     clearTimeout(lengthTimer);
     editor.destroy();
+    for (const view of passageViews.values()) view.destroy();
   };
 
   window.addEventListener('pagehide', stop, { once: true, signal: off.signal });
   window.addEventListener('lorenzo:sign-out', stop, { once: true, signal: off.signal });
+
+  /** Show the source, or formatted while typing again; remembered for the account (ADR 0538). */
+  const toggleSource = () => {
+    layout = layout === 'source' ? 'live' : 'source';
+    rememberLayout(layout);
+    mount(editor.read());
+  };
 
   return {
     // Before the page opens another part or changes the outline, what was typed is saved.
@@ -1304,78 +1664,129 @@ async function manuscript(
       bar.destroy();
       if (parts.get(entry) === self) parts.delete(entry);
     },
-    menu: () => [
-      { label: 'Save now', run: () => void save() },
-      {
-        label: 'Rename',
-        run: () =>
-          void askTitle('Rename this writing', 'Rename', heading.textContent ?? '').then((name) => {
-            if (name) return saveTitle(name);
-          }),
-      },
-      {
-        label: 'Export',
-        run: () => showDetails(true, exports.querySelector<HTMLElement>('summary, button, select')),
-      },
-      { separator: true },
-      { heading: 'Layout' },
-      ...LAYOUTS.map(([id, label]) => ({
-        label,
-        checked: layout === id,
-        run: () => {
-          layout = id;
-          rememberLayout(id);
-          mount(editor.read());
+    menu: () => ({
+      view: [
+        {
+          label: 'Show the source',
+          icon: 'code',
+          keys: `${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} /`,
+          checked: layout === 'source',
+          toggle: true,
+          run: toggleSource,
         },
-      })),
-      ...(layout === 'live'
-        ? [
-            {
-              label: 'Show markup in the paragraph you write in',
-              checked: markup === 'paragraph',
-              toggle: true,
-              run: () => {
-                markup = markup === 'paragraph' ? 'caret' : 'paragraph';
-                rememberMarkup(markup);
-                mount(editor.read());
+        ...(layout === 'live'
+          ? [
+              {
+                label: 'Show markup in the paragraph you write in',
+                checked: markup === 'paragraph',
+                toggle: true,
+                run: () => {
+                  markup = markup === 'paragraph' ? 'caret' : 'paragraph';
+                  rememberMarkup(markup);
+                  mount(editor.read());
+                },
               },
-            },
-          ]
-        : []),
-      {
-        label: 'Show the formatting bar on a selection',
-        checked: barOn,
-        toggle: true,
-        run: () => {
-          barOn = !barOn;
-          rememberBar(barOn);
+            ]
+          : []),
+        {
+          label: 'Show the formatting bar on a selection',
+          checked: barOn,
+          toggle: true,
+          run: () => {
+            barOn = !barOn;
+            rememberBar(barOn);
+          },
         },
-      },
-    ],
+      ],
+      work: [
+        {
+          label: 'Export…',
+          icon: 'export',
+          run: () =>
+            showDetails(true, exports.querySelector<HTMLElement>('summary, button, select')),
+        },
+      ],
+      other: [
+        {
+          label: 'Rename…',
+          icon: 'edit',
+          run: () =>
+            void askTitle('Rename this writing', 'Rename', heading.textContent ?? '').then(
+              (name) => {
+                if (name) return saveTitle(name);
+              },
+            ),
+        },
+        { label: 'Save now', icon: 'save', run: () => void save() },
+      ],
+    }),
     details: () => showDetails(drawer.dataset.open !== 'true'),
     focusMode,
-    history: (place, leave) =>
-      historyPlace(place, {
-        tenant,
-        information: informationId,
-        title: heading.textContent ?? 'this part',
-        current: () => editor.read(),
-        restore: restoreTexts,
-        load: (payloads, title) => {
-          loadVersion(payloads, title);
-          leave();
-        },
-        tell: (kind, title) => {
-          shell?.toast({ kind, title });
-        },
-      }),
-    texts: () =>
-      editor
+    source: toggleSource,
+    history: async (place, leave) => {
+      const tell = (kind: 'ok' | 'error', title: string) => {
+        shell?.toast({ kind, title });
+      };
+      const part = partName();
+      const views = [...passageViews.values()];
+      // A passage keeps versions of its own: History shows the part's text or one passage's,
+      // chosen first among its picks (ADR 0546).
+      const which = views.length ? element('select', '', 'text-input') : undefined;
+      if (which) {
+        which.dataset.fk = 'history-text';
+        which.append(new Option('The part’s own text', ''));
+        for (const [n, view] of views.entries())
+          which.append(
+            new Option(
+              `Passage ${n + 1}, ${view.readers()?.words ?? 'readers of its own'}`,
+              view.id,
+            ),
+          );
+      }
+      const show = () => {
+        const view = which ? passageViews.get(which.value) : undefined;
+        // The picker is drawn again with each History, and keeps its focus.
+        const refocus = document.activeElement === which;
+        const shown = view
+          ? historyPlace(place, {
+              tenant,
+              information: view.id,
+              title: `${part}, passage ${views.indexOf(view) + 1}`,
+              current: () => structuredClone(view.payloads()),
+              restore: restoreTexts,
+              tell,
+              texts: which,
+            })
+          : historyPlace(place, {
+              tenant,
+              information: informationId,
+              title: part,
+              current: () => editor.read(),
+              restore: restoreTexts,
+              load: (payloads, title) => {
+                loadVersion(payloads, title);
+                leave();
+              },
+              tell,
+              texts: which,
+            });
+        if (refocus) which?.focus();
+        return shown;
+      };
+      which?.addEventListener('change', () => void show());
+      return show();
+    },
+    texts: () => [
+      ...editor
         .read()
         .flatMap((p) => (p.kind === 'description' ? [{ payload: p.id, content: p.content }] : [])),
+      // A passage's texts, as written on the page now (ADR 0546).
+      ...[...passageViews.values()].flatMap((view) => view.texts()),
+    ],
     select: (payload, start, end) => {
+      const id = CSS.escape(payload);
       const text = host.querySelector<HTMLTextAreaElement>(
-        `[data-payload="${CSS.escape(payload)}"] textarea.editor-content`,
+        `[data-payload="${id}"] textarea.editor-content, [data-passage-payload="${id}"] textarea.editor-content`,
       );
       const control = text && controls.get(text);
       if (control) control.select(start, end);
