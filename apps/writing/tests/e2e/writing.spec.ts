@@ -580,9 +580,9 @@ test('a Book has nested Chapters, mixed reading order and independent Editions',
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     // The book's page lists its parts under its own text.
     await railRow(page, 'Journeys').click();
-    await expect(page.getByRole('list', { name: 'In this part' }).getByRole('button')).toHaveText([
-      /Departure/,
-    ]);
+    await expect(page.getByRole('list', { name: 'In this part' }).locator('.work-part')).toHaveText(
+      [/Departure/],
+    );
     // The first part moves up past the book's own text: the reading order mixes them.
     await rowMenu(page, 'Departure', 'Move up');
     await expect(
@@ -4436,6 +4436,63 @@ async function dragOnto(
 const railNames = (page: Page, level: number) =>
   page.locator(`.rail-item[aria-level="${level}"] > .rail-row .t`);
 
+test('the Scenes placed in a Chapter are rearranged on its page: by keys, by ⋯ and dragged', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { page, context, tenant } = await world(browser);
+  try {
+    for (const name of ['Dawn', 'Dusk', 'Noon']) {
+      await page.goto(`/?tenant=${tenant.id}`);
+      await startAs(page, 'scene', name);
+      await page.getByRole('textbox', { name: 'Manuscript', exact: true }).fill(`${name} prose.`);
+      await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    }
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'book', 'Day book');
+    await addChapter(page, 'One');
+    for (const name of ['Dawn', 'Noon', 'Dusk']) {
+      await placeHere(page, 'scene', name);
+      await expect(railRow(page, name)).toBeVisible();
+    }
+    const parts = page.locator('.work-part .grow');
+    const order = async (names: string[]) => {
+      await expect(parts).toHaveText(names);
+      await expect(railNames(page, 3)).toHaveText(names);
+    };
+    await order(['Dawn', 'Noon', 'Dusk']);
+
+    // Alt and the arrows, as on the rail; the focus stays on the row moved.
+    const dawn = page.locator('.work-part').filter({ hasText: 'Dawn' });
+    await dawn.focus();
+    await page.keyboard.press('Alt+ArrowDown');
+    await order(['Noon', 'Dawn', 'Dusk']);
+    await expect(page.locator('.work-part').filter({ hasText: 'Dawn' })).toBeFocused();
+
+    // ⋯ has the rail's menu.
+    await page.getByRole('button', { name: 'More for “Dusk”' }).click();
+    await page.getByRole('menuitem', { name: /^Move up/ }).click();
+    await order(['Noon', 'Dusk', 'Dawn']);
+
+    // Dragged, before another: in a window where the toasts are below the list.
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    await dragGrip(
+      page,
+      page.locator('.work-part').filter({ hasText: 'Dawn' }),
+      page.locator('.work-part').filter({ hasText: 'Noon' }),
+      'top',
+    );
+    await order(['Dawn', 'Noon', 'Dusk']);
+    await page.reload();
+    await order(['Dawn', 'Noon', 'Dusk']);
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
+  } finally {
+    await context.close();
+  }
+});
+
 test('a part dragged from its parent’s page onto the rail lands there, and can be undone', async ({
   browser,
 }) => {
@@ -4446,9 +4503,9 @@ test('a part dragged from its parent’s page onto the rail lands there, and can
     await startAs(page, 'book', 'Drag book');
     for (const name of ['One', 'Two']) await addChapter(page, name);
     await railRow(page, 'Drag book').click();
-    await expect(page.getByRole('list', { name: 'In this part' }).getByRole('button')).toHaveCount(
-      2,
-    );
+    await expect(
+      page.getByRole('list', { name: 'In this part' }).locator('.work-part'),
+    ).toHaveCount(2);
     await dragOnto(page, 'One', 'Two', 'bottom');
     await expect(railNames(page, 2)).toHaveText(['Two', 'One']);
     await expect(page.locator('.work-part .grow')).toHaveText(['Two', 'One']);

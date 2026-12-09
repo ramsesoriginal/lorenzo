@@ -318,7 +318,19 @@
   list-style: none;
 }
 
+/* A part and its ⋯, which shows on the row under the pointer or with the focus (the rail's). */
+.work-parts > li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.work-parts > li:not(:hover, :focus-within) > .work-part-more {
+  opacity: 0;
+}
+
 .work-part {
+  flex: 1;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -336,6 +348,32 @@
 
 .work-part:hover {
   background: var(--fill-soft);
+}
+
+.work-part[data-dragging] {
+  opacity: 0.5;
+}
+
+/* Where a part dragged among the others would go: a line above or below the row. */
+.work-part[data-drop] {
+  position: relative;
+}
+
+.work-part[data-drop]::before {
+  position: absolute;
+  inset-inline: 0;
+  height: 0;
+  border-top: 2px solid var(--focus-ring);
+  content: "";
+  pointer-events: none;
+}
+
+.work-part[data-drop="before"]::before {
+  top: calc(-1 * var(--space-1) - 1px);
+}
+
+.work-part[data-drop="after"]::before {
+  bottom: calc(-1 * var(--space-1) - 1px);
 }
 
 .work-part .n,
