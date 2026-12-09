@@ -2051,6 +2051,18 @@ class MakeCurrentRequest(BaseModel):
     acknowledge_breaking: bool | None = Field(False, title="Acknowledge Breaking")
 
 
+class MakePassage(BaseModel):
+    passage_id: UUID = Field(
+        ..., description="The new passage's id, chosen by the client.", title="Passage Id"
+    )
+    payload_ids: list[UUID] = Field(
+        ...,
+        description="Blocks of the manuscript that follow one another, in the outline's order.",
+        min_length=1,
+        title="Payload Ids",
+    )
+
+
 class MakeProtectedRequest(BaseModel):
     label: constr(min_length=1, max_length=80) | None = Field(None, title="Label")
     notes: constr(max_length=4000) | None = Field(None, title="Notes")
@@ -2669,6 +2681,20 @@ class ParticipantOut(BaseModel):
     being_entity_id: UUID = Field(..., title="Being Entity Id")
     name: str = Field(..., title="Name")
     slug: str | None = Field(None, title="Slug")
+
+
+class PassageChange(BaseModel):
+    operation_id: UUID = Field(..., title="Operation Id")
+    entry_id: UUID = Field(..., title="Entry Id")
+    passage_id: UUID = Field(..., title="Passage Id")
+    payload_ids: list[UUID] = Field(
+        ..., description="The passage's blocks, in order.", title="Payload Ids"
+    )
+    version: str = Field(
+        ...,
+        description="The entry's version, for the next save or undo (ADR 0543).",
+        title="Version",
+    )
 
 
 class PayloadDescriptionOut(BaseModel):
@@ -3582,6 +3608,10 @@ class ResolvedSlugOut(BaseModel):
     entity_id: UUID = Field(..., title="Entity Id")
     name: str = Field(..., title="Name")
     kinds: list[Kind39] = Field(..., title="Kinds")
+
+
+class ReturnPassage(BaseModel):
+    passage_id: UUID = Field(..., title="Passage Id")
 
 
 class Kind40(StrEnum):
