@@ -63,7 +63,9 @@ async def test_outline_order_texts_and_versions_match_each_read(
         items = page["items"]
         assert [i["entry_id"] for i in items] == [edition, first, nested, last]
         assert [i["parent_id"] for i in items] == [None, edition, first, edition]
-        assert items[0]["texts"] == [{"payload_id": between, "content": "Between the chapters."}]
+        assert items[0]["texts"] == [
+            {"payload_id": between, "content": "Between the chapters.", "passage_id": None}
+        ]
         for item in items[1:]:
             assert [t["content"] for t in item["texts"]] == [texts[item["entry_id"]]]
         # Each version is the ETag of that entry's own read, so a page can use either.
