@@ -3063,6 +3063,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/writing/tellings/{id}/title": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change Title
+         * @description Whether the telling's name is printed above its text where it is told (ADR 0552).
+         */
+        put: operations["change_title"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/writing/biographies": {
         parameters: {
             query?: never;
@@ -11907,6 +11927,11 @@ export interface components {
              */
             uses_scene_manuscript: boolean;
             /**
+             * Shows Title
+             * @default true
+             */
+            shows_title: boolean;
+            /**
              * Joined
              * @default false
              */
@@ -12036,6 +12061,11 @@ export interface components {
             name: string;
             /** Elements */
             elements: string[];
+            /**
+             * Shows Title
+             * @default true
+             */
+            shows_title: boolean;
         };
         /** ExtractionAcknowledgement */
         ExtractionAcknowledgement: {
@@ -14787,6 +14817,11 @@ export interface components {
              * @default true
              */
             uses_scene_manuscript: boolean;
+            /**
+             * Shows Title
+             * @default true
+             */
+            shows_title: boolean;
         };
         /**
          * NotAppliedOut
@@ -18123,6 +18158,11 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /**
+             * Shows Title
+             * @default true
+             */
+            shows_title: boolean;
             /** Elements */
             elements: components["schemas"]["ReviewElement"][];
         };
@@ -20269,6 +20309,11 @@ export interface components {
              */
             may_be_hidden_is_default: boolean;
         };
+        /** Title */
+        Title: {
+            /** Shows Title */
+            shows_title: boolean;
+        };
         /** TodayIn */
         TodayIn: {
             today: components["schemas"]["CalendarDate"] | null;
@@ -20556,6 +20601,11 @@ export interface components {
              * @default false
              */
             uses_scene_manuscript: boolean;
+            /**
+             * Shows Title
+             * @default true
+             */
+            shows_title: boolean;
             /**
              * Joined
              * @default false
@@ -31970,6 +32020,78 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Viewpoint"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingEntry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    change_title: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+            };
+            path: {
+                tenant_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Title"];
             };
         };
         responses: {
