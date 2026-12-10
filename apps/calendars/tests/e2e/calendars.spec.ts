@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { type Browser, expect, type Page, test } from '@playwright/test';
 import { apiAs, ok, refreshTokenFor } from './support/api.ts';
 import { AUTHGEAR_URL, REFRESH_TOKEN_KEY, SITE_URL, SUBJECT_COOKIE } from './support/env.ts';
@@ -1484,6 +1485,61 @@ test('players create their own Events and Facts and contribute only their own no
   ).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.context().close();
+});
+
+test('a note keeps its kind and an untouched Kind and certainty section sends none', async ({
+  browser,
+}) => {
+  const world = await buildWorld();
+  const page = await signedIn(browser, world.subject);
+  const entry = await ok(
+    world.api.POST('/tenants/{tenant_id}/entities', {
+      params: { path: { tenant_id: world.tenantId } },
+      body: { name: 'The lighthouse rumour', kinds: ['event'], parents: [] },
+    }),
+  );
+  const bodies: Record<string, unknown>[] = [];
+  page.on('request', (request) => {
+    if (/\/information(\/[^/]+)?$/.test(new URL(request.url()).pathname)) {
+      const method = request.method();
+      if (method === 'POST' || method === 'PATCH') bodies.push(request.postDataJSON() ?? {});
+    }
+  });
+  await page.goto(`/entry/?tenant=${world.tenantId}&id=${entry.id}`);
+  await page.getByRole('button', { name: 'Add note', exact: true }).click();
+  await page.getByLabel('Note title', { exact: true }).fill('Harbour talk');
+  await page.getByRole('textbox', { name: 'Text', exact: true }).fill('The keeper is a ghost.');
+  const section = page.locator('details.epistemic-section');
+  await expect(section).not.toHaveAttribute('open', '');
+  const order = await page.evaluate(() => {
+    const form = document.querySelector('form');
+    const text = form?.querySelector('textarea');
+    const details = form?.querySelector('details.epistemic-section');
+    return Boolean(
+      text && details && text.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+  expect(order).toBe(true);
+  await page.getByRole('button', { name: 'Save note', exact: true }).click();
+  await expect(page.getByText('The keeper is a ghost.', { exact: true })).toBeVisible();
+  expect(bodies.length).toBeGreaterThan(0);
+  for (const body of bodies) expect(body).not.toHaveProperty('epistemic_kind');
+
+  await page.getByRole('button', { name: 'Edit note', exact: true }).click();
+  await page.getByText('Kind and certainty', { exact: true }).click();
+  await expect(page.getByLabel('Confidence')).toHaveCount(0);
+  const axe = await new AxeBuilder({ page }).include('form').analyze();
+  expect(axe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')).toEqual(
+    [],
+  );
+  await page.getByLabel('Kind', { exact: true }).fill('rumour');
+  await page.getByRole('button', { name: 'Save note', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Edit note', exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Edit note', exact: true }).click();
+  await page.getByText('Kind and certainty', { exact: true }).click();
+  await expect(page.getByLabel('Kind', { exact: true })).toHaveValue('rumour');
   await page.context().close();
 });
 

@@ -3,6 +3,7 @@ import {
   type BundleReceipt,
   renderAudienceControl,
   renderBundleEditor,
+  renderEpistemicSection,
   renderInformationPayloads,
   saveInformationBundle,
 } from '@lorenzo/information-editor';
@@ -96,6 +97,8 @@ export function informationForm(
       };
     },
   });
+  // Kind only: a note here is not about one knower, so no confidence part (RFC 0029 BL13).
+  const epistemic = renderEpistemicSection({ client, tenantId, kind: original?.epistemic_kind });
   const save = submit('Save note');
   const actions = el('div', '', 'row');
   actions.append(
@@ -119,6 +122,7 @@ export function informationForm(
       'caption',
     ),
     editor.element,
+    epistemic.element,
     actions,
     status.node,
   );
@@ -140,6 +144,7 @@ export function informationForm(
           isPublic: original?.is_public ?? false,
           payloads: editor.read(),
           receipt,
+          epistemicKind: epistemic.kind(),
         },
       });
       editor.destroy();
