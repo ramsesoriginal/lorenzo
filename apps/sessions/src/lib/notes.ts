@@ -2,6 +2,7 @@ import { fill, getAppLinks } from '@lorenzo/api-client';
 import {
   type BundleReceipt,
   renderBundleEditor,
+  renderEpistemicSection,
   renderInformationPayloads,
   saveInformationBundle,
 } from '@lorenzo/information-editor';
@@ -102,6 +103,12 @@ function noteForm(
       };
     },
   });
+  // Kind only: a note here is not about one knower, so no confidence is offered (ADR 0548).
+  const epistemic = renderEpistemicSection({
+    client,
+    tenantId: tenant,
+    kind: original?.epistemic_kind,
+  });
   const receipt: BundleReceipt = { id: original?.id ?? crypto.randomUUID() };
   const status = statusLine();
   const save = submit('Save note');
@@ -109,6 +116,7 @@ function noteForm(
     title.label,
     audience.label,
     editor.element,
+    epistemic.element,
     actions(
       save,
       button('Cancel', () => {
@@ -137,6 +145,7 @@ function noteForm(
             isPublic: audience.input.value === 'shared',
             payloads: editor.read(),
             receipt,
+            epistemicKind: epistemic.kind(),
           },
         });
         editor.destroy();
