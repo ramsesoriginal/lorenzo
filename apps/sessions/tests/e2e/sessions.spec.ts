@@ -1175,3 +1175,86 @@ test('a read that fails once is tried again by itself, and the shell says so', a
     await gm.context().close();
   }
 });
+
+test('a note has Kind and certainty after its text: collapsed, sent only when set (RFC 0029)', async ({
+  browser,
+}) => {
+  const w = await world();
+  const page = await signedIn(browser, w.subject);
+  try {
+    const session = await ok(
+      w.gm.POST('/tenants/{tenant_id}/sessions', {
+        params: { path: w.path },
+        body: { name: 'Kinds session', campaign_id: w.campaign.id },
+      }),
+    );
+    const sent: Record<string, unknown>[] = [];
+    page.on('request', (request) => {
+      if (/\/information(\/[^/]+)?$/.test(new URL(request.url()).pathname)) {
+        const method = request.method();
+        if (method === 'POST' || method === 'PATCH') sent.push(request.postDataJSON() ?? {});
+      }
+    });
+    await page.goto(`/session/?tenant=${w.tenant.id}&id=${session.id}`);
+    await showAll(page);
+    await page.getByRole('button', { name: 'Add note', exact: true }).first().click();
+    const form = page
+      .locator('form')
+      .filter({ has: page.getByLabel('Note title', { exact: true }) });
+    const section = form.locator('details.epistemic-section');
+    await expect(section).toHaveCount(1);
+    await expect(section).not.toHaveAttribute('open', '');
+    // After the text, before the buttons.
+    const order = await form.evaluate((f) => {
+      const text = f.querySelector('textarea');
+      const details = f.querySelector('details.epistemic-section');
+      return Boolean(
+        text && details && text.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    });
+    expect(order).toBe(true);
+    const axe = await new AxeBuilder({ page }).include('form').analyze();
+    // Known and outside this app: lorenzoscript-editor's "1." button is named "Numbered list".
+    const serious = axe.violations
+      .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+      .filter(
+        (v) =>
+          !(
+            v.id === 'label-content-name-mismatch' &&
+            v.nodes.every((n) => n.target.join(' ').includes('Numbered list'))
+          ),
+      );
+    expect(serious).toEqual([]);
+    await page.getByLabel('Note title', { exact: true }).fill('Untouched kind');
+    await page.getByRole('textbox', { name: 'Note', exact: true }).fill('Plain text.');
+    await page.getByRole('button', { name: 'Save note', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Untouched kind', exact: true })).toBeVisible();
+    expect(sent.length).toBeGreaterThan(0);
+    for (const body of sent) expect(body).not.toHaveProperty('epistemic_kind');
+
+    // Setting a kind on edit saves it, and it shows again when the editor opens again.
+    const article = page.locator('article').filter({ hasText: 'Untouched kind' });
+    await article.getByRole('button', { name: 'Edit note', exact: true }).click();
+    await page.getByText('Kind and certainty', { exact: true }).click();
+    await page.getByLabel('Kind', { exact: true }).fill('rumour');
+    await page.getByRole('button', { name: 'Save note', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Save note', exact: true })).toHaveCount(0);
+    const saved = await ok(
+      w.gm.GET('/tenants/{tenant_id}/entities/{entity_id}', {
+        params: { path: { tenant_id: w.tenant.id, entity_id: session.id } },
+      }),
+    );
+    expect(saved.information.find((n) => n.title === 'Untouched kind')?.epistemic_kind).toBe(
+      'rumour',
+    );
+    await page
+      .locator('article')
+      .filter({ hasText: 'Untouched kind' })
+      .getByRole('button', { name: 'Edit note', exact: true })
+      .click();
+    await page.getByText('Kind and certainty', { exact: true }).click();
+    await expect(page.getByLabel('Kind', { exact: true })).toHaveValue('rumour');
+  } finally {
+    await page.context().close();
+  }
+});
