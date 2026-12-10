@@ -1135,7 +1135,7 @@ dialog.ask-marked::backdrop {
 /* On a phone the grip stands beside the note, above the text, and the rule closer in. */
 @media (max-width: 720px) {
   .work-scene {
-    padding-inline-start: var(--space-2h);
+    padding-inline-start: var(--space-3);
   }
 
   .work-scene::before {
