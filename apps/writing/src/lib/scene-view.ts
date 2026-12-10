@@ -120,7 +120,8 @@ export function sceneView(options: {
     element.setAttribute('aria-label', `Scene “${name}”${shared ? ', shared' : ''}`);
     mark.setAttribute(
       'aria-label',
-      `About the Scene “${name}”${shared ? ', shared' : ', own text'}`,
+      // Its words first, as it shows them, then whose details it opens.
+      `${markWords.textContent}: details of “${name}”`,
     );
     grip.setAttribute('aria-label', `Scene “${name}”: move or more`);
   };

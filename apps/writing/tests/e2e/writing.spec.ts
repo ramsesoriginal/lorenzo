@@ -4678,7 +4678,7 @@ test('a Scene’s note in the margin opens its card: what it is about, its title
     await page.goto(`/?tenant=${tenant.id}&entry=${chapter.id}`);
     const inText = page.getByRole('group', { name: 'Scene “The crossing”, shared' });
     await expect(inText.getByText('Across the dark water the boat moved slowly.')).toBeVisible();
-    const note = page.getByRole('button', { name: 'About the Scene “The crossing”, shared' });
+    const note = page.getByRole('button', { name: 'Scene, shared: details of “The crossing”' });
     const card = page.getByRole('dialog', { name: 'The crossing' });
 
     // From the keyboard it takes focus, says what the Scene is about, and Escape gives focus back.
@@ -4722,7 +4722,7 @@ test('a Scene’s note in the margin opens its card: what it is about, its title
     await expect(ownText.getByText('Across the dark water the boat moved slowly.')).toBeVisible({
       timeout: 15000,
     });
-    await page.getByRole('button', { name: 'About the Scene “The crossing”, own text' }).click();
+    await page.getByRole('button', { name: 'Scene, own text: details of “The crossing”' }).click();
     await expect(card).toContainText('Scene, own text');
     await expect(card.getByRole('button', { name: 'Make an independent copy' })).toHaveCount(0);
 
