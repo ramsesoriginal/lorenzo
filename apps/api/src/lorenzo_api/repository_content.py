@@ -632,12 +632,13 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
             },
         )
     c.tellings = {
-        e: {"scene": scene, "viewpoint": viewpoint, "shared": shared}
-        for e, scene, viewpoint, shared in await rows(
+        e: {"scene": scene, "viewpoint": viewpoint, "shared": shared, "titled": titled}
+        for e, scene, viewpoint, shared, titled in await rows(
             SceneTelling.entity_id,
             SceneTelling.scene_entity_id,
             SceneTelling.viewpoint_entity_id,
             SceneTelling.uses_scene_manuscript,
+            SceneTelling.shows_title,
             where=SceneTelling.tenant_id == t,
         )
     }

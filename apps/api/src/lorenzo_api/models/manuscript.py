@@ -123,6 +123,8 @@ class SceneTelling(Base):
     scene_entity_id: Mapped[uuid.UUID]
     viewpoint_entity_id: Mapped[uuid.UUID | None]
     uses_scene_manuscript: Mapped[bool] = mapped_column(default=True, server_default="true")
+    # Whether its name is printed above its text where it is told (ADR 0552).
+    shows_title: Mapped[bool] = mapped_column(default=True, server_default="true")
 
 
 class WritingBiography(Base):

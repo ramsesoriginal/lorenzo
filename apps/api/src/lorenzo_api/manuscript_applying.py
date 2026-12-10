@@ -462,6 +462,7 @@ async def apply(
             telling_row.scene_entity_id = scene_id
             telling_row.viewpoint_entity_id = local(telling["viewpoint"])
             telling_row.uses_scene_manuscript = telling["shared"]
+            telling_row.shows_title = telling.get("titled", True)
         placement = structure["placement"]
         if placement:
             session.add(
