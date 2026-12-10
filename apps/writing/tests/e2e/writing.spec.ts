@@ -1209,7 +1209,7 @@ test('extract a reusable Scene and make its second telling independent', async (
       .click();
     const dialog = page.getByRole('dialog');
     await expect(page.locator('[data-payload][data-making]')).toHaveCount(2);
-    await dialog.getByLabel('Title').fill('At the crossing');
+    await dialog.getByLabel('Title', { exact: true }).fill('At the crossing');
     await page.screenshot({
       path: test.info().outputPath('scene-extraction-desktop.png'),
       fullPage: true,
@@ -1224,11 +1224,38 @@ test('extract a reusable Scene and make its second telling independent', async (
       fullPage: true,
     });
     await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(dialog.getByLabel('Show its title in the text')).not.toBeChecked();
     await dialog.getByRole('button', { name: 'Make a Scene' }).click();
     await expect(railRow(page, 'At the crossing')).toHaveCount(1);
+    // It stays in its place in the text, in full, marked as a Scene, with no heading (ADR 0552).
+    const scene = page.locator('.work-scene');
+    await expect(scene).toHaveCount(1);
+    await expect(scene.locator('.scene-mark')).toHaveText('Scene, shared');
+    await expect(scene.getByRole('heading')).toBeHidden();
+    await expect(page.getByRole('textbox', { name: 'Scene “At the crossing”' })).toHaveValue(prose);
     // The same Scene, told again: from the Add menu, found by its name.
     await placeHere(page, 'scene', 'At the crossing');
     await expect(railRow(page, 'At the crossing')).toHaveCount(2);
+    await expect(scene).toHaveCount(2);
+    // Written in one place, a shared Scene changes in the other at once.
+    const texts = page.getByRole('textbox', { name: 'Scene “At the crossing”' });
+    await texts.first().fill('The river **remembers** all.');
+    await expect(texts.last()).toHaveValue('The river **remembers** all.', { timeout: 10000 });
+    await texts.first().fill(prose);
+    await expect(texts.last()).toHaveValue(prose, { timeout: 10000 });
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await scene.first().hover();
+    await page.screenshot({ path: test.info().outputPath('scenes-in-text-desktop.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
+    await fits(page);
+    await page.screenshot({
+      path: test.info().outputPath('scenes-in-text-phone.png'),
+      fullPage: true,
+    });
+    await page.setViewportSize({ width: 1280, height: 720 });
     await railRow(page, 'At the crossing').last().click();
     await expect(page.locator('.work-shared')).toBeVisible();
     await expect(manuscript).toHaveValue(prose);
@@ -4477,7 +4504,7 @@ async function dragOnto(
 const railNames = (page: Page, level: number) =>
   page.locator(`.rail-item[aria-level="${level}"] > .rail-row .t`);
 
-test('the Scenes placed in a Chapter are rearranged on its page: by keys, by ⋯ and dragged', async ({
+test('the Scenes placed in a Chapter are rearranged in its text: by keys, by their menu and dragged', async ({
   browser,
 }) => {
   test.setTimeout(150000);
@@ -4502,41 +4529,49 @@ test('the Scenes placed in a Chapter are rearranged on its page: by keys, by ⋯
           .first(),
       ).toBeVisible({ timeout: 20000 });
     }
-    const parts = page.locator('.work-part .grow');
+    // Each Scene stands in the text, its own words in it, not a row below.
+    await expect(page.locator('.work-part')).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Scene “Noon”', exact: true })).toHaveValue(
+      'Noon prose.',
+    );
+    const titles = page.locator('.work-scene .work-scene-title');
+    const grip = (name: string) =>
+      page.getByRole('button', { name: `Scene “${name}”: move or more` });
     // Each move is said once the page is drawn again with it, and the next waits for that.
     const order = async (names: string[], said?: string) => {
       if (said)
         await expect(page.getByRole('status').filter({ hasText: said }).first()).toBeVisible({
           timeout: 15000,
         });
-      await expect(parts).toHaveText(names, { timeout: 15000 });
+      await expect(titles).toHaveText(names, { timeout: 15000 });
       await expect(railNames(page, 3)).toHaveText(names);
     };
     await order(['Dawn', 'Noon', 'Dusk']);
 
-    // Alt and the arrows, as on the rail; the focus stays on the row moved.
-    const dawn = page.locator('.work-part').filter({ hasText: 'Dawn' });
-    await dawn.focus();
+    // Alt and the arrows, as on the rail; the focus stays on the Scene moved.
+    await grip('Dawn').focus();
     await page.keyboard.press('Alt+ArrowDown');
     await order(['Noon', 'Dawn', 'Dusk'], 'Moved “Dawn” down');
-    await expect(page.locator('.work-part').filter({ hasText: 'Dawn' })).toBeFocused();
+    await expect(grip('Dawn')).toBeFocused();
 
-    // ⋯ has the rail's menu.
-    await page.getByRole('button', { name: 'More for “Dusk”' }).click();
+    // Its grip has the menu.
+    await grip('Dusk').click();
     await page.getByRole('menuitem', { name: /^Move up/ }).click();
     await order(['Noon', 'Dusk', 'Dawn'], 'Moved “Dusk” up');
 
-    // Dragged, before another: in a window where the toasts are below the list.
+    // Dragged, before another: in a window where the toasts are below the text.
     await page.setViewportSize({ width: 1280, height: 1400 });
-    await dragGrip(
-      page,
-      page.locator('.work-part').filter({ hasText: 'Dawn' }),
-      page.locator('.work-part').filter({ hasText: 'Noon' }),
-      'top',
-    );
+    await dragGrip(page, grip('Dawn'), page.getByRole('group', { name: 'Scene “Noon”' }), 'top');
     await order(['Dawn', 'Noon', 'Dusk'], 'Moved “Dawn”');
     await page.reload();
     await order(['Dawn', 'Noon', 'Dusk']);
+
+    // Taken out of the text, it stays a Scene, and Undo puts it back.
+    await grip('Noon').click();
+    await page.getByRole('menuitem', { name: 'Remove from here' }).click();
+    await expect(titles).toHaveText(['Dawn', 'Dusk'], { timeout: 15000 });
+    await undoToast(page, 'Removed “Noon” from here').click();
+    await expect(titles).toHaveText(['Dawn', 'Noon', 'Dusk'], { timeout: 15000 });
     expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
       [],
     );
@@ -4866,10 +4901,14 @@ test('a made Scene can be taken back from the page it leads to', async ({ browse
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     await page.getByRole('button', { name: 'Block options' }).nth(1).click();
     await page.getByRole('menuitem', { name: 'Make a Scene' }).click();
-    await page.getByRole('dialog').getByLabel('Title').fill('Carved scene');
+    await page.getByRole('dialog').getByLabel('Title', { exact: true }).fill('Carved scene');
     await page.getByRole('dialog').getByRole('button', { name: 'Make a Scene' }).click();
     await expect(undoToast(page, 'Scene “Carved scene” made')).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Text 2', exact: true })).toHaveCount(0);
+    // It stays where it was, now a Scene (ADR 0552).
+    await expect(page.getByRole('textbox', { name: 'Scene “Carved scene”' })).toHaveValue(
+      'Second part.',
+    );
     await undoToast(page, 'Scene “Carved scene” made').click();
     await expect(page.getByRole('textbox', { name: 'Text 2', exact: true })).toHaveValue(
       'Second part.',

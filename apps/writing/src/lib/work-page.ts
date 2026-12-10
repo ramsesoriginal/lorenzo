@@ -417,12 +417,13 @@ export async function workPage(
         ]
       : [];
 
-  // The parts below the part shown, one row each, as the prototype lists them under its text. One
+  // The Chapters below the part shown, one row each, as the prototype lists them under its text. One
   // list for the page, filled again whenever the rail is read or another part is shown.
   const partsBox = el('ul', '', 'work-parts');
   partsBox.setAttribute('aria-label', 'In this part');
   const fillParts = () => {
-    const ids = rail?.children(node) ?? [];
+    // Scenes stand in the text, where the outline places them (ADR 0552): the rows are Chapters.
+    const ids = (rail?.children(node) ?? []).filter((id) => rail?.kind(id) === 'chapter');
     partsBox.hidden = !ids.length;
     partsBox.replaceChildren(
       ...ids.map((id) => {

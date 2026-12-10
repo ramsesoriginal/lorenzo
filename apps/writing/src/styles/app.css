@@ -725,7 +725,7 @@
   box-shadow: none;
 }
 
-.work-text :is([data-payload] > div, [data-passage-payload]) > .field-label {
+.work-text :is([data-payload] > div, [data-passage-payload], [data-scene-payload]) > .field-label {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -961,11 +961,15 @@
   opacity: 0.5;
 }
 
-.work-text :is([data-payload], .ls-block)[data-drop] {
+.work-text :is([data-payload], .ls-block, .work-scene, .work-passage)[data-drop] {
   position: relative;
 }
 
-.work-text :is([data-payload], .ls-block)[data-drop]::before {
+.work-text .work-scene[data-dragging] {
+  opacity: 0.5;
+}
+
+.work-text :is([data-payload], .ls-block, .work-scene, .work-passage)[data-drop]::before {
   position: absolute;
   inset-inline: 0;
   height: 0;
@@ -974,11 +978,11 @@
   pointer-events: none;
 }
 
-.work-text [data-payload][data-drop="before"]::before {
+.work-text :is([data-payload], .work-scene, .work-passage)[data-drop="before"]::before {
   top: calc(-1 * var(--space-2));
 }
 
-.work-text [data-payload][data-drop="after"]::before {
+.work-text :is([data-payload], .work-scene, .work-passage)[data-drop="after"]::before {
   bottom: calc(-1 * var(--space-2));
 }
 
@@ -1021,6 +1025,119 @@ dialog.ask-marked::backdrop {
     100% no-repeat;
   color: var(--text-secondary);
   font-size: var(--fs-meta);
+}
+
+/* A Scene in the text (ADR 0552): its words in full, among the blocks around it, set apart by a
+   rule on its left (hatched when it shares its Scene's text, the prototype's shared line) and a
+   quiet note that says so in words, in the right margin where the page has room and above the
+   text elsewhere. Its grip stands in the left gutter, as a block's does. */
+.work-scene {
+  position: relative;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.work-scene::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * var(--space-3));
+  width: 4px;
+  border-left: 1px solid var(--border-strong);
+  content: "";
+}
+
+.work-scene[data-shared]::before {
+  border-left: 0;
+  background: repeating-linear-gradient(135deg, var(--border-strong) 0 2px, transparent 2px 5px);
+}
+
+.work-scene-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.work-scene-grip {
+  position: absolute;
+  top: 0;
+  inset-inline-end: calc(100% + var(--space-4));
+  min-width: var(--target-min);
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: grab;
+}
+
+@media (hover: hover) and (min-width: 721px) {
+  .work-scene:not(:hover, :focus-within) .work-scene-grip:not(:focus-visible) {
+    opacity: 0;
+  }
+}
+
+.work-scene-grip:hover {
+  background: var(--fill-soft);
+  color: var(--text-primary);
+}
+
+.scene-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 1.5rem;
+  max-width: 10rem;
+  padding: 1px var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-micro);
+}
+
+.scene-mark .icon {
+  flex: none;
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+.scene-mark .what {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-scene-title {
+  margin: 0;
+  font-size: var(--fs-reading);
+}
+
+.work-scene-passage {
+  padding-inline-start: var(--space-2);
+  border-left: 2px dashed var(--border-strong);
+}
+
+@container sheet (min-width: 66rem) {
+  .work-frame:not(:has(.side-drawer[data-docked="true"][data-open="true"])) .scene-mark {
+    position: absolute;
+    top: 2px;
+    left: calc(100% + var(--space-4));
+  }
+}
+
+/* On a phone the grip stands beside the note, above the text, and the rule closer in. */
+@media (max-width: 720px) {
+  .work-scene {
+    padding-inline-start: var(--space-2h);
+  }
+
+  .work-scene::before {
+    left: 0;
+  }
+
+  .work-scene-grip {
+    position: static;
+  }
 }
 
 /* Add, quiet, under the text. */
