@@ -29,6 +29,7 @@ import {
   splitAtCaret,
   undoSplit,
 } from './blocks';
+import { renameEntry } from './book';
 import {
   compositionScreen,
   entityRead as entityOf,
@@ -45,6 +46,7 @@ import {
   selectDraft,
   writeDraft,
 } from './drafts';
+import { cardOpenFor, closeEntryDialog } from './entry-dialog';
 import { describeFocus, type FocusPlace, restore } from './focus-place';
 import { historyPlace } from './history-place';
 import { insetPlaces, nameFromWords, placed, stepped } from './insets';
@@ -69,6 +71,7 @@ import {
 } from './passages';
 import { passageRun } from './passages-pure';
 import { reviewAddress, reviewScreen } from './review';
+import { showSceneCard } from './scene-card';
 import { SCENE_DRAG, type SceneView, sceneView } from './scene-view';
 import { selectionBar } from './selection-bar';
 import { sharedRead } from './shared-read';
@@ -138,6 +141,9 @@ function textOf(payload: string): TextAccess | null {
     },
   };
 }
+
+/** A Scene whose page opens next with its Details open: asked for from its card (ADR 0552). */
+let detailsNext: string | null = null;
 
 /** The parts mounted on the page, by id, as a step of their blocks reads and puts them back. */
 const parts = new Map<string, { read(): DraftPayload[]; put(payloads: DraftPayload[]): void }>();
@@ -620,6 +626,10 @@ async function manuscript(
       (focus ?? drawer.querySelector<HTMLElement>('summary, button, a[href], input'))?.focus();
     } else if (openedFrom?.isConnected) openedFrom.focus();
   };
+  if (detailsNext === part) {
+    detailsNext = null;
+    requestAnimationFrame(() => showDetails(true));
+  }
   const sideClose = button('Close Details', () => showDetails(false));
   sideClose.classList.add('side-close');
   drawer.append(sideClose, count.element, details, exports);
@@ -909,6 +919,84 @@ async function manuscript(
       // The telling and its notes stay; only its place here goes (ADR 0342).
       page.done(`Removed “${view.name()}” from here`, () => compose(now.ids));
     });
+  /** A telling as it is now, for its version. */
+  const tellingNow = async (id: string) =>
+    unwrap(
+      await client.GET('/tenants/{tenant_id}/writing/entries/{id}', {
+        params: { path: { tenant_id: tenant, id } },
+      }),
+    );
+  const setSceneTitle = async (id: string, show: boolean) => {
+    const now = await tellingNow(id);
+    await unwrap(
+      await client.PUT('/tenants/{tenant_id}/writing/tellings/{id}/title', {
+        params: { path: { tenant_id: tenant, id }, header: { 'if-match': now.version } },
+        body: { shows_title: show },
+      }),
+    );
+  };
+  /** Its title shown in the text, or not, as one step with Undo. */
+  const showSceneTitle = async (view: SceneView, show: boolean) => {
+    try {
+      await setSceneTitle(view.id, show);
+    } catch (error) {
+      warning.textContent = message(error);
+      throw error;
+    }
+    view.showTitle(show);
+    page.done(
+      show ? `Showing the title of “${view.name()}”` : `Hiding the title of “${view.name()}”`,
+      () => setSceneTitle(view.id, !show),
+      { kind: 'key', key: `scene-${view.id}` },
+    );
+  };
+  /** This place of the Scene gets a text of its own, a copy of the Scene's as it is now. */
+  const sceneIndependent = (view: SceneView) =>
+    job(async () => {
+      await settle();
+      const now = await tellingNow(view.id);
+      await unwrap(
+        await client.POST('/tenants/{tenant_id}/writing/tellings/{id}/independent', {
+          params: { path: { tenant_id: tenant, id: view.id }, header: { 'if-match': now.version } },
+        }),
+      );
+      await page.refresh({ kind: 'key', key: `scene-${view.id}` });
+      page.done(`“${view.name()}” has a text of its own here now`);
+    });
+  const renameScene = (view: SceneView) =>
+    void askTitle('Rename this Scene', 'Rename', view.name()).then((name) => {
+      if (!name?.trim() || name.trim() === view.name()) return;
+      job(async () => {
+        const saved = await renameEntry(tenant, view.id, name);
+        await page.refresh({ kind: 'key', key: `scene-${view.id}` });
+        page.done(`Renamed to “${saved}”`);
+      });
+    });
+  /** Its note in the margin chosen: its card, or, when that is open, the card closed. */
+  const sceneCard = (anchor: HTMLElement, view: SceneView, takeFocus: boolean) => {
+    if (cardOpenFor(anchor)) {
+      closeEntryDialog();
+      return;
+    }
+    void showSceneCard(anchor, {
+      tenant,
+      id: view.id,
+      takeFocus,
+      actions: {
+        showTitle: (show) => showSceneTitle(view, show),
+        makeIndependent: () => sceneIndependent(view),
+        rename: () => renameScene(view),
+        open: () => page.open(view.id),
+        details: () => {
+          detailsNext = view.id;
+          page.open(view.id);
+        },
+        remove: () => removeScene(view),
+      },
+    }).catch((error: unknown) => {
+      warning.textContent = message(error);
+    });
+  };
   const sceneMenu = (anchor: HTMLElement, view: SceneView) =>
     openMenu(
       anchor,
@@ -940,6 +1028,7 @@ async function manuscript(
           });
         },
         onMenu: sceneMenu,
+        onCard: sceneCard,
         onMove: moveScene,
         // Its words are the part's words too, once its texts are on the page.
         onRead: () => refreshCount(true),

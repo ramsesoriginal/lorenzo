@@ -1090,9 +1090,16 @@ dialog.ask-marked::backdrop {
   padding: 1px var(--space-2);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-pill);
+  background: transparent;
   color: var(--text-secondary);
   font-family: var(--font-ui);
   font-size: var(--fs-micro);
+  cursor: pointer;
+}
+
+.scene-mark:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
 }
 
 .scene-mark .icon {
@@ -1759,6 +1766,61 @@ details.card > summary {
   flex-wrap: wrap;
   gap: var(--space-2);
   margin-top: var(--space-3);
+}
+
+/* The card of a Scene in the text (ADR 0552): what it is about, then what is done to it. */
+.scene-card-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-1) var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+.scene-card-facts dt {
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+}
+
+.scene-card-facts dd {
+  margin: 0;
+}
+
+.scene-card-entry {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.scene-card-entry:hover {
+  text-decoration-color: currentcolor;
+}
+
+.scene-card-title {
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.scene-card-more {
+  display: grid;
+  justify-items: start;
+  margin-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--space-1);
+}
+
+.scene-card .btn .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.scene-card-danger {
+  color: var(--danger);
 }
 
 .entry-dialog-actions kbd {

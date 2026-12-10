@@ -4580,6 +4580,167 @@ test('the Scenes placed in a Chapter are rearranged in its text: by keys, by the
   }
 });
 
+test('a Scene’s note in the margin opens its card: what it is about, its title, its text', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { page, context, tenant, api } = await world(browser, { start: false, source: false });
+  try {
+    const t = { tenant_id: tenant.id };
+    const write = (entity_id: string, content: string) =>
+      ok(
+        api.POST('/tenants/{tenant_id}/entities/{entity_id}/information', {
+          params: { path: { ...t, entity_id } },
+          body: {
+            type: 'manuscript',
+            title: 'Manuscript',
+            content,
+            is_public: false,
+            locale: 'en',
+          },
+        }),
+      );
+    const mira = await ok(
+      api.POST('/tenants/{tenant_id}/writing/biographies', {
+        params: { path: t },
+        body: { name: 'Mira' },
+      }),
+    );
+    const book = await ok(
+      api.POST('/tenants/{tenant_id}/writing/books', {
+        params: { path: t },
+        body: { name: 'River' },
+      }),
+    );
+    const chapter = await ok(
+      api.POST('/tenants/{tenant_id}/writing/chapters', {
+        params: { path: t },
+        body: { name: 'The ferry' },
+      }),
+    );
+    const own = await write(chapter.id, 'The ferry waited at the bank.');
+    const scene = await ok(
+      api.POST('/tenants/{tenant_id}/scenes', {
+        params: { path: t },
+        body: { name: 'The crossing', is_public: false },
+      }),
+    );
+    await write(scene.id, 'Across the dark water the boat moved slowly.');
+    const refs = { ...t, source_kind: 'scenes' as const, source_id: scene.id };
+    const listed = await api.GET('/tenants/{tenant_id}/{source_kind}/{source_id}/references', {
+      params: { path: refs },
+    });
+    await ok(
+      api.PUT('/tenants/{tenant_id}/{source_kind}/{source_id}/references/{kind}/{target_id}', {
+        params: {
+          path: { ...refs, kind: 'beings', target_id: mira.id },
+          header: { 'if-match': listed.response.headers.get('etag') as string },
+        },
+        body: { is_shared: false },
+      }),
+    );
+    const telling = await ok(
+      api.POST('/tenants/{tenant_id}/writing/tellings', {
+        params: { path: t },
+        body: {
+          name: 'The crossing',
+          scene_id: scene.id,
+          uses_scene_manuscript: true,
+          shows_title: false,
+        },
+      }),
+    );
+    const told = await ok(
+      api.GET('/tenants/{tenant_id}/writing/entries/{id}', {
+        params: { path: { ...t, id: telling.id } },
+      }),
+    );
+    await ok(
+      api.PUT('/tenants/{tenant_id}/writing/tellings/{id}/viewpoint', {
+        params: { path: { ...t, id: telling.id }, header: { 'if-match': told.version } },
+        body: { viewpoint_id: mira.id },
+      }),
+    );
+    for (const [id, elements] of [
+      [chapter.id, [own.payloads[0].id, telling.id]],
+      [book.editions[0].id, [chapter.id]],
+    ] as const) {
+      const now = await ok(
+        api.GET('/tenants/{tenant_id}/writing/entries/{id}', { params: { path: { ...t, id } } }),
+      );
+      await ok(
+        api.PUT('/tenants/{tenant_id}/writing/entries/{id}/composition', {
+          params: { path: { ...t, id }, header: { 'if-match': now.version } },
+          body: { elements: [...elements] },
+        }),
+      );
+    }
+    await page.goto(`/?tenant=${tenant.id}&entry=${chapter.id}`);
+    const inText = page.getByRole('group', { name: 'Scene “The crossing”, shared' });
+    await expect(inText.getByRole('textbox')).toHaveValue(
+      'Across the dark water the boat moved slowly.',
+    );
+    const note = page.getByRole('button', { name: 'About the Scene “The crossing”, shared' });
+    const card = page.getByRole('dialog', { name: 'The crossing' });
+
+    // From the keyboard it takes focus, says what the Scene is about, and Escape gives focus back.
+    await note.focus();
+    await page.keyboard.press('Enter');
+    await expect(card).toContainText('Scene, shared');
+    await expect(card).toContainText('Edits here change every place that uses this Scene.');
+    await expect(card.getByRole('definition')).toHaveText(['Mira', 'Mira']);
+    const titled = card.getByRole('checkbox', { name: 'Show the title in the text' });
+    await expect(titled).toBeFocused();
+    await expect(titled).not.toBeChecked();
+    expect((await new AxeBuilder({ page }).include('.scene-card').analyze()).violations).toEqual(
+      [],
+    );
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    await expect(note).toBeFocused();
+
+    // Its title, shown in the text and hidden again by Undo.
+    const heading = inText.getByRole('heading', { name: 'The crossing' });
+    await expect(heading).toBeHidden();
+    await note.click();
+    await titled.check();
+    await expect(heading).toBeVisible();
+    await undoToast(page, 'Showing the title of “The crossing”').click();
+    await expect(page.getByRole('heading', { name: 'The crossing' })).toBeHidden({
+      timeout: 15000,
+    });
+
+    // A reference opens its entry's card in its place.
+    await note.click();
+    await card.getByRole('definition').first().getByRole('button', { name: 'Mira' }).click();
+    await expect(page.getByRole('dialog', { name: 'Mira' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // An independent copy: this place has a text of its own, with the same words.
+    await note.click();
+    await card.getByRole('button', { name: 'Make an independent copy' }).click();
+    const ownText = page.getByRole('group', { name: 'Scene “The crossing”', exact: true });
+    await expect(ownText.getByRole('textbox')).toHaveValue(
+      'Across the dark water the boat moved slowly.',
+      { timeout: 15000 },
+    );
+    await page.getByRole('button', { name: 'About the Scene “The crossing”, own text' }).click();
+    await expect(card).toContainText('Scene, own text');
+    await expect(card.getByRole('button', { name: 'Make an independent copy' })).toHaveCount(0);
+
+    // Details… opens its page with Details open.
+    await card.getByRole('button', { name: 'Details…' }).click();
+    await expect(page.getByRole('complementary', { name: 'Details' })).toHaveAttribute(
+      'data-open',
+      'true',
+      { timeout: 15000 },
+    );
+  } finally {
+    await context.close();
+  }
+});
+
 test('a part dragged from its parent’s page onto the rail lands there, and can be undone', async ({
   browser,
 }) => {

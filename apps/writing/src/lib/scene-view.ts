@@ -24,6 +24,8 @@ export type SceneView = {
   /** Its name and whether it shares its Scene's text, once read. */
   name(): string;
   shared(): boolean;
+  /** Show its title in the text, or not, as its telling now says. */
+  showTitle(show: boolean): void;
   /** Its texts, as written on the page now. */
   texts(): { payload: string; content: string }[];
   /** Save what was written in it, and wait for that save. */
@@ -50,6 +52,8 @@ export function sceneView(options: {
   textEditor(container: HTMLElement, label: string, content: string): TextEditor;
   /** The grip was chosen, or its menu asked for: the Scene's menu. */
   onMenu(anchor: HTMLElement, view: SceneView): void;
+  /** Its note in the margin was chosen: the Scene's card, taking focus when chosen by a key. */
+  onCard(anchor: HTMLElement, view: SceneView, takeFocus: boolean): void;
   /** Alt and an arrow on the grip: move it one place up (-1) or down (1). */
   onMove(view: SceneView, step: -1 | 1): void;
   /** Its texts are on the page: the part's words count them. */
@@ -82,7 +86,9 @@ export function sceneView(options: {
   grip.title = 'Move or more';
   grip.append(icon('drag'));
   grip.draggable = true;
-  const mark = el('span', '', 'scene-mark');
+  const mark = el('button', '', 'scene-mark');
+  mark.type = 'button';
+  mark.setAttribute('aria-haspopup', 'dialog');
   const markWords = el('span', 'Scene', 'what');
   mark.append(icon('kind-telling'), markWords);
   const title = el('h2', '', 'work-scene-title');
@@ -112,6 +118,10 @@ export function sceneView(options: {
       : 'A Scene with its own text: edits here change only this place';
     element.toggleAttribute('data-shared', shared);
     element.setAttribute('aria-label', `Scene “${name}”${shared ? ', shared' : ''}`);
+    mark.setAttribute(
+      'aria-label',
+      `About the Scene “${name}”${shared ? ', shared' : ', own text'}`,
+    );
     grip.setAttribute('aria-label', `Scene “${name}”: move or more`);
   };
 
@@ -183,6 +193,9 @@ export function sceneView(options: {
     element,
     name: () => name,
     shared: () => shared,
+    showTitle: (show) => {
+      title.hidden = !show;
+    },
     texts: () => [...texts].map(([payload, text]) => ({ payload, content: text.value() })),
     flush: async () => {
       clearTimeout(timer);
@@ -207,6 +220,7 @@ export function sceneView(options: {
   };
 
   grip.addEventListener('click', () => options.onMenu(grip, view));
+  mark.addEventListener('click', (event) => options.onCard(mark, view, event.detail === 0));
   grip.addEventListener('keydown', (event) => {
     if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
       event.preventDefault();
