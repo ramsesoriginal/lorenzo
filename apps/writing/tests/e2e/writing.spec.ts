@@ -4677,9 +4677,7 @@ test('a Scene’s note in the margin opens its card: what it is about, its title
     }
     await page.goto(`/?tenant=${tenant.id}&entry=${chapter.id}`);
     const inText = page.getByRole('group', { name: 'Scene “The crossing”, shared' });
-    await expect(inText.getByRole('textbox')).toHaveValue(
-      'Across the dark water the boat moved slowly.',
-    );
+    await expect(inText.getByText('Across the dark water the boat moved slowly.')).toBeVisible();
     const note = page.getByRole('button', { name: 'About the Scene “The crossing”, shared' });
     const card = page.getByRole('dialog', { name: 'The crossing' });
 
@@ -4721,10 +4719,9 @@ test('a Scene’s note in the margin opens its card: what it is about, its title
     await note.click();
     await card.getByRole('button', { name: 'Make an independent copy' }).click();
     const ownText = page.getByRole('group', { name: 'Scene “The crossing”', exact: true });
-    await expect(ownText.getByRole('textbox')).toHaveValue(
-      'Across the dark water the boat moved slowly.',
-      { timeout: 15000 },
-    );
+    await expect(ownText.getByText('Across the dark water the boat moved slowly.')).toBeVisible({
+      timeout: 15000,
+    });
     await page.getByRole('button', { name: 'About the Scene “The crossing”, own text' }).click();
     await expect(card).toContainText('Scene, own text');
     await expect(card.getByRole('button', { name: 'Make an independent copy' })).toHaveCount(0);
