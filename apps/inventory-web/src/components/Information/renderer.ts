@@ -1,4 +1,8 @@
-import { renderAudienceControl, renderInformationPayloads } from '@lorenzo/information-editor';
+import {
+  renderAudienceControl,
+  renderEpistemicSection,
+  renderInformationPayloads,
+} from '@lorenzo/information-editor';
 import { blobUrl, client } from '../../lib/api';
 
 // An entity's information (ADR 0112): every piece of it, rendered, with adding, editing and
@@ -84,6 +88,17 @@ function needsTitle(draft: InformationDraft) {
 
 const required = requiredIn('Information');
 
+// The draft with its kind, only when the author changed it: an untouched section sends nothing.
+// entity-parts hands the draft on whole to saveInformationBundle, which reads `epistemicKind`.
+export function withKind(
+  draft: InformationDraft,
+  section: { kind(): string | null | undefined },
+): InformationDraft & { epistemicKind?: string | null } {
+  const kind = section.kind();
+
+  return kind === undefined ? draft : { ...draft, epistemicKind: kind };
+}
+
 const keyOf = (entityId: string, types?: string[]) => `${entityId}|${types?.join(',') ?? ''}`;
 
 // `root` is whatever contains <Information />.
@@ -124,6 +139,12 @@ export function renderInformation(
   }
 
   const fail = (error: unknown) => say(status, saveError(error), true);
+
+  // Kind and certainty, collapsed after the text (RFC 0029 BL13). Kind only: a note here is not
+  // about one knower, so there is no confidence to edit (ADR 0548).
+  function epistemic(info: Information | null) {
+    return renderEpistemicSection({ client, tenantId, kind: info?.epistemic_kind ?? null });
+  }
 
   const formOptions = (kind: InformationKind, entityId: string) => ({
     renderer: at(renderer, entityId),
@@ -197,15 +218,17 @@ export function renderInformation(
 
     required<HTMLButtonElement>(row, '[data-edit]').addEventListener('click', () => {
       let saved = false;
+      const section = epistemic(info);
 
       row.replaceChildren(
         renderInfoForm(root, {
           ...formOptions(kind, shown.entityId),
+          extra: section.element,
           initial: draftOf(info),
           information: info,
           onSubmit: async (draft) => {
             needsTitle(draft);
-            await updateInformation(tenantId, info, draft);
+            await updateInformation(tenantId, info, withKind(draft, section));
             saved = true;
             await kind.afterSave?.({ id: info.id, isPublic: draft.isPublic }, info);
           },
@@ -244,16 +267,18 @@ export function renderInformation(
 
     const { kind, entityId } = shown;
     let saved = false;
+    const section = epistemic(null);
 
     add.hidden = true;
     setMount(
       renderInfoForm(root, {
         ...formOptions(kind, entityId),
+        extra: section.element,
         initial: kind.initial,
         onSubmit: async (draft) => {
           needsTitle(draft);
 
-          const created = await createInformation(tenantId, entityId, draft);
+          const created = await createInformation(tenantId, entityId, withKind(draft, section));
 
           try {
             await kind.afterSave?.({ id: created.id, isPublic: draft.isPublic }, null);
