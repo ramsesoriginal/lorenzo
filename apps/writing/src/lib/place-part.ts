@@ -141,6 +141,7 @@ export async function placePart(tenant: string, parent: string, kind: PartKind, 
                 name: part.name,
                 scene_id: part.id,
                 uses_scene_manuscript: true,
+                shows_title: true,
               },
             }),
           )

@@ -112,6 +112,7 @@ export async function extractParts(
             telling_id: crypto.randomUUID(),
             name: title,
             elements,
+            shows_title: true,
           },
         },
       ),

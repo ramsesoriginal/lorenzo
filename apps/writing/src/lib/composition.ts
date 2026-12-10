@@ -176,7 +176,12 @@ export async function compositionScreen(
             (['edition', 'chapter'].includes(outline.kind) && !outline.joined
               ? await numberingOf(tenant, task.id)
               : null);
-          const heading = node('h2', numberedTitle(outline.name, numbers?.labels[task.id]));
+          // A Scene whose title isn't shown reads as part of the text around it; an empty mark
+          // keeps the place links and Contents land on (ADR 0552).
+          const heading =
+            outline.shows_title === false
+              ? node('span')
+              : node('h2', numberedTitle(outline.name, numbers?.labels[task.id]));
           heading.id = `element-${task.id}`;
           // How deep the part is below the work: a part below a part is set smaller.
           if (task.depth) heading.dataset.depth = String(task.depth);

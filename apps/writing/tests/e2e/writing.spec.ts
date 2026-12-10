@@ -2842,7 +2842,12 @@ test('export repeats composition with distinct footnotes, contents and original 
       const telling = await ok(
         api.POST('/tenants/{tenant_id}/writing/tellings', {
           params: { path: { tenant_id: tenant.id } },
-          body: { name: 'The ferryman', scene_id: scene, uses_scene_manuscript: true },
+          body: {
+            name: 'The ferryman',
+            scene_id: scene,
+            uses_scene_manuscript: true,
+            shows_title: true,
+          },
         }),
       );
       await arrange(chapter.id, [telling.id]);
@@ -5374,6 +5379,74 @@ test('a new account sees the mascot and Write a book, which opens Chapter 1 read
     await expect(page.getByRole('combobox', { name: 'Style: Chapters', exact: true })).toHaveValue(
       'decimal',
     );
+  } finally {
+    await context.close();
+  }
+});
+
+test('a Scene whose title is not shown reads as part of the text around it', async ({
+  browser,
+}) => {
+  const { page, context, tenant, api } = await world(browser);
+  try {
+    const path = (id: string) => ({ params: { path: { tenant_id: tenant.id, id } } });
+    const write = (entity_id: string, content: string) =>
+      ok(
+        api.POST('/tenants/{tenant_id}/entities/{entity_id}/information', {
+          params: { path: { tenant_id: tenant.id, entity_id } },
+          body: {
+            type: 'manuscript',
+            title: 'Manuscript',
+            content,
+            is_public: false,
+            locale: 'en',
+          },
+        }),
+      );
+    const chapter = await ok(
+      api.POST('/tenants/{tenant_id}/writing/chapters', {
+        params: { path: { tenant_id: tenant.id } },
+        body: { name: 'The ferry' },
+      }),
+    );
+    const own = await write(chapter.id, 'The ferry waited.');
+    const scene = await ok(
+      api.POST('/tenants/{tenant_id}/scenes', {
+        params: { path: { tenant_id: tenant.id } },
+        body: { name: 'The crossing', is_public: false },
+      }),
+    );
+    await write(scene.id, 'Across the dark water.');
+    const tell = (name: string, shows_title: boolean) =>
+      ok(
+        api.POST('/tenants/{tenant_id}/writing/tellings', {
+          params: { path: { tenant_id: tenant.id } },
+          body: { name, scene_id: scene.id, uses_scene_manuscript: true, shows_title },
+        }),
+      );
+    const quiet = await tell('The crossing, quietly', false);
+    const named = await tell('The landing', true);
+    const current = await ok(
+      api.GET('/tenants/{tenant_id}/writing/entries/{id}', path(chapter.id)),
+    );
+    await ok(
+      api.PUT('/tenants/{tenant_id}/writing/entries/{id}/composition', {
+        params: {
+          path: { tenant_id: tenant.id, id: chapter.id },
+          header: { 'if-match': current.version },
+        },
+        body: { elements: [own.payloads[0].id, quiet.id, named.id] },
+      }),
+    );
+    await page.goto(`/?tenant=${tenant.id}&entry=${chapter.id}&view=read`);
+    const article = page.locator('article');
+    await expect(article).toHaveText(
+      /The ferry waited\..*Across the dark water\..*The landing.*Across the dark water\./s,
+    );
+    await expect(article.getByRole('heading', { name: 'The landing' })).toBeVisible();
+    await expect(article.getByRole('heading', { name: 'The crossing, quietly' })).toHaveCount(0);
+    // Its place is still there for links and Contents to land on.
+    await expect(page.locator(`[id="element-${quiet.id}"]`)).toHaveCount(1);
   } finally {
     await context.close();
   }
