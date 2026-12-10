@@ -1,4 +1,8 @@
-import { renderAudienceControl, renderInformationPayloads } from '@lorenzo/information-editor';
+import {
+  renderAudienceControl,
+  renderEpistemicSection,
+  renderInformationPayloads,
+} from '@lorenzo/information-editor';
 import { blobUrl, client } from '../../lib/api';
 
 // Notes on a being (ADR 0271), the way inventory-web has them on items (ADR 0113) but with the four
@@ -11,6 +15,7 @@ import { saveError } from '@lorenzo/entity-parts';
 import { listBeings } from '../../lib/beingList';
 import { at, type Renderer, showDescriptions } from '../../lib/descriptions';
 import { renderInfoForm } from '../../lib/entityParts';
+import { saveKind } from '../../lib/epistemicKind';
 import { errorMessage } from '../../lib/errorMessage';
 import type { GmWords } from '../../lib/gmTitle';
 import {
@@ -250,6 +255,8 @@ export function renderBeingNotes(
               root,
               fieldOptions(current, knowers ? knownCharacters(knowers) : []),
             );
+      // Kind only: a note on a being is not about one knower, so no confidence here (BL13).
+      const epistemic = renderEpistemicSection({ client, tenantId, kind: info.epistemic_kind });
 
       item.replaceChildren(
         renderInfoForm(root, {
@@ -259,7 +266,7 @@ export function renderBeingNotes(
           titleLabel: 'Label',
           textLabel: 'Note',
           showVisibility: false,
-          ...(field && { extra: field.element }),
+          extra: extras(field?.element, epistemic.element),
           onSubmit: async (draft) => {
             const plan = field
               ? planAudience(field.value(), knowers ?? [], beingId, options.words)
@@ -271,6 +278,7 @@ export function renderBeingNotes(
               type: 'note',
               isPublic: info.is_public,
             });
+            await saveKind(client, tenantId, info.id, epistemic.kind());
             saved = true;
 
             try {
@@ -306,6 +314,14 @@ export function renderBeingNotes(
     return item;
   }
 
+  // The form has one slot after the text: the audience, then kind and certainty (BL13).
+  function extras(...parts: (HTMLElement | undefined)[]): HTMLElement {
+    const box = document.createElement('div');
+    box.className = 'stack';
+    box.append(...parts.filter((part): part is HTMLElement => !!part));
+    return box;
+  }
+
   const draftOf = (info: Information): InformationDraft => ({
     title: info.title,
     type: 'note',
@@ -321,6 +337,7 @@ export function renderBeingNotes(
       root,
       fieldOptions(viewer.runsTheTable ? 'gm' : 'player', []),
     );
+    const epistemic = renderEpistemicSection({ client, tenantId });
 
     addMount.replaceChildren(
       renderInfoForm(root, {
@@ -329,7 +346,7 @@ export function renderBeingNotes(
         titleLabel: 'Label',
         textLabel: 'Note',
         showVisibility: false,
-        extra: field.element,
+        extra: extras(field.element, epistemic.element),
         onSubmit: async (draft) => {
           const plan = planAudience(field.value(), [], beingId, options.words);
           const created = await createInformation(tenantId, beingId, {
@@ -338,6 +355,7 @@ export function renderBeingNotes(
             type: 'note',
             isPublic: false,
           });
+          await saveKind(client, tenantId, created.id, epistemic.kind());
 
           try {
             await applyKnowers(tenantId, created.id, plan);
