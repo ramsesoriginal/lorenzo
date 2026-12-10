@@ -21,6 +21,8 @@ export type InformationDraft = {
   type: string;
   isPublic: boolean;
   content: string;
+  /** The kind to save (ADR 0547): `undefined` leaves it, `null` clears it; a blank one is never sent. */
+  epistemicKind?: string | null;
 } & Partial<BundleFields>;
 
 /** If-Match for a row read from a response body: its JSON `updated_at` (ADR 0108). */
@@ -92,6 +94,7 @@ export async function createInformation(
         is_public: draft.isPublic,
         content: draft.content,
         locale,
+        ...(draft.epistemicKind ? { epistemic_kind: draft.epistemicKind } : {}),
       },
     }),
   );
@@ -132,6 +135,10 @@ export async function updateInformation(
     ...(draft.title !== info.title && { title: draft.title }),
     ...(draft.type !== info.type && { type: draft.type }),
     ...(draft.isPublic !== info.is_public && { is_public: draft.isPublic }),
+    ...(draft.epistemicKind !== undefined &&
+      draft.epistemicKind !== (info.epistemic_kind ?? null) && {
+        epistemic_kind: draft.epistemicKind,
+      }),
   };
   if (Object.keys(body).length === 0) return;
   try {

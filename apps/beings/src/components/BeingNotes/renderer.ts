@@ -15,7 +15,6 @@ import { saveError } from '@lorenzo/entity-parts';
 import { listBeings } from '../../lib/beingList';
 import { at, type Renderer, showDescriptions } from '../../lib/descriptions';
 import { renderInfoForm } from '../../lib/entityParts';
-import { saveKind } from '../../lib/epistemicKind';
 import { errorMessage } from '../../lib/errorMessage';
 import type { GmWords } from '../../lib/gmTitle';
 import {
@@ -277,8 +276,8 @@ export function renderBeingNotes(
               title: draft.title || 'Note',
               type: 'note',
               isPublic: info.is_public,
+              epistemicKind: epistemic.kind(),
             });
-            await saveKind(client, tenantId, info.id, epistemic.kind());
             saved = true;
 
             try {
@@ -354,8 +353,8 @@ export function renderBeingNotes(
             title: draft.title || 'Note',
             type: 'note',
             isPublic: false,
+            epistemicKind: epistemic.kind(),
           });
-          await saveKind(client, tenantId, created.id, epistemic.kind());
 
           try {
             await applyKnowers(tenantId, created.id, plan);
