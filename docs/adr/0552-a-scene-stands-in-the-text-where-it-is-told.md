@@ -52,6 +52,7 @@ No other model change is made. Several uses of one Scene, in one part or several
 - **Editing:** its text is edited there with the page's editor, as a passage's is (ADR 0546). It is saved to the text it reads: the Scene's own when it shares it, the telling's when it has its own.
 - **The note in the margin:** a quiet mark beside it, with the Scene icon, says "Scene, shared" or "Scene, own text". A shared Scene also has the hatched left rule of RFC 0058's chroma budget.
 - **Its title:** shown above it only when `shows_title` is on.
+- **An empty text of its own** says so in its place ("A text of its own, empty so far: write it here.") until something is written in it.
 - **Moving it:** the Scene has a grip like any block. Alt+↑ and Alt+↓ move it past the block before or after it; dragging it moves it among the blocks; its menu has Move up, Move down and Remove from here. Each move rewrites the composition (ADR 0341) and is one step of the page's history (ADR 0540).
 - **Make a Scene** leaves the text in its place, now marked as a Scene, as the prototype says ("It stays here, and can now be used in other places").
 - **Passages inside a shared Scene** (ADR 0546) are drawn in their place, to their readers. They are edited on the Scene's own page.
@@ -65,9 +66,14 @@ No other model change is made. Several uses of one Scene, in one part or several
 - the Beings, Facts and Events the Scene refers to, each a link that opens its entry card;
 - its period.
 
-Its actions are Show the title in the text (on or off), Make an independent copy (when shared), Open the Scene, Details… (the full editor of viewpoint and references), and Remove from here. Removing a Scene from a part keeps the telling and its notes (ADR 0342). The card opens and closes like the entry card, and Escape returns the focus to the mark.
+Its actions are Show the title in the text (on or off), Make an independent copy (when shared), Rename…, Open the Scene, Details… (the full editor of viewpoint and references), and Remove from here. Removing a Scene from a part keeps the telling and its notes (ADR 0342). The card opens and closes like the entry card, and Escape returns the focus to the mark.
 
-**Using a Scene again.** "A Scene from elsewhere…" places the Scene after the block the caret is in, or at the end when the caret is in none. After the Scene is chosen, it asks which text to use:
+**Using a Scene again.** The Scene goes where the writer asks for it:
+
+- **From an Add:** "A Scene from elsewhere…" in the Add between two blocks places it there, and in the Add after the last block, at the end.
+- **After the caret:** a text block's menu has "Use a Scene after this paragraph…". The block is split where the next paragraph starts, as Split at the cursor splits it, and the Scene is placed between the two. Undo takes the Scene out and joins the block again. When the caret is in the block's last paragraph, nothing is split and the Scene goes after the block.
+
+After the Scene is chosen, the dialog asks which text to use:
 
 - **"Its text, shared":** edits change every place that uses it;
 - **"A copy to rewrite":** its current text, now this place's own (a shared telling, then Make independent);
@@ -82,7 +88,7 @@ The same Scene can be chosen again in the same part, and as often as the writer 
 | N1  | `shows_title` in the model, its route and every read; Read, print, export and review leave the heading out             | `apps/api`, `@lorenzo/api-client`, `apps/writing` |
 | N2  | Scenes drawn in place in the text, edited there, marked, moved like blocks; Make a Scene keeps them in place, nameless | `apps/writing`                                    |
 | N3  | The Scene's card from its mark                                                                                         | `apps/writing`                                    |
-| N4  | Using a Scene again after the caret, with the choice of text                                                           | `apps/writing`                                    |
+| N4  | Using a Scene again where it is asked for: at an Add, or after the caret, with the choice of text                      | `apps/writing`                                    |
 
 ## Consequences
 
