@@ -73,6 +73,9 @@ def snapshots(
                     "scene": identity(telling["scene"]),
                     "viewpoint": identity(telling["viewpoint"]),
                     "shared": telling["shared"],
+                    # Only when it is off, so that what was compared before ADR 0552 compares
+                    # the same.
+                    **({} if telling.get("titled", True) else {"titled": False}),
                 }
                 if telling
                 else None,

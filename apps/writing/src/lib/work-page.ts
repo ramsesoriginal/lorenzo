@@ -6,7 +6,7 @@ import type { bindShell, MenuItem, PaletteCommand } from '@lorenzo/app-shell';
 import { openMenu } from '@lorenzo/app-shell';
 import type { DraftPayload } from '@lorenzo/information-editor';
 import { LorenzoApiError } from './api';
-import { askTitle } from './blocks';
+import { askTitle, splitAfterCaret, undoSplit } from './blocks';
 import { deleteWork, namedTogether, renameEntry, whatDeleteTakes } from './book';
 import { CHAPTER_DRAG, compositionScreen, outlineOf, writingAddress } from './composition';
 import { BRANDING_CSS_URL } from './config';
@@ -73,8 +73,12 @@ export type PageHooks = {
   counted(words: number): void;
   /** The part's number, if the work is numbered (ADR 0380), as "Chapter 2". */
   number(): string | undefined;
-  /** What the part's Add menu offers besides text and pictures: chapters, and Scenes. */
-  adds(): MenuItem[];
+  /**
+   * What the part's Add menu offers besides text and pictures: chapters, and Scenes, which are
+   * placed `at` the Add chosen (after its text block `after`, or at the end when null), or after
+   * the paragraph of `caret` in the block `after` (ADR 0552).
+   */
+  adds(at?: { after: string | null; caret?: number }): MenuItem[];
   /** The parts below this one, to list under its text, or null when it has none. */
   parts(): HTMLElement | null;
 };
@@ -380,23 +384,37 @@ export async function workPage(
     Boolean(rail) &&
     ['edition', 'chapter'].includes((node === work.id ? work.kind : rail?.kind(node)) ?? '');
 
-  /** Place what was written elsewhere at the end of the part shown, with Undo. */
-  const placeHere = async (kind: PartKind) => {
+  /**
+   * Place what was written elsewhere in the part shown, with Undo: a Chapter at the end, a Scene
+   * `at` the Add chosen, or after the caret's paragraph, its block split there first (ADR 0552).
+   */
+  const placeHere = async (
+    kind: PartKind,
+    at: { after: string | null; caret?: number } = { after: null },
+  ) => {
     const parent = node;
     const part = await choosePart(tenant, kind, parent);
     if (!part) return;
     try {
       await mounted?.leave();
-      const { before } = await placePart(tenant, parent, kind, part);
-      await refresh();
-      done(`Placed “${part.name}”`, () => composeAs(tenant, parent, before));
+      const split =
+        kind === 'scene' && at.after && at.caret !== undefined
+          ? await splitAfterCaret(tenant, parent, at.after, at.caret)
+          : null;
+      const { placed, before } = await placePart(tenant, parent, kind, part, at.after);
+      await refresh(kind === 'scene' ? { kind: 'key', key: `scene-${placed}` } : undefined);
+      done(`Placed “${part.name}”`, async () => {
+        await composeAs(tenant, parent, before);
+        // The text split for it is one block again.
+        if (split) await undoSplit(tenant, parent, split.operation, null);
+      });
     } catch (error) {
       tell('error', error instanceof Error ? error.message : 'It could not be placed here.');
     }
   };
 
   /** The Add menu's own entries for the part shown (the prototype's "+ Add"). */
-  const addsHere = (): MenuItem[] =>
+  const addsHere = (at?: { after: string | null; caret?: number }): MenuItem[] =>
     holds()
       ? [
           {
@@ -412,17 +430,18 @@ export async function workPage(
           {
             label: 'A Scene from elsewhere…',
             icon: 'kind-scene',
-            run: () => void placeHere('scene'),
+            run: () => void placeHere('scene', at),
           },
         ]
       : [];
 
-  // The parts below the part shown, one row each, as the prototype lists them under its text. One
+  // The Chapters below the part shown, one row each, as the prototype lists them under its text. One
   // list for the page, filled again whenever the rail is read or another part is shown.
   const partsBox = el('ul', '', 'work-parts');
   partsBox.setAttribute('aria-label', 'In this part');
   const fillParts = () => {
-    const ids = rail?.children(node) ?? [];
+    // Scenes stand in the text, where the outline places them (ADR 0552): the rows are Chapters.
+    const ids = (rail?.children(node) ?? []).filter((id) => rail?.kind(id) === 'chapter');
     partsBox.hidden = !ids.length;
     partsBox.replaceChildren(
       ...ids.map((id) => {
@@ -567,7 +586,7 @@ export async function workPage(
         const kind = rail?.kind(node);
         return kind === 'chapter' ? `Chapter ${n}` : n;
       },
-      adds: () => addsHere(),
+      adds: (at) => addsHere(at),
       parts: () => partsHere(),
     };
     if (place === 'settings') {

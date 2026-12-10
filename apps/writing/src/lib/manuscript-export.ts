@@ -80,12 +80,15 @@ export function exportArticle(snapshot: ExportSnapshot) {
     const section = node('section');
     section.id = occurrence;
     part.scope.set(entry.id, part.scope.get(entry.id) ?? occurrence);
-    section.append(
-      node(
-        `h${Math.min(part.depth, 6)}` as 'h1',
-        `${entry.number ? `${entry.number} ` : ''}${entry.name}`,
-      ),
-    );
+    // A Scene whose title isn't shown is printed as part of the text around it; its section
+    // still carries the anchor links land on (ADR 0552).
+    if (entry.id === snapshot.root_id || entry.shows_title !== false)
+      section.append(
+        node(
+          `h${Math.min(part.depth, 6)}` as 'h1',
+          `${entry.number ? `${entry.number} ` : ''}${entry.name}`,
+        ),
+      );
     part.parent.append(section);
     if (entry.joined) section.append(node('p', 'This section was joined to another section.'));
     if (entry.contents) {

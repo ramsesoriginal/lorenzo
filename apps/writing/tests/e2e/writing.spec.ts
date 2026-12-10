@@ -117,8 +117,14 @@ async function addChapter(page: Page, name: string, where: 'book' | 'here' = 'bo
 }
 
 /** Place what was written elsewhere at the end of the part shown, from its Add menu. */
-async function placeHere(page: Page, kind: 'chapter' | 'scene', name: string) {
-  await page.getByRole('button', { name: 'Add a block here' }).last().click();
+async function placeHere(
+  page: Page,
+  kind: 'chapter' | 'scene',
+  name: string,
+  text: RegExp = /^Its text, shared/,
+  from: Locator = page.getByRole('button', { name: 'Add a block here' }).last(),
+) {
+  await from.click();
   await page
     .getByRole('menuitem', {
       name: kind === 'chapter' ? 'A chapter you wrote before…' : 'A Scene from elsewhere…',
@@ -132,6 +138,11 @@ async function placeHere(page: Page, kind: 'chapter' | 'scene', name: string) {
     .getByRole('list', { name: 'Found' })
     .getByRole('button', { name, exact: true })
     .click();
+  // A Scene asks which text it is told with here: its own, shared, unless said otherwise.
+  if (kind === 'scene') {
+    await dialog.getByRole('radio', { name: text }).check();
+    await dialog.getByRole('button', { name: 'Place it', exact: true }).click();
+  }
   await expect(dialog).toHaveCount(0);
 }
 
@@ -1209,7 +1220,7 @@ test('extract a reusable Scene and make its second telling independent', async (
       .click();
     const dialog = page.getByRole('dialog');
     await expect(page.locator('[data-payload][data-making]')).toHaveCount(2);
-    await dialog.getByLabel('Title').fill('At the crossing');
+    await dialog.getByLabel('Title', { exact: true }).fill('At the crossing');
     await page.screenshot({
       path: test.info().outputPath('scene-extraction-desktop.png'),
       fullPage: true,
@@ -1224,11 +1235,38 @@ test('extract a reusable Scene and make its second telling independent', async (
       fullPage: true,
     });
     await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(dialog.getByLabel('Show its title in the text')).not.toBeChecked();
     await dialog.getByRole('button', { name: 'Make a Scene' }).click();
     await expect(railRow(page, 'At the crossing')).toHaveCount(1);
+    // It stays in its place in the text, in full, marked as a Scene, with no heading (ADR 0552).
+    const scene = page.locator('.work-scene');
+    await expect(scene).toHaveCount(1);
+    await expect(scene.locator('.scene-mark')).toHaveText('Scene, shared');
+    await expect(scene.getByRole('heading')).toBeHidden();
+    await expect(page.getByRole('textbox', { name: 'Scene “At the crossing”' })).toHaveValue(prose);
     // The same Scene, told again: from the Add menu, found by its name.
     await placeHere(page, 'scene', 'At the crossing');
     await expect(railRow(page, 'At the crossing')).toHaveCount(2);
+    await expect(scene).toHaveCount(2);
+    // Written in one place, a shared Scene changes in the other at once.
+    const texts = page.getByRole('textbox', { name: 'Scene “At the crossing”' });
+    await texts.first().fill('The river **remembers** all.');
+    await expect(texts.last()).toHaveValue('The river **remembers** all.', { timeout: 10000 });
+    await texts.first().fill(prose);
+    await expect(texts.last()).toHaveValue(prose, { timeout: 10000 });
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await scene.first().hover();
+    await page.screenshot({ path: test.info().outputPath('scenes-in-text-desktop.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
+    await fits(page);
+    await page.screenshot({
+      path: test.info().outputPath('scenes-in-text-phone.png'),
+      fullPage: true,
+    });
+    await page.setViewportSize({ width: 1280, height: 720 });
     await railRow(page, 'At the crossing').last().click();
     await expect(page.locator('.work-shared')).toBeVisible();
     await expect(manuscript).toHaveValue(prose);
@@ -2842,7 +2880,12 @@ test('export repeats composition with distinct footnotes, contents and original 
       const telling = await ok(
         api.POST('/tenants/{tenant_id}/writing/tellings', {
           params: { path: { tenant_id: tenant.id } },
-          body: { name: 'The ferryman', scene_id: scene, uses_scene_manuscript: true },
+          body: {
+            name: 'The ferryman',
+            scene_id: scene,
+            uses_scene_manuscript: true,
+            shows_title: true,
+          },
         }),
       );
       await arrange(chapter.id, [telling.id]);
@@ -4472,7 +4515,7 @@ async function dragOnto(
 const railNames = (page: Page, level: number) =>
   page.locator(`.rail-item[aria-level="${level}"] > .rail-row .t`);
 
-test('the Scenes placed in a Chapter are rearranged on its page: by keys, by ⋯ and dragged', async ({
+test('the Scenes placed in a Chapter are rearranged in its text: by keys, by their menu and dragged', async ({
   browser,
 }) => {
   test.setTimeout(150000);
@@ -4497,44 +4540,288 @@ test('the Scenes placed in a Chapter are rearranged on its page: by keys, by ⋯
           .first(),
       ).toBeVisible({ timeout: 20000 });
     }
-    const parts = page.locator('.work-part .grow');
+    // Each Scene stands in the text, its own words in it, not a row below.
+    await expect(page.locator('.work-part')).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Scene “Noon”', exact: true })).toHaveValue(
+      'Noon prose.',
+    );
+    const titles = page.locator('.work-scene .work-scene-title');
+    const grip = (name: string) =>
+      page.getByRole('button', { name: `Scene “${name}”: move or more` });
     // Each move is said once the page is drawn again with it, and the next waits for that.
     const order = async (names: string[], said?: string) => {
       if (said)
         await expect(page.getByRole('status').filter({ hasText: said }).first()).toBeVisible({
           timeout: 15000,
         });
-      await expect(parts).toHaveText(names, { timeout: 15000 });
+      await expect(titles).toHaveText(names, { timeout: 15000 });
       await expect(railNames(page, 3)).toHaveText(names);
     };
     await order(['Dawn', 'Noon', 'Dusk']);
 
-    // Alt and the arrows, as on the rail; the focus stays on the row moved.
-    const dawn = page.locator('.work-part').filter({ hasText: 'Dawn' });
-    await dawn.focus();
+    // Alt and the arrows, as on the rail; the focus stays on the Scene moved.
+    await grip('Dawn').focus();
     await page.keyboard.press('Alt+ArrowDown');
     await order(['Noon', 'Dawn', 'Dusk'], 'Moved “Dawn” down');
-    await expect(page.locator('.work-part').filter({ hasText: 'Dawn' })).toBeFocused();
+    await expect(grip('Dawn')).toBeFocused();
 
-    // ⋯ has the rail's menu.
-    await page.getByRole('button', { name: 'More for “Dusk”' }).click();
+    // Its grip has the menu.
+    await grip('Dusk').click();
     await page.getByRole('menuitem', { name: /^Move up/ }).click();
     await order(['Noon', 'Dusk', 'Dawn'], 'Moved “Dusk” up');
 
-    // Dragged, before another: in a window where the toasts are below the list.
+    // Dragged, before another: in a window where the toasts are below the text.
     await page.setViewportSize({ width: 1280, height: 1400 });
-    await dragGrip(
-      page,
-      page.locator('.work-part').filter({ hasText: 'Dawn' }),
-      page.locator('.work-part').filter({ hasText: 'Noon' }),
-      'top',
-    );
+    await dragGrip(page, grip('Dawn'), page.getByRole('group', { name: 'Scene “Noon”' }), 'top');
     await order(['Dawn', 'Noon', 'Dusk'], 'Moved “Dawn”');
     await page.reload();
     await order(['Dawn', 'Noon', 'Dusk']);
+
+    // Taken out of the text, it stays a Scene, and Undo puts it back.
+    await grip('Noon').click();
+    await page.getByRole('menuitem', { name: 'Remove from here' }).click();
+    await expect(titles).toHaveText(['Dawn', 'Dusk'], { timeout: 15000 });
+    await undoToast(page, 'Removed “Noon” from here').click();
+    await expect(titles).toHaveText(['Dawn', 'Noon', 'Dusk'], { timeout: 15000 });
     expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
       [],
     );
+  } finally {
+    await context.close();
+  }
+});
+
+test('a Scene’s note in the margin opens its card: what it is about, its title, its text', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { page, context, tenant, api } = await world(browser, { start: false, source: false });
+  try {
+    const t = { tenant_id: tenant.id };
+    const write = (entity_id: string, content: string) =>
+      ok(
+        api.POST('/tenants/{tenant_id}/entities/{entity_id}/information', {
+          params: { path: { ...t, entity_id } },
+          body: {
+            type: 'manuscript',
+            title: 'Manuscript',
+            content,
+            is_public: false,
+            locale: 'en',
+          },
+        }),
+      );
+    const mira = await ok(
+      api.POST('/tenants/{tenant_id}/writing/biographies', {
+        params: { path: t },
+        body: { name: 'Mira' },
+      }),
+    );
+    const book = await ok(
+      api.POST('/tenants/{tenant_id}/writing/books', {
+        params: { path: t },
+        body: { name: 'River' },
+      }),
+    );
+    const chapter = await ok(
+      api.POST('/tenants/{tenant_id}/writing/chapters', {
+        params: { path: t },
+        body: { name: 'The ferry' },
+      }),
+    );
+    const own = await write(chapter.id, 'The ferry waited at the bank.');
+    const scene = await ok(
+      api.POST('/tenants/{tenant_id}/scenes', {
+        params: { path: t },
+        body: { name: 'The crossing', is_public: false },
+      }),
+    );
+    await write(scene.id, 'Across the dark water the boat moved slowly.');
+    const refs = { ...t, source_kind: 'scenes' as const, source_id: scene.id };
+    const listed = await api.GET('/tenants/{tenant_id}/{source_kind}/{source_id}/references', {
+      params: { path: refs },
+    });
+    await ok(
+      api.PUT('/tenants/{tenant_id}/{source_kind}/{source_id}/references/{kind}/{target_id}', {
+        params: {
+          path: { ...refs, kind: 'beings', target_id: mira.id },
+          header: { 'if-match': listed.response.headers.get('etag') as string },
+        },
+        body: { is_shared: false },
+      }),
+    );
+    const telling = await ok(
+      api.POST('/tenants/{tenant_id}/writing/tellings', {
+        params: { path: t },
+        body: {
+          name: 'The crossing',
+          scene_id: scene.id,
+          uses_scene_manuscript: true,
+          shows_title: false,
+        },
+      }),
+    );
+    const told = await ok(
+      api.GET('/tenants/{tenant_id}/writing/entries/{id}', {
+        params: { path: { ...t, id: telling.id } },
+      }),
+    );
+    await ok(
+      api.PUT('/tenants/{tenant_id}/writing/tellings/{id}/viewpoint', {
+        params: { path: { ...t, id: telling.id }, header: { 'if-match': told.version } },
+        body: { viewpoint_id: mira.id },
+      }),
+    );
+    for (const [id, elements] of [
+      [chapter.id, [own.payloads[0].id, telling.id]],
+      [book.editions[0].id, [chapter.id]],
+    ] as const) {
+      const now = await ok(
+        api.GET('/tenants/{tenant_id}/writing/entries/{id}', { params: { path: { ...t, id } } }),
+      );
+      await ok(
+        api.PUT('/tenants/{tenant_id}/writing/entries/{id}/composition', {
+          params: { path: { ...t, id }, header: { 'if-match': now.version } },
+          body: { elements: [...elements] },
+        }),
+      );
+    }
+    await page.goto(`/?tenant=${tenant.id}&entry=${chapter.id}`);
+    const inText = page.getByRole('group', { name: 'Scene “The crossing”, shared' });
+    await expect(inText.getByText('Across the dark water the boat moved slowly.')).toBeVisible();
+    const note = page.getByRole('button', { name: 'Scene, shared: details of “The crossing”' });
+    const card = page.getByRole('dialog', { name: 'The crossing' });
+
+    // From the keyboard it takes focus, says what the Scene is about, and Escape gives focus back.
+    await note.focus();
+    await page.keyboard.press('Enter');
+    await expect(card).toContainText('Scene, shared');
+    await expect(card).toContainText('Edits here change every place that uses this Scene.');
+    await expect(card.getByRole('definition')).toHaveText(['Mira', 'Mira']);
+    const titled = card.getByRole('checkbox', { name: 'Show the title in the text' });
+    await expect(titled).toBeFocused();
+    await expect(titled).not.toBeChecked();
+    expect((await new AxeBuilder({ page }).include('.scene-card').analyze()).violations).toEqual(
+      [],
+    );
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    await expect(note).toBeFocused();
+
+    // Its title, shown in the text and hidden again by Undo.
+    const heading = inText.getByRole('heading', { name: 'The crossing' });
+    await expect(heading).toBeHidden();
+    await note.click();
+    await titled.check();
+    await expect(heading).toBeVisible();
+    await undoToast(page, 'Showing the title of “The crossing”').click();
+    await expect(page.getByRole('heading', { name: 'The crossing' })).toBeHidden({
+      timeout: 15000,
+    });
+
+    // A reference opens its entry's card in its place.
+    await note.click();
+    await card.getByRole('definition').first().getByRole('button', { name: 'Mira' }).click();
+    await expect(page.getByRole('dialog', { name: 'Mira' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // An independent copy: this place has a text of its own, with the same words.
+    await note.click();
+    await card.getByRole('button', { name: 'Make an independent copy' }).click();
+    const ownText = page.getByRole('group', { name: 'Scene “The crossing”', exact: true });
+    await expect(ownText.getByText('Across the dark water the boat moved slowly.')).toBeVisible({
+      timeout: 15000,
+    });
+    await page.getByRole('button', { name: 'Scene, own text: details of “The crossing”' }).click();
+    await expect(card).toContainText('Scene, own text');
+    await expect(card.getByRole('button', { name: 'Make an independent copy' })).toHaveCount(0);
+
+    // Details… opens its page with Details open.
+    await card.getByRole('button', { name: 'Details…' }).click();
+    await expect(page.getByRole('complementary', { name: 'Details' })).toHaveAttribute(
+      'data-open',
+      'true',
+      { timeout: 15000 },
+    );
+  } finally {
+    await context.close();
+  }
+});
+
+test('a Scene is used again where it is wanted, with its text shared, copied or new', async ({
+  browser,
+}) => {
+  test.setTimeout(180000);
+  const { page, context, tenant } = await world(browser);
+  try {
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'scene', 'Crossing');
+    await page.getByRole('textbox', { name: 'Manuscript', exact: true }).fill('Across the water.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'book', 'River book');
+    await addChapter(page, 'Ferry');
+    const text = page.locator('.work-text [data-payload] textarea').first();
+    await text.fill('Mira waited.\n\nThe bell rang.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    // What the page shows, in order: its texts and the Scenes between them.
+    const shown = () =>
+      page
+        .locator('.work-text')
+        .evaluate((root) =>
+          [...root.querySelectorAll<HTMLElement>('[data-payload] textarea, .work-scene')].map(
+            (node) =>
+              node.matches('.work-scene')
+                ? `${node.getAttribute('aria-label')}`
+                : (node as HTMLTextAreaElement).value.trim(),
+          ),
+        );
+
+    // After the paragraph the cursor is in: its block is split there, and the Scene told with a
+    // new, empty text of its own.
+    await text.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3, 3));
+    await page.getByRole('button', { name: 'Block options' }).first().click();
+    await page.getByRole('menuitem', { name: 'Use a Scene after this paragraph…' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('searchbox').fill('Crossing');
+    await dialog.getByRole('button', { name: 'Find', exact: true }).click();
+    await dialog
+      .getByRole('list', { name: 'Found' })
+      .getByRole('button', { name: 'Crossing' })
+      .click();
+    await expect(dialog.getByRole('group', { name: 'Tell “Crossing” here with' })).toBeVisible();
+    await expect(dialog.getByRole('radio', { name: /^Its text, shared/ })).toBeChecked();
+    expect((await new AxeBuilder({ page }).include('dialog').analyze()).violations).toEqual([]);
+    await dialog.getByRole('radio', { name: /^A new text of the same moment/ }).check();
+    await dialog.getByRole('button', { name: 'Place it', exact: true }).click();
+    await expect
+      .poll(shown, { timeout: 20000 })
+      .toEqual(['Mira waited.', 'Scene “Crossing”', 'The bell rang.']);
+    await expect(page.getByText('A text of its own, empty so far: write it here.')).toBeVisible();
+    // Its title is not shown: it reads as part of the text.
+    await expect(page.locator('.work-scene .work-scene-title')).toBeHidden();
+
+    // Undo takes it out and makes the text one block again.
+    await undoToast(page, 'Placed “Crossing”').click();
+    await expect.poll(shown, { timeout: 20000 }).toEqual(['Mira waited.\n\nThe bell rang.']);
+
+    // At the end, twice, shared: both are the Scene's own words, and a copy to rewrite.
+    await placeHere(page, 'scene', 'Crossing');
+    await expect.poll(shown, { timeout: 20000 }).toHaveLength(2);
+    await placeHere(page, 'scene', 'Crossing');
+    await expect.poll(shown, { timeout: 20000 }).toHaveLength(3);
+    await placeHere(page, 'scene', 'Crossing', /^A copy to rewrite/);
+    await expect
+      .poll(shown, { timeout: 20000 })
+      .toEqual([
+        'Mira waited.\n\nThe bell rang.',
+        'Scene “Crossing”, shared',
+        'Scene “Crossing”, shared',
+        'Scene “Crossing”',
+      ]);
+    const copy = page.getByRole('group', { name: 'Scene “Crossing”', exact: true });
+    await expect(copy.getByRole('textbox')).toHaveValue('Across the water.');
   } finally {
     await context.close();
   }
@@ -4861,10 +5148,14 @@ test('a made Scene can be taken back from the page it leads to', async ({ browse
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     await page.getByRole('button', { name: 'Block options' }).nth(1).click();
     await page.getByRole('menuitem', { name: 'Make a Scene' }).click();
-    await page.getByRole('dialog').getByLabel('Title').fill('Carved scene');
+    await page.getByRole('dialog').getByLabel('Title', { exact: true }).fill('Carved scene');
     await page.getByRole('dialog').getByRole('button', { name: 'Make a Scene' }).click();
     await expect(undoToast(page, 'Scene “Carved scene” made')).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Text 2', exact: true })).toHaveCount(0);
+    // It stays where it was, now a Scene (ADR 0552).
+    await expect(page.getByRole('textbox', { name: 'Scene “Carved scene”' })).toHaveValue(
+      'Second part.',
+    );
     await undoToast(page, 'Scene “Carved scene” made').click();
     await expect(page.getByRole('textbox', { name: 'Text 2', exact: true })).toHaveValue(
       'Second part.',
@@ -5374,6 +5665,74 @@ test('a new account sees the mascot and Write a book, which opens Chapter 1 read
     await expect(page.getByRole('combobox', { name: 'Style: Chapters', exact: true })).toHaveValue(
       'decimal',
     );
+  } finally {
+    await context.close();
+  }
+});
+
+test('a Scene whose title is not shown reads as part of the text around it', async ({
+  browser,
+}) => {
+  const { page, context, tenant, api } = await world(browser);
+  try {
+    const path = (id: string) => ({ params: { path: { tenant_id: tenant.id, id } } });
+    const write = (entity_id: string, content: string) =>
+      ok(
+        api.POST('/tenants/{tenant_id}/entities/{entity_id}/information', {
+          params: { path: { tenant_id: tenant.id, entity_id } },
+          body: {
+            type: 'manuscript',
+            title: 'Manuscript',
+            content,
+            is_public: false,
+            locale: 'en',
+          },
+        }),
+      );
+    const chapter = await ok(
+      api.POST('/tenants/{tenant_id}/writing/chapters', {
+        params: { path: { tenant_id: tenant.id } },
+        body: { name: 'The ferry' },
+      }),
+    );
+    const own = await write(chapter.id, 'The ferry waited.');
+    const scene = await ok(
+      api.POST('/tenants/{tenant_id}/scenes', {
+        params: { path: { tenant_id: tenant.id } },
+        body: { name: 'The crossing', is_public: false },
+      }),
+    );
+    await write(scene.id, 'Across the dark water.');
+    const tell = (name: string, shows_title: boolean) =>
+      ok(
+        api.POST('/tenants/{tenant_id}/writing/tellings', {
+          params: { path: { tenant_id: tenant.id } },
+          body: { name, scene_id: scene.id, uses_scene_manuscript: true, shows_title },
+        }),
+      );
+    const quiet = await tell('The crossing, quietly', false);
+    const named = await tell('The landing', true);
+    const current = await ok(
+      api.GET('/tenants/{tenant_id}/writing/entries/{id}', path(chapter.id)),
+    );
+    await ok(
+      api.PUT('/tenants/{tenant_id}/writing/entries/{id}/composition', {
+        params: {
+          path: { tenant_id: tenant.id, id: chapter.id },
+          header: { 'if-match': current.version },
+        },
+        body: { elements: [own.payloads[0].id, quiet.id, named.id] },
+      }),
+    );
+    await page.goto(`/?tenant=${tenant.id}&entry=${chapter.id}&view=read`);
+    const article = page.locator('article');
+    await expect(article).toHaveText(
+      /The ferry waited\..*Across the dark water\..*The landing.*Across the dark water\./s,
+    );
+    await expect(article.getByRole('heading', { name: 'The landing' })).toBeVisible();
+    await expect(article.getByRole('heading', { name: 'The crossing, quietly' })).toHaveCount(0);
+    // Its place is still there for links and Contents to land on.
+    await expect(page.locator(`[id="element-${quiet.id}"]`)).toHaveCount(1);
   } finally {
     await context.close();
   }

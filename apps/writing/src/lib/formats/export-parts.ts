@@ -34,11 +34,13 @@ export function exportParts(snapshot: ExportSnapshot): Part[] {
     }
     const entry = entries.get(task.id);
     if (!entry) continue;
-    parts.push({
-      kind: 'heading',
-      depth: Math.min(task.depth, 6),
-      text: `${entry.number ? `${entry.number} ` : ''}${entry.name}`,
-    });
+    // A Scene whose title isn't shown is written as part of the text around it (ADR 0552).
+    if (task.id === snapshot.root_id || entry.shows_title !== false)
+      parts.push({
+        kind: 'heading',
+        depth: Math.min(task.depth, 6),
+        text: `${entry.number ? `${entry.number} ` : ''}${entry.name}`,
+      });
     if (entry.joined)
       parts.push({ kind: 'text', content: 'This section was joined to another section.' });
     for (const element of [...entry.elements].reverse()) {

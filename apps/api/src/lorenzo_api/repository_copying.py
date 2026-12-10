@@ -933,6 +933,7 @@ class _Planner:
                         "scene_entity_id": scene,
                         "viewpoint_entity_id": viewpoint,
                         "uses_scene_manuscript": telling["shared"],
+                        "shows_title": telling.get("titled", True),
                     }
                 )
             for kind in ("book", "chapter", "carrier"):

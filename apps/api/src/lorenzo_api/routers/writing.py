@@ -111,6 +111,9 @@ class WritingEntry(BaseModel):
     viewpoint_id: uuid.UUID | None = None
     manuscript_source_id: uuid.UUID | None = None
     uses_scene_manuscript: bool = False
+    # Whether a telling's name is printed above its text where it is told; true for every other
+    # kind (ADR 0552).
+    shows_title: bool = True
     joined: bool = False
     joined_destination: JoinedDestination | None = None
     editions: list[ManuscriptSummary] = []
@@ -267,7 +270,9 @@ async def result(
         repr(
             (
                 row.updated_at,
-                (telling.uses_scene_manuscript, telling.viewpoint_entity_id) if telling else None,
+                (telling.uses_scene_manuscript, telling.viewpoint_entity_id, telling.shows_title)
+                if telling
+                else None,
                 [(p.id, p.updated_at, p.order) for p in payloads if info and vis.can_see(info)],
                 [
                     (p.child_entity_id, p.before_payload_id, p.position)
@@ -376,6 +381,7 @@ async def result(
         else None,
         manuscript_source_id=source_id if source_id in visible else None,
         uses_scene_manuscript=bool(telling and telling.uses_scene_manuscript),
+        shows_title=telling.shows_title if telling else True,
         parent_id=placement.parent_entity_id
         if placement and placement.parent_entity_id in visible
         else None,
@@ -660,6 +666,7 @@ async def duplicate_edition(
                 scene_entity_id=source_telling.scene_entity_id,
                 viewpoint_entity_id=source_telling.viewpoint_entity_id,
                 uses_scene_manuscript=source_telling.uses_scene_manuscript,
+                shows_title=source_telling.shows_title,
             )
             if source_telling
             else Chapter(entity_id=target, tenant_id=tenant_id)
@@ -708,6 +715,8 @@ class NewTelling(NewManuscript):
     scene_id: uuid.UUID
     viewpoint_id: uuid.UUID | None = None
     uses_scene_manuscript: bool = True
+    # Whether its name is printed above its text where it is told (ADR 0552).
+    shows_title: bool = True
 
 
 async def require_viewpoint(
@@ -741,6 +750,7 @@ async def create_telling(
             or old.name != body.name
             or marker.scene_entity_id != body.scene_id
             or marker.viewpoint_entity_id != body.viewpoint_id
+            or marker.shows_title != body.shows_title
         ):
             raise ClientIdUnavailableError(detail="That creation id is already in use.")
         response.status_code = 200
@@ -753,6 +763,7 @@ async def create_telling(
                 scene_entity_id=body.scene_id,
                 viewpoint_entity_id=body.viewpoint_id,
                 uses_scene_manuscript=body.uses_scene_manuscript,
+                shows_title=body.shows_title,
             )
         )
         await session.commit()
@@ -827,6 +838,43 @@ async def change_viewpoint(
         raise PreconditionFailedError(detail="This telling changed. Read it again.")
     await require_viewpoint(session, tenant_id, body.viewpoint_id, user)
     telling.viewpoint_entity_id = body.viewpoint_id
+    row.updated_at = datetime.now(UTC)
+    row.updated_by = user.id
+    await session.commit()
+    await set_tenant_rls_context(session, tenant_id)
+    return await result(session, tenant_id, id, user, response)
+
+
+class Title(BaseModel):
+    shows_title: bool
+
+
+@router.put("/tellings/{id}/title")
+async def change_title(
+    tenant_id: uuid.UUID,
+    id: uuid.UUID,
+    body: Title,
+    response: Response,
+    session: SessionDep,
+    user: CurrentUser,
+    if_match: Annotated[str | None, Header()] = None,
+) -> WritingEntry:
+    """Whether the telling's name is printed above its text where it is told (ADR 0552)."""
+    await author(session, tenant_id, user)
+    row = await entry(session, tenant_id, id, user, lock=True)
+    telling = await session.get(SceneTelling, id)
+    if not telling:
+        raise EntityNotFoundError(detail="No such telling.")
+    current = await result(session, tenant_id, id, user, response)
+    if if_match is None:
+        raise EventOrderPreconditionRequiredError(
+            detail="Read the telling before changing whether its title is shown."
+        )
+    if if_match != current.version:
+        raise PreconditionFailedError(detail="This telling changed. Read it again.")
+    if telling.shows_title == body.shows_title:
+        return current
+    telling.shows_title = body.shows_title
     row.updated_at = datetime.now(UTC)
     row.updated_by = user.id
     await session.commit()

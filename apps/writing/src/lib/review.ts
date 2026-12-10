@@ -136,7 +136,11 @@ export async function reviewScreen(
           const entry = byId.get(part.id);
           if (!entry) continue;
           if (entry.id !== edition) {
-            const title = node('h2', numberedTitle(entry.name, entry.number));
+            // A Scene whose title isn't shown reads as part of the text around it (ADR 0552).
+            const title =
+              entry.shows_title === false
+                ? node('span')
+                : node('h2', numberedTitle(entry.name, entry.number));
             title.id = `review-entry-${entry.id}`;
             article.append(title, addNoteButton(entry));
           } else {

@@ -12,7 +12,9 @@ export type FocusPlace = (
   near?: string[];
 };
 
-const ofText = (payload: string) => `[data-payload="${CSS.escape(payload)}"]`;
+// A text of the part, or of a Scene drawn in it (ADR 0552).
+const ofText = (payload: string, inside = '') =>
+  `[data-payload="${CSS.escape(payload)}"]${inside}, [data-scene-payload="${CSS.escape(payload)}"]${inside}`;
 const ofRow = (entry: string) => `[data-row="${CSS.escape(entry)}"]`;
 
 /** The ids of the siblings of `item` that carry `attribute`, nearest first, the later one first. */
@@ -29,11 +31,12 @@ function neighbours(item: HTMLElement, attribute: 'payload' | 'row'): string[] {
 /** Where `element` is, as a description that survives a redraw, or null for a place without one. */
 export function describeFocus(element: Element | null): FocusPlace | null {
   if (!(element instanceof HTMLElement)) return null;
-  const block = element.closest<HTMLElement>('[data-payload]');
-  if (block?.dataset.payload && element instanceof HTMLTextAreaElement)
+  const block = element.closest<HTMLElement>('[data-payload], [data-scene-payload]');
+  const payload = block?.dataset.payload ?? block?.dataset.scenePayload;
+  if (block && payload && element instanceof HTMLTextAreaElement)
     return {
       kind: 'text',
-      payload: block.dataset.payload,
+      payload,
       start: element.selectionStart,
       end: element.selectionEnd,
       near: neighbours(block, 'payload'),
@@ -52,7 +55,7 @@ export function find(root: ParentNode, place: FocusPlace): HTMLElement | null {
   const pick = (selector: string) => root.querySelector<HTMLElement>(selector);
   switch (place.kind) {
     case 'text':
-      return pick(`${ofText(place.payload)} textarea`) ?? pick(ofText(place.payload));
+      return pick(ofText(place.payload, ' textarea')) ?? pick(ofText(place.payload));
     case 'row':
       return pick(ofRow(place.entry));
     case 'key':
@@ -91,7 +94,7 @@ export function restore(root: ParentNode, place: FocusPlace): boolean {
   for (const id of place.near ?? []) {
     const other =
       place.kind === 'text'
-        ? root.querySelector<HTMLElement>(`${ofText(id)} textarea`)
+        ? root.querySelector<HTMLElement>(ofText(id, ' textarea'))
         : root.querySelector<HTMLElement>(ofRow(id));
     if (other) {
       focusIn(other);
