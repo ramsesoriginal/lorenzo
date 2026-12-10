@@ -154,3 +154,55 @@ test('on a phone the notes fit the width', async ({ browser }) => {
   await expect(notes.getByLabel('Note title')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('a note has a collapsed kind section after its text; a kind saves and an untouched one sends none', async ({
+  browser,
+}) => {
+  const w = await world();
+  const a = await w.entry('Mara Quill');
+  const b = await w.entry('Wren Ashdown');
+  const tie = await w.tie('Open friendship', a.id, b.id, true);
+  const page = await signedIn(browser, w.subject);
+  await page.goto(`/relationship/?tenant=${w.tenant.id}&id=${tie.id}`);
+  const notes = page.getByRole('region', { name: 'Notes' });
+  await notes.getByRole('button', { name: 'Add note' }).click();
+  const form = notes.locator('form');
+  const section = form.locator('details.epistemic-section');
+  await expect(section).toHaveCount(1);
+  await expect(section).not.toHaveAttribute('open', '');
+  // After the text field, before the buttons.
+  expect(
+    await form.evaluate((f) => {
+      const text = f.querySelector('textarea') as Element;
+      const details = f.querySelector('details.epistemic-section') as Element;
+      return Boolean(text.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }),
+  ).toBe(true);
+
+  // Untouched: no epistemic_kind in the request.
+  const bodies: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' || r.method() === 'PATCH')
+      if (r.url().includes('/information')) bodies.push(r.postData() ?? '');
+  });
+  await form.getByLabel('Note title').fill('Plain');
+  await form.getByLabel('Note', { exact: true }).fill('Plain words.');
+  await form.getByRole('button', { name: 'Save note' }).click();
+  await expect(notes.getByText('Plain words.')).toBeVisible();
+  expect(bodies.length).toBeGreaterThan(0);
+  for (const body of bodies) expect(body).not.toContain('epistemic_kind');
+
+  // Set a kind on edit; it shows again on reopen.
+  const note = notes.getByRole('article').filter({ hasText: 'Plain' });
+  await note.getByRole('button', { name: 'Edit note' }).click();
+  await notes.getByText('Kind and certainty').click();
+  await notes.getByLabel('Kind', { exact: true }).fill('rumour');
+  await notes.getByRole('button', { name: 'Save note' }).click();
+  await expect(notes.getByRole('button', { name: 'Edit note' })).toBeVisible();
+  expect(bodies.some((body) => body.includes('"epistemic_kind":"rumour"'))).toBe(true);
+  await page.reload();
+  await notes.getByRole('button', { name: 'Edit note' }).click();
+  await notes.getByText('Kind and certainty').click();
+  await expect(notes.getByLabel('Kind', { exact: true })).toHaveValue('rumour');
+  expect(await violations(page)).toEqual([]);
+});

@@ -3,6 +3,7 @@ import {
   type BundleReceipt,
   renderAudienceControl,
   renderBundleEditor,
+  renderEpistemicSection,
   renderInformationPayloads,
   saveInformationBundle,
 } from '@lorenzo/information-editor';
@@ -26,6 +27,7 @@ import {
   statusLine,
   submit,
 } from './dom';
+import { withKind } from './note-kind';
 
 type Note = Schema<'InformationOut'>;
 
@@ -110,6 +112,12 @@ function noteForm(tenant: string, entry: string, done: (saved: boolean) => void,
       };
     },
   });
+  // Kind only: a note belongs to an entry, not to one knower, so no confidence here (ADR 0548).
+  const epistemic = renderEpistemicSection({
+    client,
+    tenantId: tenant,
+    kind: original?.epistemic_kind,
+  });
   const receipt: BundleReceipt = { id: original?.id ?? crypto.randomUUID() };
   const status = statusLine();
   const save = submit('Save note');
@@ -123,6 +131,7 @@ function noteForm(tenant: string, entry: string, done: (saved: boolean) => void,
       'status-text',
     ),
     editor.element,
+    epistemic.element,
     actions(
       save,
       button('Cancel', () => {
@@ -145,13 +154,16 @@ function noteForm(tenant: string, entry: string, done: (saved: boolean) => void,
           tenantId: tenant,
           entityId: entry,
           original,
-          draft: {
-            title: title.input.value,
-            type: original?.type ?? 'note',
-            isPublic: original?.is_public ?? false,
-            payloads: editor.read(),
-            receipt,
-          },
+          draft: withKind(
+            {
+              title: title.input.value,
+              type: original?.type ?? 'note',
+              isPublic: original?.is_public ?? false,
+              payloads: editor.read(),
+              receipt,
+            },
+            epistemic.kind(),
+          ),
         });
         editor.destroy();
         done(true);
