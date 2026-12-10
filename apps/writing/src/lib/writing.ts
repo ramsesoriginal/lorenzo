@@ -1040,6 +1040,16 @@ async function manuscript(
     }
     return view.element;
   };
+  /** Where an Add between the blocks places what it adds: after the text block before it, or at
+   * the end for the Add after the last (ADR 0552). */
+  const gapAt = (anchor: HTMLElement) => {
+    const blocks = [...host.querySelectorAll<HTMLElement>('.work-text [data-payload]')];
+    const before = blocks.filter(
+      (block) => block.compareDocumentPosition(anchor) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    const last = before.at(-1)?.dataset.payload ?? null;
+    return { after: before.length === blocks.length ? null : last };
+  };
   const insetsBefore = (block: string | null) =>
     (places.get(block) ?? []).map((place) =>
       place.kind === 'passage' ? viewOf(place.id) : sceneOfPage(place.id),
@@ -1501,7 +1511,9 @@ async function manuscript(
                     icon: item.label === 'Add text' ? 'edit' : 'picture',
                     run: item.run,
                   })),
-                  ...(page.adds().length ? [{ separator: true as const }, ...page.adds()] : []),
+                  ...(page.adds().length
+                    ? [{ separator: true as const }, ...page.adds(gapAt(anchor))]
+                    : []),
                 ],
                 { label: 'Add', sprite: `${BRANDING_CSS_URL}/icons.svg` },
               )
@@ -1511,6 +1523,19 @@ async function manuscript(
                 { label: 'Block options', sprite: `${BRANDING_CSS_URL}/icons.svg` },
               ),
         extraItems: (payload, caret) => [
+          // A Scene from elsewhere, placed after the paragraph the cursor is in (ADR 0552).
+          ...(payload.kind === 'description' && page.adds().length
+            ? [
+                {
+                  label: 'Use a Scene after this paragraph…',
+                  group: 'Make' as const,
+                  run: () => {
+                    for (const item of page.adds({ after: payload.id, caret: caret ?? 0 }))
+                      if ('label' in item && item.label === 'A Scene from elsewhere…') item.run?.();
+                  },
+                },
+              ]
+            : []),
           ...(payload.kind === 'description'
             ? [
                 {

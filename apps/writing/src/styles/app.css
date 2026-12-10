@@ -481,6 +481,43 @@
   list-style: none;
 }
 
+/* Which text a Scene used again is told with (ADR 0552): three choices, each with its line. */
+.place-text {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.place-text legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+  font-weight: 600;
+}
+
+.place-text-option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-2);
+  align-items: start;
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  cursor: pointer;
+}
+
+.place-text-option:has(input:checked) {
+  border-color: var(--border-strong);
+}
+
+.place-text-option > span {
+  display: grid;
+  gap: 2px;
+}
+
+.place-text-option input {
+  margin-top: 0.2rem;
+}
+
 /* Fields as wide as they need, not the whole column (the brand's forms). */
 .work-place .settings-fields {
   align-items: flex-start;

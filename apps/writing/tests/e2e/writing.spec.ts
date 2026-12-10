@@ -117,8 +117,14 @@ async function addChapter(page: Page, name: string, where: 'book' | 'here' = 'bo
 }
 
 /** Place what was written elsewhere at the end of the part shown, from its Add menu. */
-async function placeHere(page: Page, kind: 'chapter' | 'scene', name: string) {
-  await page.getByRole('button', { name: 'Add a block here' }).last().click();
+async function placeHere(
+  page: Page,
+  kind: 'chapter' | 'scene',
+  name: string,
+  text: RegExp = /^Its text, shared/,
+  from: Locator = page.getByRole('button', { name: 'Add a block here' }).last(),
+) {
+  await from.click();
   await page
     .getByRole('menuitem', {
       name: kind === 'chapter' ? 'A chapter you wrote before…' : 'A Scene from elsewhere…',
@@ -132,6 +138,11 @@ async function placeHere(page: Page, kind: 'chapter' | 'scene', name: string) {
     .getByRole('list', { name: 'Found' })
     .getByRole('button', { name, exact: true })
     .click();
+  // A Scene asks which text it is told with here: its own, shared, unless said otherwise.
+  if (kind === 'scene') {
+    await dialog.getByRole('radio', { name: text }).check();
+    await dialog.getByRole('button', { name: 'Place it', exact: true }).click();
+  }
   await expect(dialog).toHaveCount(0);
 }
 
@@ -4733,6 +4744,84 @@ test('a Scene’s note in the margin opens its card: what it is about, its title
       'true',
       { timeout: 15000 },
     );
+  } finally {
+    await context.close();
+  }
+});
+
+test('a Scene is used again where it is wanted, with its text shared, copied or new', async ({
+  browser,
+}) => {
+  test.setTimeout(180000);
+  const { page, context, tenant } = await world(browser);
+  try {
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'scene', 'Crossing');
+    await page.getByRole('textbox', { name: 'Manuscript', exact: true }).fill('Across the water.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'book', 'River book');
+    await addChapter(page, 'Ferry');
+    const text = page.locator('.work-text [data-payload] textarea').first();
+    await text.fill('Mira waited.\n\nThe bell rang.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    // What the page shows, in order: its texts and the Scenes between them.
+    const shown = () =>
+      page
+        .locator('.work-text')
+        .evaluate((root) =>
+          [...root.querySelectorAll<HTMLElement>('[data-payload] textarea, .work-scene')].map(
+            (node) =>
+              node.matches('.work-scene')
+                ? `${node.getAttribute('aria-label')}`
+                : (node as HTMLTextAreaElement).value.trim(),
+          ),
+        );
+
+    // After the paragraph the cursor is in: its block is split there, and the Scene told with a
+    // new, empty text of its own.
+    await text.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3, 3));
+    await page.getByRole('button', { name: 'Block options' }).first().click();
+    await page.getByRole('menuitem', { name: 'Use a Scene after this paragraph…' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('searchbox').fill('Crossing');
+    await dialog.getByRole('button', { name: 'Find', exact: true }).click();
+    await dialog
+      .getByRole('list', { name: 'Found' })
+      .getByRole('button', { name: 'Crossing' })
+      .click();
+    await expect(dialog.getByRole('group', { name: 'Tell “Crossing” here with' })).toBeVisible();
+    await expect(dialog.getByRole('radio', { name: /^Its text, shared/ })).toBeChecked();
+    expect((await new AxeBuilder({ page }).include('dialog').analyze()).violations).toEqual([]);
+    await dialog.getByRole('radio', { name: /^A new text of the same moment/ }).check();
+    await dialog.getByRole('button', { name: 'Place it', exact: true }).click();
+    await expect
+      .poll(shown, { timeout: 20000 })
+      .toEqual(['Mira waited.', 'Scene “Crossing”', 'The bell rang.']);
+    await expect(page.getByText('A text of its own, empty so far: write it here.')).toBeVisible();
+    // Its title is not shown: it reads as part of the text.
+    await expect(page.locator('.work-scene .work-scene-title')).toBeHidden();
+
+    // Undo takes it out and makes the text one block again.
+    await undoToast(page, 'Placed “Crossing”').click();
+    await expect.poll(shown, { timeout: 20000 }).toEqual(['Mira waited.\n\nThe bell rang.']);
+
+    // At the end, twice, shared: both are the Scene's own words, and a copy to rewrite.
+    await placeHere(page, 'scene', 'Crossing');
+    await expect.poll(shown, { timeout: 20000 }).toHaveLength(2);
+    await placeHere(page, 'scene', 'Crossing');
+    await expect.poll(shown, { timeout: 20000 }).toHaveLength(3);
+    await placeHere(page, 'scene', 'Crossing', /^A copy to rewrite/);
+    await expect
+      .poll(shown, { timeout: 20000 })
+      .toEqual([
+        'Mira waited.\n\nThe bell rang.',
+        'Scene “Crossing”, shared',
+        'Scene “Crossing”, shared',
+        'Scene “Crossing”',
+      ]);
+    const copy = page.getByRole('group', { name: 'Scene “Crossing”', exact: true });
+    await expect(copy.getByRole('textbox')).toHaveValue('Across the water.');
   } finally {
     await context.close();
   }

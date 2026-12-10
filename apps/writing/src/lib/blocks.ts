@@ -243,6 +243,42 @@ export async function splitAtOffset(
   return { operation, second };
 }
 
+/**
+ * Split a saved text block where the section after the caret starts, so that what follows the
+ * caret's paragraph can be placed there (ADR 0552). Null when the caret is in its last section,
+ * or no safe place follows it: then there is nothing to split.
+ */
+export async function splitAfterCaret(
+  tenant: string,
+  entry: string,
+  payload: string,
+  caret: number,
+): Promise<{ operation: string; second: string } | null> {
+  const available = await unwrap(
+    await client.GET(
+      '/tenants/{tenant_id}/writing/entries/{id}/payloads/{payload_id}/split-points',
+      {
+        params: { path: { tenant_id: tenant, id: entry, payload_id: payload } },
+      },
+    ),
+  );
+  const at = sourceOffset(available.source, caret);
+  const offsets = available.points.map((point) => point.offset).filter((offset) => offset > at);
+  if (!offsets.length) return null;
+  const operation = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  await unwrap(
+    await client.POST('/tenants/{tenant_id}/writing/entries/{id}/splits/{operation_id}', {
+      params: {
+        path: { tenant_id: tenant, id: entry, operation_id: operation },
+        header: { 'if-match': available.version },
+      },
+      body: { payload_id: payload, second_payload_id: second, offset: Math.min(...offsets) },
+    }),
+  );
+  return { operation, second };
+}
+
 const SPLIT = 'lorenzo:writing:split';
 
 /** Keep the receipt of a split for this tab, so the page it reloads to can offer Undo. */
