@@ -265,3 +265,52 @@ test('a player sets how sure their character is of a GM note where they read it,
   await heir.getByText('Kind and certainty').click();
   await expect(heir.getByLabel('How sure Pia is', { exact: false })).toHaveValue('70');
 });
+
+test('a GM records a verdict on a note from its edit form, and it shows where the note is read', async ({
+  browser,
+}) => {
+  const w = await world();
+  const a = await w.entry('Mara Quill');
+  const b = await w.entry('Wren Ashdown');
+  const tie = await w.tie('Open friendship', a.id, b.id, true);
+  const note = (title: string, content: string) =>
+    ok(
+      w.gm.POST('/tenants/{tenant_id}/entities/{entity_id}/information', {
+        params: { path: { ...w.path, entity_id: tie.id } },
+        body: {
+          title,
+          type: 'note',
+          locale: 'en-US',
+          content,
+          is_public: false,
+          epistemic_kind: 'rumour',
+        },
+      }),
+    );
+  await note('The hidden heir', 'Wren is the heir.');
+  await note('The birth record', 'Wren was born a commoner.');
+
+  const page = await signedIn(browser, w.subject);
+  await page.goto(`/relationship/?tenant=${w.tenant.id}&id=${tie.id}`);
+  const notes = page.getByRole('region', { name: 'Notes' });
+  const heir = notes.getByRole('article').filter({ hasText: 'The hidden heir' });
+  await heir.getByRole('button', { name: 'Edit note' }).click();
+  const form = heir.locator('form');
+  await form.locator('details.epistemic-section > summary').click();
+  await form.getByLabel('Verdict', { exact: true }).selectOption({ label: 'Refutes' });
+  await form.getByLabel('Evidence note').selectOption({ label: 'The birth record' });
+  await form.getByRole('button', { name: 'Add verdict' }).click();
+  await expect(form.getByText('Verdict saved.')).toBeVisible();
+  await expect(form.getByText('Outcome: Refuted')).toBeVisible();
+  await form.getByRole('button', { name: 'Cancel' }).click();
+
+  const read = notes
+    .getByRole('article')
+    .filter({ hasText: 'The hidden heir' })
+    .locator('details.epistemic-section');
+  await read.locator('summary').click();
+  await expect(read.getByText('Outcome: Refuted')).toBeVisible();
+  await expect(read.getByText(/Refutes — judged by «The birth record»/)).toBeVisible();
+  await expect(read.getByRole('button', { name: 'Add verdict' })).toHaveCount(0);
+  expect(await violations(page)).toEqual([]);
+});

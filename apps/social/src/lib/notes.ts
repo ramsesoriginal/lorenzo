@@ -126,6 +126,7 @@ function noteForm(
     tenantId: tenant,
     kind: original?.epistemic_kind,
     knowers,
+    entityId: entry,
     ...(original ? { informationId: original.id } : {}),
   });
   const receipt: BundleReceipt = { id: original?.id ?? crypto.randomUUID() };
@@ -275,6 +276,7 @@ export function notes(tenant: string, entry: string): HTMLElement {
               readOnly: true,
               kind: note.epistemic_kind,
               knowers,
+              entityId: entry,
               informationId: note.id,
             }).element,
           );
