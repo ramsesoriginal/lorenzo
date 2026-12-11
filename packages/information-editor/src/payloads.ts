@@ -34,7 +34,17 @@ export type BlockOptions = {
   /** What the page draws in front of the part `id`, or after the last one (null): texts of
    * other bundles that stand in this one's order, such as restricted passages (ADR 0546). */
   before?(id: string | null): HTMLElement[];
+  /**
+   * A grip dragged over `event`'s target, or dropped there (`commit`): the app may take the move
+   * for something of its own, such as one paragraph of a text, and say 'own' (it marks where, and
+   * on commit moves it); 'part' moves the whole part, before or after the one under the pointer;
+   * null refuses the drop. Without it, parts move.
+   */
+  dropOn?(from: string, event: DragEvent, commit: boolean): 'part' | 'own' | null;
 };
+
+/** What a dragged grip carries. */
+const DRAG_TYPE = 'application/x-lorenzo-part';
 type LoadFile = (payload: Extract<Payload, { kind: 'picture' | 'document' }>) => Promise<string>;
 const button = (label: string, action: () => void) => {
   const node = document.createElement('button');
@@ -220,6 +230,51 @@ export function renderBundleEditor(options: {
     } else list.append(...rows.map((r) => r.element));
     if (active?.isConnected) active.focus();
   }
+  // Dragging a grip: a line marks where its part would go, before or after the part under the
+  // pointer, and the drop moves it there as Move up and Move down do.
+  let dragging: Row | null = null;
+  const unmark = () => {
+    for (const marked of list.querySelectorAll<HTMLElement>('[data-drop]'))
+      delete marked.dataset.drop;
+  };
+  const target = (event: DragEvent) => {
+    const element = (event.target as Element | null)?.closest<HTMLElement>('[data-payload]');
+    const over = rows.find((r) => r.element === element);
+    if (!over) return null;
+    const box = over.element.getBoundingClientRect();
+    return { over, after: event.clientY > box.top + box.height / 2 };
+  };
+  if (blocks) {
+    list.addEventListener('dragover', (event) => {
+      if (!dragging || !event.dataTransfer?.types.includes(DRAG_TYPE)) return;
+      unmark();
+      const how = blocks.dropOn?.(dragging.payload.id, event, false) ?? 'part';
+      if (how === null) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      if (how === 'own') return;
+      const at = target(event);
+      if (at && at.over !== dragging) at.over.element.dataset.drop = at.after ? 'after' : 'before';
+    });
+    list.addEventListener('dragleave', (event) => {
+      if (!list.contains(event.relatedTarget as Node | null)) unmark();
+    });
+    list.addEventListener('drop', (event) => {
+      const row = dragging;
+      if (!row || !event.dataTransfer?.types.includes(DRAG_TYPE)) return;
+      event.preventDefault();
+      unmark();
+      const how = blocks.dropOn?.(row.payload.id, event, true) ?? 'part';
+      if (how !== 'part') return;
+      const at = target(event);
+      if (!at || at.over === row) return;
+      rows.splice(rows.indexOf(row), 1);
+      rows.splice(rows.indexOf(at.over) + (at.after ? 1 : 0), 0, row);
+      paint();
+      announce();
+      touched();
+    });
+  }
   function add(payload: DraftPayload, at = rows.length): Row {
     const row: Row = {
       payload,
@@ -355,6 +410,23 @@ export function renderBundleEditor(options: {
       };
       const open = () => blocks.openMenu(grip, items());
       grip.addEventListener('click', open);
+      // Dragged, the grip moves its part, or what the app says it stands for (the prototype's).
+      grip.draggable = true;
+      grip.addEventListener('dragstart', (event) => {
+        clearTimeout(press);
+        dragging = row;
+        event.dataTransfer?.setData(DRAG_TYPE, payload.id);
+        if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+        // Marked after the drag has begun: Chromium ends a drag whose source changes as it starts.
+        setTimeout(() => {
+          if (dragging === row) row.element.dataset.dragging = '';
+        });
+      });
+      grip.addEventListener('dragend', () => {
+        dragging = null;
+        delete row.element.dataset.dragging;
+        unmark();
+      });
       let press: ReturnType<typeof setTimeout> | undefined;
       grip.addEventListener('pointerdown', (event) => {
         if (event.pointerType === 'touch') press = setTimeout(open, 500);

@@ -13,9 +13,48 @@ export function askTitle(
   initial = '',
   /** A line under the field: where the name shows. */
   note = '',
+  /** What the name is for, marked on the page while the question is open, with no scrim over it. */
+  marks: HTMLElement[] = [],
 ): Promise<string | null> {
+  return ask({ question, confirm, initial, note, marks }).then((answer) => answer?.title || null);
+}
+
+/**
+ * The name of a Scene made from blocks (ADR 0552): it may be left blank, and a check says whether
+ * it is shown above the Scene's text, off at first. Resolves null when dismissed.
+ */
+export function askScene(
+  marks: HTMLElement[] = [],
+): Promise<{ title: string; showsTitle: boolean } | null> {
+  return ask({
+    question: 'Name the new Scene',
+    confirm: 'Make a Scene',
+    note: 'Left blank, it is named after its first words.',
+    marks,
+    optional: true,
+    toggle: 'Show its title in the text',
+  }).then((answer) => answer && { title: answer.title, showsTitle: answer.toggled });
+}
+
+function ask(options: {
+  question: string;
+  confirm: string;
+  initial?: string;
+  note?: string;
+  marks?: HTMLElement[];
+  /** The name may be left blank. */
+  optional?: boolean;
+  /** A check under the name, off at first. */
+  toggle?: string;
+}): Promise<{ title: string; toggled: boolean } | null> {
+  const { question, confirm, initial = '', note = '', marks = [] } = options;
   return new Promise((resolve) => {
     const dialog = document.createElement('dialog');
+    if (marks.length) {
+      dialog.classList.add('ask-marked');
+      for (const mark of marks) mark.dataset.making = '';
+      marks[0]?.scrollIntoView({ block: 'center' });
+    }
     const form = document.createElement('form');
     form.className = 'stack-tight';
     const heading = document.createElement('h2');
@@ -25,7 +64,7 @@ export function askTitle(
     const input = document.createElement('input');
     input.className = 'text-input';
     input.maxLength = 300;
-    input.required = true;
+    input.required = !options.optional;
     input.value = initial;
     input.setAttribute('aria-label', 'Title');
     const row = document.createElement('div');
@@ -46,19 +85,29 @@ export function askTitle(
       line.textContent = note;
       form.append(line);
     }
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    if (options.toggle) {
+      const label = document.createElement('label');
+      label.className = 'row';
+      label.append(check, document.createTextNode(` ${options.toggle}`));
+      form.append(label);
+    }
     form.append(row);
     dialog.append(form);
     document.body.append(dialog);
     fadeOnDismiss(dialog);
-    let answer: string | null = null;
+    let answer: { title: string; toggled: boolean } | null = null;
     form.addEventListener('submit', (event) => {
       event.preventDefault();
-      answer = input.value.trim() || null;
+      const title = input.value.trim();
+      answer = title || options.optional ? { title, toggled: check.checked } : null;
       closeDialog(dialog);
     });
     cancel.addEventListener('click', () => closeDialog(dialog));
     dialog.addEventListener('close', () => {
       dialog.remove();
+      for (const mark of marks) delete mark.dataset.making;
       resolve(answer);
     });
     openDialog(dialog);
@@ -76,6 +125,8 @@ export async function extractParts(
   ids: string[],
   kind: 'Chapter' | 'Scene',
   title: string,
+  /** A Scene's title shown above its text (ADR 0552). */
+  showsTitle = false,
 ): Promise<string> {
   const at = ids.map((id) => outline.elements.findIndex((e) => e.id === id));
   if (at.some((i) => i < 0))
@@ -104,6 +155,7 @@ export async function extractParts(
             telling_id: crypto.randomUUID(),
             name: title,
             elements,
+            shows_title: showsTitle,
           },
         },
       ),
@@ -186,6 +238,42 @@ export async function splitAtOffset(
         header: { 'if-match': available.version },
       },
       body: { payload_id: payload, second_payload_id: second, offset },
+    }),
+  );
+  return { operation, second };
+}
+
+/**
+ * Split a saved text block where the section after the caret starts, so that what follows the
+ * caret's paragraph can be placed there (ADR 0552). Null when the caret is in its last section,
+ * or no safe place follows it: then there is nothing to split.
+ */
+export async function splitAfterCaret(
+  tenant: string,
+  entry: string,
+  payload: string,
+  caret: number,
+): Promise<{ operation: string; second: string } | null> {
+  const available = await unwrap(
+    await client.GET(
+      '/tenants/{tenant_id}/writing/entries/{id}/payloads/{payload_id}/split-points',
+      {
+        params: { path: { tenant_id: tenant, id: entry, payload_id: payload } },
+      },
+    ),
+  );
+  const at = sourceOffset(available.source, caret);
+  const offsets = available.points.map((point) => point.offset).filter((offset) => offset > at);
+  if (!offsets.length) return null;
+  const operation = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  await unwrap(
+    await client.POST('/tenants/{tenant_id}/writing/entries/{id}/splits/{operation_id}', {
+      params: {
+        path: { tenant_id: tenant, id: entry, operation_id: operation },
+        header: { 'if-match': available.version },
+      },
+      body: { payload_id: payload, second_payload_id: second, offset: Math.min(...offsets) },
     }),
   );
   return { operation, second };
