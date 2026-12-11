@@ -4,7 +4,20 @@ import hashlib
 import uuid
 from typing import Any, Literal
 
-from lorenzo_api.repository_content import Content
+from lorenzo_api.repository_content import Content, PayloadData
+
+
+def payload_snapshot(payload: PayloadData, identity: str | None) -> dict[str, Any]:
+    """One block, compared by its fields; binary content by its digest."""
+    fields: dict[str, Any] = {}
+    for key, value in payload.fields.items():
+        if isinstance(value, bytes):
+            fields[key + "_sha256"] = hashlib.sha256(value).hexdigest()
+        elif value is None or isinstance(value, str | int | float | bool):
+            fields[key] = value
+        else:
+            fields[key] = str(value)
+    return {"id": identity, "order": payload.order, "kind": payload.kind, "fields": fields}
 
 
 def bundle(
@@ -26,17 +39,7 @@ def bundle(
         if payload.information_id != info_id:
             continue
         identity = str(id) if identities is None else identities.get(str(id), "local:" + str(id))
-        fields: dict[str, Any] = {}
-        for key, value in payload.fields.items():
-            if isinstance(value, bytes):
-                fields[key + "_sha256"] = hashlib.sha256(value).hexdigest()
-            elif value is None or isinstance(value, str | int | float | bool):
-                fields[key] = value
-            else:
-                fields[key] = str(value)
-        payloads.append(
-            {"id": identity, "order": payload.order, "kind": payload.kind, "fields": fields}
-        )
+        payloads.append(payload_snapshot(payload, identity))
     payloads.sort(key=lambda p: (p["order"], p["id"]))
     return {"title": row.title, "payloads": payloads}
 

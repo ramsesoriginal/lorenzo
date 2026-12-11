@@ -147,6 +147,20 @@ it('puts the caret at a source offset, in the block that holds it, after the tex
   expect((field() as HTMLTextAreaElement).value).toBe('One.');
 });
 
+it('selects from a source offset to another in the same block, and reports it to the text area', async () => {
+  textarea.value = 'One.\n\nThen Mira came.';
+  const editor = createEditor({ textarea });
+  await flush();
+  editor.select(11, 15);
+  const open = field() as HTMLTextAreaElement;
+  expect([open.selectionStart, open.selectionEnd]).toEqual([5, 9]);
+  expect([textarea.selectionStart, textarea.selectionEnd]).toEqual([11, 15]);
+  // An end past the block is left out: the caret only.
+  editor.select(0, 12);
+  const first = field() as HTMLTextAreaElement;
+  expect([first.selectionStart, first.selectionEnd]).toEqual([0, 0]);
+});
+
 it('moves a block past its neighbour, footnote definitions aside, and says when it cannot', async () => {
   textarea.value = 'One.[^1]\n\n[^1]: A note.\n\nTwo.\n\nThree.';
   const editor = createEditor({ textarea });
@@ -171,4 +185,50 @@ it('lets Alt and an arrow go on at the first block, for whatever holds the edito
   key(blocks()[0] as HTMLElement, 'ArrowUp', { altKey: true });
   expect(outer).toBe(1);
   expect(textarea.value).toBe('One.\n\nTwo.');
+});
+
+it('opens a styled block on its inside, keeps its two lines, and labels it', async () => {
+  textarea.value = 'One.\n\n{{.epigraph\nAll things pass.\n}}\n\nThree.';
+  createEditor({ textarea, styles: { epigraph: 'Epigraph' } });
+  await flush();
+  expect(blocks().map((b) => b.dataset.style)).toEqual([undefined, 'Epigraph', undefined]);
+  key(blocks()[1] as HTMLElement, 'Enter');
+  const open = field() as HTMLTextAreaElement;
+  expect(open.value).toBe('All things pass.');
+  expect(blocks()[1]?.dataset.style).toBe('Epigraph');
+  open.value = 'All things pass, in time.';
+  open.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(textarea.value).toBe('One.\n\n{{.epigraph\nAll things pass, in time.\n}}\n\nThree.');
+  // The caret the page reads is in the whole text.
+  open.setSelectionRange(3, 3);
+  open.dispatchEvent(new Event('keyup'));
+  expect(textarea.selectionStart).toBe('One.\n\n{{.epigraph\n'.length + 3);
+  // Enter at its end starts a plain paragraph after it, as at the end of a heading.
+  open.setSelectionRange(open.value.length, open.value.length);
+  key(open, 'Enter');
+  const next = field() as HTMLTextAreaElement;
+  next.value = 'Two.';
+  next.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(textarea.value).toBe(
+    'One.\n\n{{.epigraph\nAll things pass, in time.\n}}\n\nTwo.\n\nThree.',
+  );
+});
+
+it('opens a class block that is no style as its source, lines and all', async () => {
+  textarea.value = '{{.margin\nAside.\n}}';
+  const editor = createEditor({ textarea, styles: { epigraph: 'Epigraph' } });
+  await flush();
+  expect(blocks()[0]?.dataset.style).toBeUndefined();
+  editor.select(0);
+  expect(field()?.value).toBe('{{.margin\nAside.\n}}');
+});
+
+it('puts a caret on a style’s line at the nearer end of its inside', async () => {
+  textarea.value = '{{.notice\nMind the gap.\n}}';
+  const editor = createEditor({ textarea, styles: { notice: 'Notice box' } });
+  await flush();
+  editor.select(2);
+  const open = field() as HTMLTextAreaElement;
+  expect(open.value).toBe('Mind the gap.');
+  expect(open.selectionStart).toBe(0);
 });

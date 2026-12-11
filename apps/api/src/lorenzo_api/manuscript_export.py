@@ -28,6 +28,7 @@ from lorenzo_api.models import (
     Payload,
     PayloadDescription,
     PayloadPicture,
+    SceneTelling,
 )
 from lorenzo_api.routers.chapter_numbering import read_numbering
 from lorenzo_api.routers.manuscript_contents import read_contents
@@ -76,6 +77,8 @@ class ExportEntry(BaseModel):
     scene_id: uuid.UUID | None = None
     viewpoint_id: uuid.UUID | None = None
     uses_scene_manuscript: bool = False
+    # Whether a telling's name is printed above its text where it is told (ADR 0552).
+    shows_title: bool = True
     joined: bool = False
     joined_destination: JoinedDestination | None = None
     number: str | None = None
@@ -133,6 +136,7 @@ async def ordinary_entries(
                 scene_id=view.scene_id,
                 viewpoint_id=view.viewpoint_id,
                 uses_scene_manuscript=view.uses_scene_manuscript,
+                shows_title=view.shows_title,
                 joined=view.joined,
                 joined_destination=view.joined_destination,
             )
@@ -186,6 +190,15 @@ async def review_entries(
         )
     )
     kinds = {item.id: await writing_kind(session, item.id) for item in rows}
+    untitled = set(
+        await session.scalars(
+            select(SceneTelling.entity_id).where(
+                SceneTelling.tenant_id == tenant,
+                SceneTelling.entity_id.in_(reachable),
+                SceneTelling.shows_title.is_(False),
+            )
+        )
+    )
     payloads = list(
         await session.execute(
             select(Payload.id, Information.entity_id)
@@ -231,6 +244,7 @@ async def review_entries(
                 kind=kinds[item.id],
                 elements=elements,
                 uses_scene_manuscript=manuscript_sources[item.id] != item.id,
+                shows_title=item.id not in untitled,
                 number=numbers.get(item.id),
                 contents=[row.model_dump(mode="json") for row in selected_contents]
                 if selected_contents is not None
