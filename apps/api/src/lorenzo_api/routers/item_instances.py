@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
@@ -236,11 +236,14 @@ async def caller_reach(
 def _visible_instance(visibility: InformationVisibility) -> ColumnElement[bool]:
     """The entry audience gate on an item instance: its own entry, and each of its prototypes,
     since an instance shows its prototype's name and text. An instance of an item the reader
-    may not see is not found, the same as the item itself."""
+    may not see is not found, the same as the item itself. A prototype is asked only its
+    audiences: one its repository hides still gives its text, unnamed, to the entries below it
+    (ADR 0437), as `resolve_information_visibility` keeps the audiences' share apart."""
     prototype = aliased(EntityPrototype)
+    audience_only = replace(visibility, hides_entries=False)
     return visible_entry_clause(visibility, VItemInstance.entity_id) & ~exists().where(
         prototype.entity_id == VItemInstance.entity_id,
-        ~visible_entry_clause(visibility, prototype.prototype_id),
+        ~visible_entry_clause(audience_only, prototype.prototype_id),
     )
 
 
