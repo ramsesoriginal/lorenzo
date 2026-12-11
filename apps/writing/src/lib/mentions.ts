@@ -127,6 +127,36 @@ async function openCard(element: Element, takeFocus: boolean) {
 }
 
 /**
+ * Open the card of the entry `id` of `tenant` beside `anchor`, as a name's would be: from a
+ * Scene's card, whose references are its entries. Focus goes back to `returnTo` when it closes.
+ */
+export async function openEntryCard(
+  anchor: Element,
+  tenant: string,
+  id: string,
+  takeFocus: boolean,
+  returnTo: HTMLElement | null,
+) {
+  if (!registry) await loadAppLinks();
+  const card = await loadCard(tenant, id).catch(() => null);
+  if (!card || !anchor.isConnected) return false;
+  const template = pageFor(card.kinds);
+  const page = template ? registry?.links[template] : undefined;
+  const app = appFor(template);
+  showEntryDialog(
+    anchor,
+    {
+      card,
+      page: page && app ? { href: fill(page, { tenant, id }), app } : null,
+      count: countIn(tenant, workNow, card.slug ?? null),
+    },
+    takeFocus,
+    returnTo,
+  );
+  return true;
+}
+
+/**
  * The cards of a work's page, opened by clicking a name or by Alt+Enter at the caret. Installed
  * once; `tenant` is the library shown and `work` the work whose mentions a card counts.
  */

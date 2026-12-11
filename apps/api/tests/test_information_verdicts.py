@@ -340,7 +340,7 @@ def test_verdicts_and_derivations_travel_in_release_documents() -> None:
         for k, v in document.items()
         if k not in ("information_verdicts", "information_derivations")
     }
-    old = rd.decode(older, files, format=52)
+    old = rd.decode(older, files, format=54)
     assert old.information_verdicts == {}
     assert old.information_derivations == []
 
