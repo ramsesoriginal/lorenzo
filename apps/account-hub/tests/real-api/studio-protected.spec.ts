@@ -3,6 +3,7 @@ import { type Api, ok } from '../../../inventory-web/tests/e2e/support/api';
 import {
   addItem,
   addStatGroup,
+  forgetReads,
   invite,
   newLibrary,
   newRepository,
@@ -159,7 +160,9 @@ test('an Owner makes a repository protected, a repository built on it goes publi
   expect(alone.response.status).toBe(409);
 
   // Shelf: A is there with a Protected pill and no name, cannot be copied on its own, and the
-  // library's other repository is as ever.
+  // library's other repository is as ever. The copy was made through the API, so the guest's page
+  // does not know of it, and holds the empty shelf it read ahead of its first page.
+  await forgetReads(guest.page);
   await guest.page.goto(`/repositories/?tenant=${library.slug}`);
 
   const held = guest.page
