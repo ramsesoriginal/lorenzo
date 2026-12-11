@@ -2,6 +2,7 @@
 
 Status: accepted, agreed with the maintainer on 2026-10-22. First implementation slice of
 RFC 0028's newly accepted clock scope. ADR 0321 records constant clock relationships.
+Combination rules narrowed by [ADR 0557](0557-any-kind-on-any-entry.md).
 
 ## Decision
 
