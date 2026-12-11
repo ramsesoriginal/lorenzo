@@ -543,10 +543,16 @@ export async function workPage(
    * so the last one asked for is the one left; the old part is inert until the new one replaces it.
    */
   let drawing: Promise<void> = Promise.resolve();
-  const draw = () => {
-    const next = drawing.then(drawNow, drawNow);
+  let asked = 0;
+  const draw = (): Promise<void> => {
+    const ticket = ++asked;
+    // A draw waiting its turn draws the page as it is when its turn comes: one asked for after it
+    // would draw the same page again over the reader, so only the last one waiting draws, and the
+    // others are done when it is.
+    const run = () => (ticket === asked ? drawNow() : undefined);
+    const next = drawing.then(run, run);
     drawing = next.catch(() => {});
-    return next;
+    return next.then(() => (ticket === asked ? undefined : drawing));
   };
   const drawNow = async () => {
     // Only what is there now goes inert: the new part may show before its draw is done.
