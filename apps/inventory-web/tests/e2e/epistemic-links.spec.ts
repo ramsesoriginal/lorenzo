@@ -42,15 +42,16 @@ test('a GM adds a verdict in the edit form, and it shows where the note is read'
   await gm.goto(`/item/?tenant=${world.tenantId}&id=${spellbook}`);
 
   await note(gm, 'The binding is cursed.').getByRole('button', { name: 'Edit' }).click();
-  await notes(gm).getByText('Kind and certainty').click();
-  const add = notes(gm).getByRole('group', { name: 'Add verdict' });
+  const form = notes(gm).locator('form');
+  await form.getByText('Kind and certainty').click();
+  const add = form.getByRole('group', { name: 'Add verdict' });
   await add.getByLabel('Verdict', { exact: true }).selectOption({ label: 'Refutes' });
   const picker = add.getByLabel('Evidence note');
   await expect(picker.locator(`option[value="${evidence.id}"]`).first()).toBeAttached();
   await picker.selectOption(evidence.id);
   await add.getByRole('button', { name: 'Add verdict' }).click();
-  await expect(notes(gm).getByText('Verdict saved.')).toBeVisible();
-  await expect(notes(gm).getByText('Outcome: Refuted')).toBeVisible();
+  await expect(form.getByText('Verdict saved.')).toBeVisible();
+  await expect(form.getByText('Outcome: Refuted')).toBeVisible();
 
   // Where the note is read: the outcome and the verdict, and no controls.
   await gm.reload();

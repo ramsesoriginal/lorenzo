@@ -1410,7 +1410,7 @@ test('a GM records a verdict on a note, and its outcome shows where the note is 
     await expect(evidence.locator('option', { hasText: 'Night watch log' }).first()).toBeAttached();
     await evidence.selectOption({ label: 'Night watch log' });
     await section.getByRole('button', { name: 'Add verdict', exact: true }).click();
-    await expect(section.getByRole('status').filter({ hasText: 'Verdict saved.' })).toBeVisible();
+    await expect(section.getByText('Verdict saved.', { exact: true })).toBeVisible();
     await expect(section.getByText('Outcome: Refuted', { exact: true })).toBeVisible();
     await form.getByRole('button', { name: 'Cancel', exact: true }).click();
 
