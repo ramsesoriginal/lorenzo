@@ -5670,6 +5670,9 @@ test('a Look chosen in its sheet sets how Read and print show the book, and Undo
     expect(await heading.evaluate((h) => getComputedStyle(h, '::after').content)).toContain('❦');
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme });
+      // Read is drawn again as the window changes: audit it once its title is back.
+      await expect(page.locator('h1[data-page-title]')).toBeVisible();
+      await expect(margin.first()).toBeVisible();
       const audit = await new AxeBuilder({ page }).exclude('.shell-bottom').analyze();
       expect(audit.violations).toEqual([]);
     }
