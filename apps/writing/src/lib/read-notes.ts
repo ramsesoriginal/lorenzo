@@ -73,7 +73,11 @@ export function gatherNotes(article: HTMLElement): Map<HTMLElement, HTMLElement[
         own.append(note);
       }
       box.remove();
-      taken.set(part, notes);
+      // The notes an in-world document holds are in the text already, and counted with it.
+      taken.set(
+        part,
+        notes.filter((note) => !note.closest('.in-world')),
+      );
     }
     const last = chapter.at(-1);
     if (!list.children.length || !last) continue;

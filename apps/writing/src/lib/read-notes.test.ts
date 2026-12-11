@@ -133,3 +133,11 @@ test('the margin copies of notes are not counted again with the text', () => {
   expect(words(prose(part))).toBe(before);
   expect(taken.get(part)?.map((note) => words(prose(note)))).toEqual([2]);
 });
+
+test('an in-world document’s notes are counted once, with its text', () => {
+  const box = article([{ heading: 'One' }, '{{.in-world\nDear sir.[^b]\n}}\n\n[^b]: Two words.']);
+  const taken = gatherNotes(box);
+  const part = box.querySelector('section') as HTMLElement;
+  expect(taken.get(part)).toEqual([]);
+  expect(words(prose(part))).toBe(4);
+});
