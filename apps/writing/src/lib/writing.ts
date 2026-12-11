@@ -51,7 +51,15 @@ import {
 import { cardOpenFor, closeEntryDialog } from './entry-dialog';
 import { describeFocus, type FocusPlace, restore } from './focus-place';
 import { historyPlace } from './history-place';
-import { insetPlaces, nameFromWords, placed, stepped } from './insets';
+import {
+  dropTo,
+  insetPlaces,
+  nameFromWords,
+  type OutlineElement,
+  putBefore,
+  standsBefore,
+  stepTo,
+} from './insets';
 import { linkReview } from './link-review';
 import { countSources } from './manuscript-count';
 import { exportControls } from './manuscript-export';
@@ -897,47 +905,155 @@ async function manuscript(
   // Scenes (ADR 0552): each drawn in full where the outline places it among the part's own blocks,
   // edited there and saved to the text it reads; its grip moves it among the blocks.
   const sceneViews = new Map<string, SceneView>();
-  /** The order of the part's outline now, as the composition writes it. */
-  const orderNow = async () => {
-    const now = await outlineOf(tenant, entry);
-    return { version: now.version, ids: now.elements.map((e) => e.id) };
+  // A Scene moved, or taken out, shows so at once; the outline the server keeps gets the same move
+  // in the order the writer made them, and a refusal puts the page back as the server has it
+  // (ADR 0556). `outline` is the server's last answer: a move sends its version, and reads it
+  // again only when the text was saved since.
+  let outline = { version: writingEntry.version, ids: writingEntry.elements.map((e) => e.id) };
+  let sending: Promise<void> = Promise.resolve();
+  /** The part's own blocks with its Scenes and passages between them, as the page draws them. */
+  const shownOrder = (): OutlineElement[] => [
+    ...editor.read().flatMap((p) => [...(places.get(p.id) ?? []), { id: p.id, kind: 'payload' }]),
+    ...(places.get(null) ?? []),
+  ];
+  /** Draw the Scenes and passages where `order` has them, without reading or rebuilding. */
+  const show = (order: readonly OutlineElement[]) => {
+    places.clear();
+    for (const [block, insets] of insetPlaces(order)) places.set(block, insets);
+    editor.relayout();
   };
-  const compose = async (ids: string[]) => {
-    const now = await orderNow();
-    await unwrap(
-      await client.PUT('/tenants/{tenant_id}/writing/entries/{id}/composition', {
-        params: { path: { tenant_id: tenant, id: entry }, header: { 'if-match': now.version } },
-        body: { elements: ids },
-      }),
+  const sameInsets = (order: readonly OutlineElement[]) =>
+    JSON.stringify([...insetPlaces(order)]) === JSON.stringify([...places]);
+  /** Send the outline `arrange` makes of the server's, after what was sent before it. A block it
+   * `needs` that the last answer did not list was written since: the outline is read again. */
+  const send = (
+    arrange: (ids: string[]) => string[] | null,
+    here: FocusPlace | null,
+    needs: (string | null)[] = [],
+  ) => {
+    sending = sending.then(async () => {
+      try {
+        await settle();
+        let now = outline;
+        for (let tries = 0; ; tries++) {
+          const stale = needs.some((x) => x !== null && !now.ids.includes(x));
+          if (stale && tries === 0) {
+            const read = await outlineOf(tenant, entry);
+            now = { version: read.version, ids: read.elements.map((e) => e.id) };
+            continue;
+          }
+          const next = arrange(now.ids);
+          if (!next) return;
+          const put = await client.PUT('/tenants/{tenant_id}/writing/entries/{id}/composition', {
+            params: { path: { tenant_id: tenant, id: entry }, header: { 'if-match': now.version } },
+            body: { elements: next },
+          });
+          if (put.response.status === 412 && tries === 0) {
+            const read = await outlineOf(tenant, entry);
+            now = { version: read.version, ids: read.elements.map((e) => e.id) };
+            continue;
+          }
+          const answer = await unwrap(put);
+          outline = { version: answer.version, ids: answer.elements.map((e) => e.id) };
+          if (!alive) return;
+          if (!sameInsets(answer.elements)) show(answer.elements);
+          page.outlined();
+          return;
+        }
+      } catch (error) {
+        if (!alive) return;
+        shell?.toast({ kind: 'error', title: message(error) });
+        await page.refresh(here).catch(() => {});
+      }
+    });
+    return sending;
+  };
+  /** Put the Scene `id` before `before` (last when null), on the page now and then on the server. */
+  const putScene = (id: string, before: string | null) => {
+    const next = putBefore(shownOrder(), id, before);
+    if (!next) return false;
+    show(next);
+    void send(
+      (ids) =>
+        before !== null && !ids.includes(before)
+          ? null
+          : (putBefore(
+              ids.map((x) => ({ id: x })),
+              id,
+              before,
+            )?.map((x) => x.id) ?? null),
+      { kind: 'key', key: `scene-${id}` },
+      [before],
+    );
+    return true;
+  };
+  /** Move the Scene of `view` before `before`, as one step with Undo and Redo; focus stays on it. */
+  const reorderScene = (view: SceneView, before: string | null, said: string) => {
+    warning.textContent = '';
+    const back = standsBefore(shownOrder(), view.id);
+    if (!putScene(view.id, before)) return;
+    const here: FocusPlace = { kind: 'key', key: `scene-${view.id}` };
+    restore(host, here);
+    page.step({
+      title: said,
+      part,
+      outline: true,
+      undo: async () => {
+        putScene(view.id, back);
+        restore(host, here);
+      },
+      redo: async () => {
+        putScene(view.id, before);
+        restore(host, here);
+      },
+    });
+  };
+  const moveScene = (view: SceneView, step: -1 | 1) => {
+    const to = stepTo(shownOrder(), view.id, step);
+    if (to === undefined) {
+      warning.textContent = step < 0 ? 'It is already first.' : 'It is already last.';
+      return;
+    }
+    reorderScene(view, to, `Moved “${view.name()}” ${step < 0 ? 'up' : 'down'}`);
+  };
+  /** Take the Scene out of the page now, and its place here on the server; Undo puts it back. */
+  const takeScene = (id: string) => {
+    const order = shownOrder();
+    if (!order.some((x) => x.id === id)) return;
+    show(order.filter((x) => x.id !== id));
+    void send((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : null), null);
+  };
+  const giveScene = (id: string, before: string | null) => {
+    const order = shownOrder();
+    if (order.some((x) => x.id === id)) return;
+    const at = before === null ? order.length : order.findIndex((x) => x.id === before);
+    order.splice(at < 0 ? order.length : at, 0, { id, kind: 'scene_telling' });
+    show(order);
+    void send(
+      (ids) => {
+        if (ids.includes(id)) return null;
+        const next = [...ids];
+        const place = before === null ? -1 : next.indexOf(before);
+        next.splice(place < 0 ? next.length : place, 0, id);
+        return next;
+      },
+      null,
+      [before],
     );
   };
-  /** Put the outline in `next`, from `before`, as one step with Undo; focus stays on the grip. */
-  const reorderScene = async (view: SceneView, before: string[], next: string[], said: string) => {
-    await settle();
-    await compose(next);
-    const here: FocusPlace = { kind: 'key', key: `scene-${view.id}` };
-    await page.refresh(here);
-    page.done(said, () => compose(before), here);
+  const removeScene = (view: SceneView) => {
+    warning.textContent = '';
+    const back = standsBefore(shownOrder(), view.id);
+    takeScene(view.id);
+    // The telling and its notes stay; only its place here goes (ADR 0342).
+    page.step({
+      title: `Removed “${view.name()}” from here`,
+      part,
+      outline: true,
+      undo: async () => giveScene(view.id, back),
+      redo: async () => takeScene(view.id),
+    });
   };
-  const moveScene = (view: SceneView, step: -1 | 1) =>
-    job(async () => {
-      const now = await orderNow();
-      const next = stepped(now.ids, view.id, step);
-      if (!next) {
-        warning.textContent = step < 0 ? 'It is already first.' : 'It is already last.';
-        return;
-      }
-      await reorderScene(view, now.ids, next, `Moved “${view.name()}” ${step < 0 ? 'up' : 'down'}`);
-    });
-  const removeScene = (view: SceneView) =>
-    job(async () => {
-      const now = await orderNow();
-      await settle();
-      await compose(now.ids.filter((x) => x !== view.id));
-      await page.refresh(null);
-      // The telling and its notes stay; only its place here goes (ADR 0342).
-      page.done(`Removed “${view.name()}” from here`, () => compose(now.ids));
-    });
   /** A telling as it is now, for its version. */
   const tellingNow = async (id: string) =>
     unwrap(
@@ -1097,11 +1213,8 @@ async function manuscript(
     const dragged = event.dataTransfer.getData(SCENE_DRAG);
     const view = sceneViews.get(dragged);
     if (!view) return;
-    job(async () => {
-      const now = await orderNow();
-      const next = placed(now.ids, dragged, target, after);
-      if (next) await reorderScene(view, now.ids, next, `Moved “${view.name()}”`);
-    });
+    const to = dropTo(shownOrder(), dragged, target, after);
+    if (to !== undefined) reorderScene(view, to, `Moved “${view.name()}”`);
   };
   host.addEventListener('dragover', (event) => sceneDrop(event, false), { signal: off.signal });
   host.addEventListener('drop', (event) => sceneDrop(event, true), { signal: off.signal });

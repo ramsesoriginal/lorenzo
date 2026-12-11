@@ -4524,7 +4524,7 @@ async function dragOnto(
 const railNames = (page: Page, level: number) =>
   page.locator(`.rail-item[aria-level="${level}"] > .rail-row .t`);
 
-test('the Scenes placed in a Chapter are rearranged in its text: by keys, by their menu and dragged', async ({
+test('the Scenes placed in a Chapter are rearranged in its text, at once: by keys, by their menu and dragged', async ({
   browser,
 }) => {
   test.setTimeout(150000);
@@ -4592,6 +4592,43 @@ test('the Scenes placed in a Chapter are rearranged in its text: by keys, by the
     await expect(titles).toHaveText(['Dawn', 'Dusk'], { timeout: 15000 });
     await undoToast(page, 'Removed “Noon” from here').click();
     await expect(titles).toHaveText(['Dawn', 'Noon', 'Dusk'], { timeout: 15000 });
+    await expect(railNames(page, 3)).toHaveText(['Dawn', 'Noon', 'Dusk'], { timeout: 15000 });
+
+    // A move shows at once, while the server is still to answer, and the rail follows its answer
+    // (ADR 0556).
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route('**/composition', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await grip('Dusk').focus();
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect(titles).toHaveText(['Dawn', 'Dusk', 'Noon'], { timeout: 1000 });
+    await expect(grip('Dusk')).toBeFocused();
+    await expect(railNames(page, 3)).toHaveText(['Dawn', 'Noon', 'Dusk']);
+    answer();
+    await expect(railNames(page, 3)).toHaveText(['Dawn', 'Dusk', 'Noon'], { timeout: 15000 });
+    await page.unroute('**/composition');
+
+    // Refused, it goes back to where the server has it, and the page says why.
+    await page.route('**/composition', (route) =>
+      route.fulfill({
+        status: 403,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({ title: 'Forbidden', detail: 'This outline can’t be changed.' }),
+      }),
+    );
+    await grip('Dusk').focus();
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect(titles).toHaveText(['Dusk', 'Dawn', 'Noon'], { timeout: 1000 });
+    await expect(page.getByText('This outline can’t be changed.').first()).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(titles).toHaveText(['Dawn', 'Dusk', 'Noon'], { timeout: 15000 });
+    await page.unroute('**/composition');
     expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
       [],
     );
@@ -4902,7 +4939,7 @@ test('a Chapter dropped on the edge of a rail row lands before it', async ({ bro
   }
 });
 
-test('the rail reorders within a parent and joins on an Alt drop', async ({ browser }) => {
+test('the rail reorders within a parent at once and joins on an Alt drop', async ({ browser }) => {
   test.setTimeout(150000);
   const { page, context, tenant } = await world(browser);
   try {
@@ -4912,8 +4949,39 @@ test('the rail reorders within a parent and joins on an Alt drop', async ({ brow
     await page.getByRole('textbox', { name: 'Manuscript', exact: true }).fill('Dusk words.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     await addChapter(page, 'Dune');
+    // The row shows in its new place at once, while the server is still to answer (ADR 0556).
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route('**/composition', async (route) => {
+      await held;
+      await route.continue();
+    });
     await dragOnto(page, 'Dune', 'Dawn', 'top', { from: 'rail' });
+    await expect(railNames(page, 2)).toHaveText(['Dune', 'Dawn', 'Dusk'], { timeout: 1000 });
+    answer();
+    await expect(page.getByRole('status').filter({ hasText: 'Moved “Dune”' }).first()).toBeVisible({
+      timeout: 15000,
+    });
+    await page.unroute('**/composition');
+    await expect(railNames(page, 2)).toHaveText(['Dune', 'Dawn', 'Dusk']);
+    // Refused, it goes back to where the server has it.
+    await page.route('**/composition', (route) =>
+      route.fulfill({
+        status: 403,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({ title: 'Forbidden', detail: 'This outline can’t be changed.' }),
+      }),
+    );
+    await page.locator('[data-row]', { hasText: 'Dusk' }).first().focus();
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect(railNames(page, 2)).toHaveText(['Dune', 'Dusk', 'Dawn'], { timeout: 1000 });
+    await expect(page.getByText('This outline can’t be changed.').first()).toBeVisible({
+      timeout: 15000,
+    });
     await expect(railNames(page, 2)).toHaveText(['Dune', 'Dawn', 'Dusk'], { timeout: 15000 });
+    await page.unroute('**/composition');
     await dragOnto(page, 'Dusk', 'Dawn', 'middle', { from: 'rail', alt: true });
     await page.getByRole('dialog').getByRole('button', { name: 'Join chapters' }).click();
     await expect(railNames(page, 2)).toHaveText(['Dune', 'Dawn'], { timeout: 15000 });
