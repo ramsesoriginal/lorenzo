@@ -262,7 +262,7 @@ describe('verdicts and retellings in the section', () => {
     choose(select(element, 'Evidence note'), 'letter');
     button(element, 'Add verdict').click();
     await flush();
-    expect(element.querySelector(':scope > [role=status]')?.textContent).toBe(
+    expect(element.querySelector(':scope > [aria-live]')?.textContent).toBe(
       'A verdict already exists.',
     );
     expect(calls.filter((c) => c.path.endsWith('/links'))).toHaveLength(1);
