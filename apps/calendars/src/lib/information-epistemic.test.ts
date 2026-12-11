@@ -88,6 +88,24 @@ describe('note editor kind and certainty', () => {
     expect(save.mock.calls[0][0].draft.epistemicKind).toBe('prophecy');
   });
 
+  it('offers the viewer’s characters, and the note once it is saved', () => {
+    const knowers = [{ entityId: 'c-1', name: 'Ada' }];
+    informationForm('library', 'entry-1', () => {}, undefined, knowers);
+    expect(section).toHaveBeenLastCalledWith(
+      expect.objectContaining({ knowers, informationId: undefined }),
+    );
+    informationForm(
+      'library',
+      'entry-1',
+      () => {},
+      { id: 'info-1', payloads: [] } as unknown as Information,
+      knowers,
+    );
+    expect(section).toHaveBeenLastCalledWith(
+      expect.objectContaining({ knowers, informationId: 'info-1' }),
+    );
+  });
+
   it('passes undefined when the section was left alone', async () => {
     informationForm('library', 'entry-1', () => {});
     await submitForm();
