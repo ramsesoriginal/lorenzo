@@ -252,14 +252,33 @@ async def result(
     vis = await resolve_information_visibility(session, tenant_id=tenant_id, user_id=user.id)
     info, payloads = await manuscript_payloads(session, tenant_id, id)
     links = await children(session, tenant_id, id)
-    visible = set(
-        await session.scalars(
-            select(Entity.id).where(
-                Entity.tenant_id == tenant_id, visible_entry_clause(vis, Entity.id)
+    telling = await session.get(SceneTelling, id)
+    edition = await session.get(Edition, id)
+    book_id = id if kind == "book" else edition.book_entity_id if edition else None
+    placement = await session.get(ManuscriptPlacement, id)
+    redirect = await session.get(ManuscriptRedirect, id)
+    # Which of the entries this outline names the reader sees, and their names: those, not the
+    # library's (ADR 0556).
+    named = {link.child_entity_id for link in links} | {id}
+    if telling:
+        named |= {x for x in (telling.scene_entity_id, telling.viewpoint_entity_id) if x}
+    if placement:
+        named.add(placement.parent_entity_id)
+    if book_id:
+        named.add(book_id)
+    if redirect:
+        named |= {x for x in (redirect.destination_id, redirect.child_id) if x}
+    names: dict[uuid.UUID, str] = {
+        row.id: row.name
+        for row in await session.execute(
+            select(Entity.id, Entity.name).where(
+                Entity.tenant_id == tenant_id,
+                Entity.id.in_(named),
+                visible_entry_clause(vis, Entity.id),
             )
         )
-    )
-    telling = await session.get(SceneTelling, id)
+    }
+    visible = set(names)
     look_row = await session.get(ManuscriptLook, id)
     look = look_row.look if look_row else "plain"
     source_id = telling.scene_entity_id if telling and telling.uses_scene_manuscript else id
@@ -294,7 +313,10 @@ async def result(
 
     telling_ids = set(
         await session.scalars(
-            select(SceneTelling.entity_id).where(SceneTelling.tenant_id == tenant_id)
+            select(SceneTelling.entity_id).where(
+                SceneTelling.tenant_id == tenant_id,
+                SceneTelling.entity_id.in_([link.child_entity_id for link in links]),
+            )
         )
     )
 
@@ -327,16 +349,12 @@ async def result(
     add_links(None)
     for el in elements:
         if el.kind not in {"payload", "passage"}:
-            child = await session.get(Entity, el.id)
-            assert child is not None
-            el.name = child.name
+            el.name = names[el.id]
     if kind == "carrier":
         from lorenzo_api.routers.carriers import covered_elements
 
         elements = await covered_elements(session, tenant_id, id, user, elements)
         version = 'W/"' + hashlib.sha256((version + repr(elements)).encode()).hexdigest() + '"'
-    edition = await session.get(Edition, id)
-    book_id = id if kind == "book" else edition.book_entity_id if edition else None
     editions = []
     if book_id and book_id in visible:
         editions = [
@@ -344,14 +362,16 @@ async def result(
             for e in await session.scalars(
                 select(Entity)
                 .join(Edition, Edition.entity_id == Entity.id)
-                .where(Edition.book_entity_id == book_id, Entity.id.in_(visible))
+                .where(
+                    Edition.book_entity_id == book_id,
+                    Entity.tenant_id == tenant_id,
+                    visible_entry_clause(vis, Entity.id),
+                )
                 .order_by(Entity.created_at, Entity.id)
             )
         ]
     response.headers["ETag"] = version
     response.headers["Cache-Control"] = "private, no-store"
-    placement = await session.get(ManuscriptPlacement, id)
-    redirect = await session.get(ManuscriptRedirect, id)
     destination = None
     if (
         redirect
@@ -373,9 +393,9 @@ async def result(
             if child_link and child_link.parent_entity_id == redirect.destination_id:
                 anchor = redirect.child_id
         if anchor:
-            target = await session.get(Entity, redirect.destination_id)
-            assert target is not None
-            destination = JoinedDestination(id=target.id, name=target.name, element_id=anchor)
+            destination = JoinedDestination(
+                id=redirect.destination_id, name=names[redirect.destination_id], element_id=anchor
+            )
     return WritingEntry(
         joined=redirect is not None,
         joined_destination=destination,

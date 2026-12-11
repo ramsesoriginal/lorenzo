@@ -44,8 +44,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import Protocol
 
-from sqlalchemy import ColumnElement, exists, false, or_, select, true, union_all
+from sqlalchemy import ColumnElement, event, exists, false, or_, select, true, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import ORMExecuteState, Session
 
 from lorenzo_api.campaign_access import (
     campaignless_holders_for,
@@ -355,7 +356,46 @@ async def resolve_information_reader(
     )
 
 
+_MEMO = "information_visibility"
+
+
+def _forget(session: Session, *_: object) -> None:
+    session.info.pop(_MEMO, None)
+
+
+def _forget_on_write(state: ORMExecuteState) -> None:
+    if not state.is_select:
+        _forget(state.session)
+
+
+# What a user sees is worked out once per request (ADR 0556): kept on the request's session and
+# forgotten as soon as the session writes anything, so a read after a write sees the write.
+for _name in ("after_flush", "after_commit", "after_rollback", "after_soft_rollback"):
+    event.listen(Session, _name, _forget)
+event.listen(Session, "do_orm_execute", _forget_on_write)
+
+
 async def resolve_information_visibility(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    tenant_id: uuid.UUID,
+    tier: tuple[bool, bool] | None = None,
+) -> InformationVisibility:
+    """`_resolve_information_visibility`, once per session for each user, library and tier until
+    the session writes (ADR 0556)."""
+    memo: dict[object, InformationVisibility] = session.info.setdefault(_MEMO, {})
+    key = (user_id, tenant_id, tier)
+    found = memo.get(key)
+    if found is None:
+        found = await _resolve_information_visibility(
+            session, user_id=user_id, tenant_id=tenant_id, tier=tier
+        )
+        session.info.setdefault(_MEMO, {})[key] = found
+    return found
+
+
+async def _resolve_information_visibility(
     session: AsyncSession,
     *,
     user_id: uuid.UUID,
