@@ -3338,6 +3338,8 @@ test('words selected on the page, in one paragraph or across several, are typed 
     );
     // From the paragraph being written on into the next one.
     await drag(page.locator('.ls-block-open'), 'X', blocks.nth(1), 'bank');
+    // Focus stays in the text, on the paragraph that was open, so the keys reach it.
+    await expect(blocks.nth(0)).toBeFocused();
     await page.keyboard.type('Y');
     await expect(source).toHaveValue('The ferryman knew Ybank waited.\n\nNobody came.');
     // Undo takes back one edit at a time.

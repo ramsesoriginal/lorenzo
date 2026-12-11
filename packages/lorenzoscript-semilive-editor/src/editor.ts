@@ -782,7 +782,11 @@ export function createEditor(options: Options): LiveEditor {
       const from = sourceAt(selection.anchorNode, selection.anchorOffset);
       if (from === null) return;
       dragFrom = from;
+      const { index } = active;
       leave();
+      // Focus stays in the editor, on the block that was open: its field is gone, and with focus
+      // on the page the keys typed over the selection would not reach the editor.
+      surface.querySelector<HTMLElement>(`[data-index="${index}"]`)?.focus({ preventScroll: true });
     }
     const anchor = pageAt(dragFrom);
     const hit = point(e.clientX, e.clientY);
