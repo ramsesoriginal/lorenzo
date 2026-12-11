@@ -232,3 +232,86 @@ it('puts a caret on a style’s line at the nearer end of its inside', async () 
   expect(open.value).toBe('Mind the gap.');
   expect(open.selectionStart).toBe(0);
 });
+
+/** Select from `[a, offset a]` to `[z, offset z]` of the rendered text nodes, as a drag would. */
+const selectText = (a: Node, ao: number, z: Node, zo: number) => {
+  document.getSelection()?.setBaseAndExtent(a, ao, z, zo);
+  document.dispatchEvent(new Event('selectionchange'));
+};
+const textOf = (el: Element, words: string) => {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let t = walker.nextNode(); t; t = walker.nextNode())
+    if (t.textContent?.includes(words)) return t as Text;
+  throw new Error(`no text "${words}"`);
+};
+
+it('types over a selection across paragraphs, as one edit of the text (ADR 0554)', async () => {
+  textarea.value = 'First paragraph.\n\nSecond one.\n\nThird.';
+  const editor = createEditor({ textarea });
+  await flush();
+  const [one, two] = blocks() as [HTMLElement, HTMLElement];
+  selectText(textOf(one, 'First'), 6, textOf(two, 'Second'), 3);
+  // The app reads the selection from the original text area.
+  expect([textarea.selectionStart, textarea.selectionEnd]).toEqual([6, 21]);
+  key(one, 'X');
+  expect(textarea.value).toBe('First Xond one.\n\nThird.');
+  // Writing goes on where the typing was.
+  expect(field()?.value).toBe('First Xond one.');
+  expect(field()?.selectionStart).toBe(7);
+  // One undo takes it back.
+  key(field() as HTMLTextAreaElement, 'z', { ctrlKey: true });
+  expect(textarea.value).toBe('First paragraph.\n\nSecond one.\n\nThird.');
+  editor.destroy();
+});
+
+it('deletes whole paragraphs selected, leaving one blank line between what is left', async () => {
+  textarea.value = 'One.\n\nTwo.\n\nThree.\n\nFour.';
+  createEditor({ textarea });
+  await flush();
+  const [, two, three] = blocks() as HTMLElement[];
+  selectText(textOf(two as HTMLElement, 'Two'), 0, textOf(three as HTMLElement, 'Three'), 6);
+  key(two as HTMLElement, 'Backspace');
+  expect(textarea.value).toBe('One.\n\nFour.');
+  expect(field()?.value).toBe('Four.');
+});
+
+it('splits with Enter and takes a replacement over a selection across paragraphs', async () => {
+  textarea.value = 'Alpha beta.\n\nGamma delta.';
+  const editor = createEditor({ textarea });
+  await flush();
+  const [one, two] = blocks() as [HTMLElement, HTMLElement];
+  selectText(textOf(one, 'Alpha'), 6, textOf(two, 'Gamma'), 6);
+  key(two, 'Enter');
+  expect(textarea.value).toBe('Alpha \n\ndelta.');
+  editor.refresh();
+  await flush();
+  const [a, b] = blocks() as [HTMLElement, HTMLElement];
+  selectText(textOf(a, 'Alpha'), 0, textOf(b, 'delta'), 5);
+  editor.replaceSelection('Omega');
+  expect(textarea.value).toBe('Omega.');
+});
+
+it('maps a selection in formatted text to its source, markup and all', async () => {
+  textarea.value = 'A **bold** word.\n\nNext.';
+  createEditor({ textarea });
+  await flush();
+  const [one] = blocks() as [HTMLElement];
+  selectText(textOf(one, 'A '), 2, textOf(one, ' word'), 2);
+  expect([textarea.selectionStart, textarea.selectionEnd]).toEqual([2, 12]);
+  key(one, 'X');
+  expect(textarea.value).toBe('A Xord.\n\nNext.');
+});
+
+it('leaves a selection in the open block to the open block', async () => {
+  textarea.value = 'One.\n\nTwo.';
+  createEditor({ textarea });
+  await flush();
+  key(blocks()[0] as HTMLElement, 'Enter');
+  const open = field() as HTMLTextAreaElement;
+  open.focus();
+  open.setSelectionRange(0, 2);
+  document.dispatchEvent(new Event('selectionchange'));
+  // Nothing here takes the key: the open block's text area types it.
+  expect(key(open, 'X')).toBe(true);
+  expect(textarea.value).toBe('One.\n\nTwo.');
+});

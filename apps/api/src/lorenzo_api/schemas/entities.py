@@ -1,11 +1,13 @@
 import uuid
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import Request
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     Field,
+    StringConstraints,
     model_validator,
 )
 
@@ -177,6 +179,19 @@ class BacklinkOut(BaseModel):
     type: str
 
 
+def _epistemic_kind(value: object) -> object:
+    """Trims a kind and turns a blank one into null (ADR 0547)."""
+    if isinstance(value, str):
+        return value.strip() or None
+    return value
+
+
+# What kind of claim a row is (ADR 0547): trimmed, at most 64 characters, null when blank.
+EpistemicKind = Annotated[
+    Annotated[str, StringConstraints(max_length=64)] | None, BeforeValidator(_epistemic_kind)
+]
+
+
 class InformationCreate(BaseModel):
     """POST /tenants/{tenant_id}/entities/{entity_id}/information - see ADR
     0038/RFC 0011. One call creates the Information row plus exactly one
@@ -202,6 +217,8 @@ class InformationCreate(BaseModel):
     content: str
     locale: str = "en-US"
     order: int | None = None
+    # ADR 0547: what kind of claim this is, in the author's words. Optional; blank means none.
+    epistemic_kind: EpistemicKind = None
 
 
 class InformationUpdate(BaseModel):
@@ -215,6 +232,8 @@ class InformationUpdate(BaseModel):
     type: str | None = None
     is_public: bool | None = None
     order: int | None = None
+    # ADR 0547: omitted leaves it, null or blank clears it.
+    epistemic_kind: EpistemicKind = None
 
 
 class EntityStatValueOut(BaseModel):
@@ -270,6 +289,8 @@ class InformationOut(BaseModel):
     # the author's display name, else their nickname, else null.
     created_by: uuid.UUID | None = None
     created_by_name: str | None = None
+    # ADR 0547: what kind of claim this is, or null when unclassified.
+    epistemic_kind: str | None = None
 
     @classmethod
     def from_information(cls, information: Information, request: Request) -> InformationOut:
@@ -279,6 +300,7 @@ class InformationOut(BaseModel):
             title=information.title,
             type=information.type,
             is_public=information.is_public,
+            epistemic_kind=information.epistemic_kind,
             order=information.order,
             updated_at=information.updated_at,
             payloads=[payload_to_schema(payload, request) for payload in information.payloads],
@@ -341,8 +363,8 @@ class KnowerOut(BaseModel):
     id is set: `entity` (a character or group, knower_entity_id) or
     `player` (player_id). `name` is the entity's name, or the player's
     user display name falling back to their nickname; either can be null.
-    A later per-knower `confidence` (RFC 0029) would be one more field
-    here.
+    `confidence` is how sure that knower is (ADR 0548), null when not
+    stated.
     """
 
     kind: Literal["entity", "player"]
@@ -350,6 +372,8 @@ class KnowerOut(BaseModel):
     player_id: uuid.UUID | None = None
     name: str | None
     granted_at: datetime
+    # ADR 0548: how sure this knower is, 0 to 100, or null when not stated.
+    confidence: int | None = None
 
 
 def _kinds_out(entity: Entity) -> list[EntityKind]:

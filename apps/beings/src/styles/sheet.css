@@ -699,6 +699,10 @@ textarea.text-input {
 .ds-note p {
   margin: 0;
 }
+/* A note's kind and certainty, as read, sits under its text (ADR 0548). */
+.ds-note > .epistemic-section {
+  grid-column: -2 / -1;
+}
 
 /* ---- Toast ---- */
 .toast {
@@ -1199,6 +1203,9 @@ textarea.text-input {
 @media (max-width: 720px) {
   .segmented.quiet label,
   [data-page] summary,
+  .epistemic-section > summary,
+  .epistemic-section button,
+  .epistemic-section select,
   .icon-btn,
   label.field-row {
     min-height: var(--target-min);
@@ -1207,6 +1214,7 @@ textarea.text-input {
     min-width: var(--target-min);
   }
   [data-page] summary,
+  .epistemic-section > summary,
   label.field-row,
   .segmented.quiet label {
     display: flex;

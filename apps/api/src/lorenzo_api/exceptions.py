@@ -20,6 +20,12 @@ from fastapi_problem.error import (
 )
 
 __all__ = [
+    "InvalidEpistemicFilterError",
+    "EpistemicLinkInUseError",
+    "InformationLinkNotFoundError",
+    "VerdictExistsError",
+    "VerdictForbiddenError",
+    "VerdictVisibilityWideningError",
     "AudiencePreconditionRequiredError",
     "InvalidAudienceRecipientError",
     "AccountSuspendedError",
@@ -1867,3 +1873,47 @@ class InvalidOutlineCursorError(UnprocessableProblem):
     """GET .../writing/entries/{id}/texts with a cursor this API did not give out (ADR 0542)."""
 
     title = "Invalid outline cursor"
+
+
+class InformationLinkNotFoundError(NotFoundProblem):
+    """A verdict or derivation that does not exist, or one the caller cannot see both rows of
+    (ADR 0549)."""
+
+    title = "Link not found"
+
+
+class VerdictExistsError(ConflictProblem):
+    """POST .../information/{id}/verdicts when the caller can see a verdict on the claim that the
+    new one does not supersede, or when another writer superseded the same verdict first
+    (ADR 0549). Read the links again and supersede the newest."""
+
+    title = "A verdict on this claim already exists"
+
+
+class VerdictForbiddenError(ForbiddenProblem):
+    """A verdict whose evidence is public, on a claim the caller neither wrote nor has GM-tier
+    sight of (ADR 0549): it would settle someone else's claim for everyone."""
+
+    title = "Only the claim's author or a GM may settle it with public evidence"
+
+
+class VerdictVisibilityWideningError(ConflictProblem):
+    """Making a row public while it is evidence for a verdict on a claim the caller neither
+    wrote nor has GM-tier sight of (ADR 0549)."""
+
+    title = "This row is evidence for a verdict you may not publish"
+
+
+class EpistemicLinkInUseError(ConflictProblem):
+    """A delete that would remove or reveal verdicts the caller cannot touch (ADR 0549): a
+    verdict another verdict supersedes, or information whose delete would take verdicts with it
+    that the caller cannot see. Says nothing about what is in the way."""
+
+    title = "Something else depends on this"
+
+
+class InvalidEpistemicFilterError(UnprocessableProblem):
+    """A list filter that cannot be answered as sent: a confidence range without `known_by`,
+    whose confidence it would be (ADR 0551)."""
+
+    title = "These filters do not go together"

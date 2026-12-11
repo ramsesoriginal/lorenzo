@@ -7,7 +7,7 @@ import type { Renderer } from '../../lib/descriptions';
 import { renderDescriptionEdit, renderSlugEditor, renderTagEditor } from '../../lib/entityParts';
 import type { FoundItem } from '../../lib/itemLookup';
 import { getCatalogItem, getEntityDetail, getItemInstance } from '../../lib/items';
-import { isCampaignGm } from '../../lib/me';
+import { isCampaignGm, seatsIn } from '../../lib/me';
 import { requiredIn } from '../../lib/template';
 import { hasOwnText } from '../../lib/textSources';
 import type { ItemBase, ItemInstance } from '../../lib/types';
@@ -54,6 +54,9 @@ export function renderItemPage(options: ItemPageOptions): RenderedItemPage {
   // The being that holds the item, if any: its campaigns say what its game masters are called
   // (ADR 0294).
   let ownerId: string | null = null;
+  // The characters the viewer plays, owned or shared, from the cached `/me` seats; their confidence
+  // in a note shows where it is read (ADR 0548).
+  let mine: Reader[] = [];
 
   function current(): ItemBase {
     if (!shown) throw new Error('Nothing is shown yet.');
@@ -74,6 +77,7 @@ export function renderItemPage(options: ItemPageOptions): RenderedItemPage {
       canWrite: viewerIsGm || reader !== null,
       reader,
       ownerId,
+      mine,
     });
   }
 
@@ -229,7 +233,7 @@ export function renderItemPage(options: ItemPageOptions): RenderedItemPage {
       // owns. The API still decides.
       const owner = 'owner_entity_id' in found.item ? found.item.owner_entity_id : null;
       ownerId = owner ?? null;
-      const [gm, mine] = await Promise.all([
+      const [gm, owned, seats] = await Promise.all([
         isCampaignGm(tenantId).catch(() => false),
         owner
           ? listMyCharacters(tenantId).then(
@@ -237,10 +241,14 @@ export function renderItemPage(options: ItemPageOptions): RenderedItemPage {
               () => [],
             )
           : [],
+        seatsIn(tenantId).catch(() => []),
       ]);
 
       viewerIsGm = gm;
-      reader = mine.find((character) => character.entity_id === owner) ?? null;
+      mine = [
+        ...new Map(seats.flatMap((seat) => seat.characters).map((c) => [c.entity_id, c])).values(),
+      ].map((c) => ({ entity_id: c.entity_id, name: c.name }));
+      reader = owned.find((character) => character.entity_id === owner) ?? null;
       showNotes();
       description.allow(gm);
 

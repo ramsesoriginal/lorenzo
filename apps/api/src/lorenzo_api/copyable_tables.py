@@ -89,6 +89,8 @@ from lorenzo_api.models import (
     GrantRuleOption,
     GroupMember,
     Information,
+    InformationDerivation,
+    InformationVerdict,
     Invite,
     Item,
     ItemInstance,
@@ -347,6 +349,9 @@ REGISTRY: tuple[CopyableTable, ...] = (
     _rows(ManuscriptPassage, "manuscript_passage", carried_by="information"),
     _rows(CarrierCoverage, "carrier_coverage", counted_on_purge=True),
     _rows(Knowledge, "knowledge", counted_on_purge=True),
+    # ADR 0550: links between two information rows, after both.
+    _rows(InformationVerdict, "information_verdict", counted_on_purge=True),
+    _rows(InformationDerivation, "information_derivation", counted_on_purge=True),
     _rows(ContentReference, "content_reference", carried_by="payload_description"),
     _rows(RepositoryCopy, "repository_copy"),
     _link(RepositoryCopyLinkEntity, "repository_copy_link_entity", "entity"),

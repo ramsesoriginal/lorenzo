@@ -863,11 +863,6 @@
   background: transparent;
 }
 
-.ls-semilive-blocks .ls-block[data-selected] {
-  background: var(--fill-soft);
-  outline: 2px solid var(--border-subtle);
-}
-
 .ls-semilive-field {
   width: 100%;
   resize: none;

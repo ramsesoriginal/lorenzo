@@ -125,6 +125,13 @@ class InformationVisibility:
     # or opened, and its texts are still inherited.
     audience_hidden_entry_ids: frozenset[uuid.UUID] | None = None
 
+    def has_gm_sight(self, entity_id: uuid.UUID) -> bool:
+        """GM-tier sight of an entry (RFC 0029 Br3, ADR 0548): a tenant administrator, or a GM whose
+        campaigns reach it. Not a reason to read a hidden entry."""
+        return self.can_see_entry(entity_id) and (
+            self.is_admin or entity_id in self.gm_reachable_entity_ids
+        )
+
     def can_see_entry(self, entity_id: uuid.UUID) -> bool:
         return entity_id not in self.hidden_entry_ids
 
