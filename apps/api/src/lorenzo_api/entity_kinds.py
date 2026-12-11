@@ -779,6 +779,11 @@ async def require_deletable(
 
 
 KIND_WORDS = {
+    "book": "book",
+    "carrier": "carrier",
+    "edition": "edition",
+    "chapter": "chapter",
+    "scene_telling": "scene telling",
     "scene": "scene",
     "session": "session",
     "scene_appearance": "scene appearance",

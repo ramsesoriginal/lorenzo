@@ -11,9 +11,10 @@ from _release_world import ReleaseWorld, release_world
 from httpx import AsyncClient
 from sqlalchemy import select
 
-from lorenzo_api.entity_kinds import PUBLISHABLE_KIND_COMBINATIONS
+from lorenzo_api.entity_kinds import KIND_WORDS, PUBLISHABLE_KIND_COMBINATIONS, kinds_of_entry
 from lorenzo_api.models import (
     Being,
+    Book,
     Character,
     Entity,
     EntityPrototype,
@@ -21,6 +22,7 @@ from lorenzo_api.models import (
     ItemInstance,
     RepositoryCopyLinkEntity,
 )
+from lorenzo_api.repository_content import KINDS
 from lorenzo_api.repository_updates import diff
 
 
@@ -307,6 +309,39 @@ async def test_a_draft_may_hold_any_combination_and_publishing_refuses_the_unpro
         assert (await w.preview())["unproven_kinds"] == []
         release = await w.publish(label="1.0")
         assert release["label"] == "1.0"
+    finally:
+        await w.done()
+
+
+class _EveryMarker:
+    """A session in which every entry has every marker, so kinds_of_entry names them all."""
+
+    async def get(self, model: Any, entity_id: uuid.UUID) -> object:
+        return object()
+
+
+async def test_every_kind_an_entry_can_have_has_a_word_for_the_refusal() -> None:
+    every = await kinds_of_entry(_EveryMarker(), uuid.uuid4())  # type: ignore[arg-type]
+    assert set(KINDS) <= every
+    assert every - set(KIND_WORDS) == set()
+
+
+async def test_the_refusal_names_a_writing_kind_in_words(
+    raw_client: AsyncClient, fake_jwks_server: FakeJwksServer
+) -> None:
+    w = await release_world(raw_client, fake_jwks_server, published=False)
+    try:
+        made = await w.author.post(
+            f"/tenants/{w.repository}/entities", json={"name": "Tome", "kinds": ["item"]}
+        )
+        assert made.status_code == 201, made.text
+        tome = uuid.UUID(made.json()["id"])
+        async with admin_session_factory() as session:
+            session.add(Book(entity_id=tome, tenant_id=w.repository))
+            await session.commit()
+        refused = await w.author.put(f"/tenants/{w.repository}/published", json={})
+        assert refused.status_code == 409, refused.text
+        assert "“Tome” (book and item)" in refused.json()["detail"]
     finally:
         await w.done()
 
