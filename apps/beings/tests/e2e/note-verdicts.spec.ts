@@ -30,7 +30,7 @@ test('a GM adds a verdict from a note form and reads it where the note is read',
   await expect(witness).toBeAttached();
   await evidence.selectOption((await witness.getAttribute('value')) ?? '');
   await section.getByRole('button', { name: 'Add verdict' }).click();
-  await expect(section.getByRole('status')).toContainText('Verdict saved.');
+  await expect(section.getByText('Verdict saved.', { exact: true })).toBeVisible();
   await expect(section).toContainText('Outcome: Refuted');
 
   // The read section shows only once there is a kind or a knowing character, so give it a kind.
