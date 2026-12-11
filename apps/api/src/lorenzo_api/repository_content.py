@@ -328,8 +328,11 @@ class Content:
     entities: dict[uuid.UUID, str] = field(default_factory=dict)
     kinds: dict[uuid.UUID, set[str]] = field(default_factory=lambda: defaultdict(set))
     in_public_catalog: dict[uuid.UUID, bool] = field(default_factory=dict)
-    # An item or a feature whose instances start with the `active` switch off (ADR 0447, 0454).
+    # An item or a feature whose instances start with the `active` switch off (ADR 0447, 0454):
+    # the Item row's value, or the Feature row's for a feature that is no item.
     starts_inactive: dict[uuid.UUID, bool] = field(default_factory=dict)
+    # The Feature row's value for an entry that is also an item, which has its own above.
+    feature_starts_inactive: dict[uuid.UUID, bool] = field(default_factory=dict)
     # A feature a holder may have twice (ADR 0454).
     repeatable: dict[uuid.UUID, bool] = field(default_factory=dict)
     slugs: dict[uuid.UUID, str] = field(default_factory=dict)
@@ -450,6 +453,12 @@ class Content:
         """Whether a row is this tenant's own - not a copy, and not merged
         into from a copy (RFC 0024 amendment A8)."""
         return local_id not in getattr(self.links, kind)
+
+    def feature_inactive(self, entity_id: uuid.UUID) -> bool:
+        """Whether instances of the entry's Feature start switched off (ADR 0454)."""
+        return self.feature_starts_inactive.get(
+            entity_id, self.starts_inactive.get(entity_id, False)
+        )
 
 
 async def load_links(session: AsyncSession, tenant_id: uuid.UUID) -> Links:
@@ -771,7 +780,10 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
     ):
         c.kinds[entity_id].add("feature")
         c.repeatable[entity_id] = repeatable
-        c.starts_inactive[entity_id] = inactive
+        if "item" in c.kinds[entity_id]:
+            c.feature_starts_inactive[entity_id] = inactive
+        else:
+            c.starts_inactive[entity_id] = inactive
     for kind, model in (
         ("feature_instance", FeatureInstance),
         ("book", Book),
@@ -2020,6 +2032,13 @@ def entity_snapshot(
         # Said only when true, so the snapshot of an item that starts active is what it was
         # before ADR 0447 (no update is proposed for it).
         "starts_inactive": content.starts_inactive.get(entity_id) or None,
+        # An item that is also a feature keeps the feature's own value apart, said only when true,
+        # so the snapshot of an entry with one of the two markers is what it was.
+        **(
+            {"feature_starts_inactive": True}
+            if content.feature_starts_inactive.get(entity_id)
+            else {}
+        ),
         # Likewise said only when true (ADR 0454): an entry that is no feature has none.
         "repeatable": content.repeatable.get(entity_id) or None,
         "slug": content.slugs.get(entity_id),

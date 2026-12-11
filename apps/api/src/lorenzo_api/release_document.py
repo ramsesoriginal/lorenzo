@@ -49,7 +49,7 @@ from lorenzo_api.repository_content import (
 )
 from lorenzo_api.roles import DEFINITION_ROLES, GROUP_ROLES
 
-FORMAT = 55
+FORMAT = 56
 _DEFINITION_ROLES = frozenset(DEFINITION_ROLES)
 _GROUP_ROLES = frozenset(GROUP_ROLES)
 
@@ -404,6 +404,7 @@ _CONTENT = _dataclass(
         "kinds": _id_map(_TEXT_SET),
         "in_public_catalog": _id_map(_PLAIN),
         "starts_inactive": _id_map(_PLAIN),
+        "feature_starts_inactive": _id_map(_PLAIN),
         "repeatable": _id_map(_PLAIN),
         "slugs": _id_map(_PLAIN),
         "prototypes": _pairs(_ID, _ID),
@@ -1068,6 +1069,11 @@ def _read_v54(document: Document, files: Mapping[str, bytes]) -> Content:
 
 
 def _read_v55(document: Document, files: Mapping[str, bytes]) -> Content:
+    # Before format 56 an item that was also a feature had one value for both (the feature's).
+    return _read_v56({**document, "feature_starts_inactive": {}}, files)
+
+
+def _read_v56(document: Document, files: Mapping[str, bytes]) -> Content:
     content: Content = _CONTENT.decode(document, dict(files))
     return content
 
@@ -1130,6 +1136,7 @@ READERS: dict[int, Callable[[Document, Mapping[str, bytes]], Content]] = {
     53: _read_v53,
     54: _read_v54,
     55: _read_v55,
+    56: _read_v56,
 }
 
 

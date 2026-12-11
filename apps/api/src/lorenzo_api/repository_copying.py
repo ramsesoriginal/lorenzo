@@ -890,7 +890,7 @@ class _Planner:
                         "entity_id": new,
                         "tenant_id": tenant_id,
                         "repeatable": c.repeatable.get(e, False),
-                        "starts_inactive": c.starts_inactive.get(e, False),
+                        "starts_inactive": c.feature_inactive(e),
                     }
                 )
             if "feature_instance" in kinds:
@@ -900,7 +900,7 @@ class _Planner:
                         "entity_id": new,
                         "tenant_id": tenant_id,
                         "active": not any(
-                            c.starts_inactive.get(p, False) for p in index.prototypes.get(e, [])
+                            c.feature_inactive(p) for p in index.prototypes.get(e, [])
                         ),
                     }
                 )
