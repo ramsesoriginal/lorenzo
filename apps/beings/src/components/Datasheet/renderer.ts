@@ -134,7 +134,7 @@ export function renderDatasheet(options: DatasheetOptions): RenderedDatasheet {
     }
 
     // A note (not an ability) gets its kind and certainty as read, after the text (ADR 0548).
-    const certainty = characters ? readCertainty(tenantId, info, characters) : null;
+    const certainty = characters ? readCertainty(tenantId, info, characters, beingId) : null;
 
     if (certainty) box.append(certainty);
 
