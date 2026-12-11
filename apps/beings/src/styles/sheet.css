@@ -1204,6 +1204,8 @@ textarea.text-input {
   .segmented.quiet label,
   [data-page] summary,
   .epistemic-section > summary,
+  .epistemic-section button,
+  .epistemic-section select,
   .icon-btn,
   label.field-row {
     min-height: var(--target-min);

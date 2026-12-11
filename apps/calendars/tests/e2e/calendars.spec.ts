@@ -1551,6 +1551,73 @@ test('a note keeps its kind and an untouched Kind and certainty section sends no
   await page.context().close();
 });
 
+test('a GM adds a verdict in Kind and certainty and the note shows it where it is read', async ({
+  browser,
+}) => {
+  const world = await buildWorld();
+  const page = await signedIn(browser, world.subject);
+  const entry = await ok(
+    world.api.POST('/tenants/{tenant_id}/entities', {
+      params: { path: { tenant_id: world.tenantId } },
+      body: { name: 'The lighthouse inquiry', kinds: ['event'], parents: [] },
+    }),
+  );
+  for (const [title, content] of [
+    ['Harbour talk', 'The keeper is a ghost.'],
+    ['Keeper seen alive', 'The keeper bought bread today.'],
+  ])
+    await ok(
+      world.api.POST('/tenants/{tenant_id}/entities/{entity_id}/information', {
+        params: { path: { tenant_id: world.tenantId, entity_id: entry.id } },
+        body: {
+          title,
+          content,
+          type: 'note',
+          locale: 'en',
+          is_public: false,
+          // A kind, so the read view shows the section to a GM who plays no character.
+          ...(title === 'Harbour talk' ? { epistemic_kind: 'rumour' } : {}),
+        },
+      }),
+    );
+  await page.goto(`/entry/?tenant=${world.tenantId}&id=${entry.id}`);
+  const card = (title: string) =>
+    page
+      .locator('article')
+      .filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+  await card('Harbour talk').getByRole('button', { name: 'Edit note', exact: true }).click();
+  const form = page.locator('form').filter({ has: page.getByLabel('Note title', { exact: true }) });
+  await form.getByText('Kind and certainty', { exact: true }).click();
+  const section = form.locator('details.epistemic-section');
+  await section.getByLabel('Verdict', { exact: true }).selectOption({ label: 'Refutes' });
+  await section
+    .getByLabel('Evidence note', { exact: true })
+    .selectOption({ label: 'Keeper seen alive' });
+  await section.getByRole('button', { name: 'Add verdict', exact: true }).click();
+  await expect(section.getByText('Verdict saved.', { exact: true })).toBeVisible();
+  await expect(section.getByText('Outcome: Refuted', { exact: true })).toBeVisible();
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+  await page.reload();
+  const read = card('Harbour talk').locator('details.epistemic-section');
+  await read.getByText('Kind and certainty', { exact: true }).click();
+  await expect(read.getByText('Outcome: Refuted', { exact: true })).toBeVisible();
+  await expect(read.getByText(/^Refutes — judged by «Keeper seen alive»/)).toBeVisible();
+  await expect(read.getByRole('button', { name: 'Add verdict', exact: true })).toHaveCount(0);
+  const axe = await new AxeBuilder({ page }).include('details.epistemic-section[open]').analyze();
+  const serious = axe.violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .filter(
+      (v) =>
+        !(
+          v.id === 'label-content-name-mismatch' &&
+          v.nodes.every((n) => n.target.join(' ').includes('Numbered list'))
+        ),
+    );
+  expect(serious).toEqual([]);
+  await page.context().close();
+});
+
 test('Event creation visibility and participant note audiences remain separate', async ({
   browser,
 }) => {

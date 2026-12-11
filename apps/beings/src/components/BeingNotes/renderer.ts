@@ -219,7 +219,7 @@ export function renderBeingNotes(
     author.textContent = info.created_by_name ?? '';
 
     // Kind and certainty, as read: after the text, collapsed (ADR 0548, addendum of 2026-12-11).
-    const certainty = readCertainty(tenantId, info, characters);
+    const certainty = readCertainty(tenantId, info, characters, beingId);
 
     if (certainty) author.after(certainty);
 
@@ -271,6 +271,7 @@ export function renderBeingNotes(
         kind: info.epistemic_kind,
         knowers: [...characters],
         informationId: info.id,
+        entityId: beingId,
       });
 
       item.replaceChildren(

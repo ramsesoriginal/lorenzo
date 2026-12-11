@@ -106,6 +106,7 @@ export function informationForm(
     kind: original?.epistemic_kind,
     knowers,
     informationId: original?.id,
+    entityId: entryId,
   });
   const save = submit('Save note');
   const actions = el('div', '', 'row');
@@ -222,6 +223,7 @@ export function informationView(
           readOnly: true,
           knowers,
           informationId: info.id,
+          entityId: entry.id,
         }).element,
       );
     if (canRecordLearning) body.append(informationLearning(tenantId, info.id));
