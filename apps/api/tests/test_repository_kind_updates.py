@@ -20,6 +20,7 @@ from lorenzo_api.models import (
     EntityPrototype,
     Item,
     ItemInstance,
+    Map,
     RepositoryCopyLinkEntity,
 )
 from lorenzo_api.repository_content import KINDS
@@ -149,6 +150,38 @@ async def test_a_kind_removed_upstream_is_taken_where_the_copy_allows_it(
         assert not await _has(Item, local)
         assert await _has(Entity, local)
         assert await _kind_row(w, longsword) is None
+    finally:
+        await w.done()
+
+
+async def test_a_map_added_and_then_removed_upstream_reaches_the_library(
+    raw_client: AsyncClient, fake_jwks_server: FakeJwksServer
+) -> None:
+    w = await release_world(raw_client, fake_jwks_server, copied=True)
+    try:
+        longsword = w.ids["Longsword"]
+        system = {"format": "lorenzo.map-system/1", "kind": "plane", "extent": [0, 0, 10, 10]}
+        added = await w.author.put(
+            f"/tenants/{w.repository}/entities/{longsword}/kinds/map", json={"system": system}
+        )
+        assert added.status_code in (200, 201), added.text
+        await w.publish(label="1.1", acknowledge_breaking=True)
+
+        applied = await _apply(w, longsword, confirm=True)
+        assert applied.status_code == 200, applied.text
+        assert applied.json()["not_applied"] == []
+        local = await _local(w, longsword)
+        async with admin_session_factory() as session:
+            made = await session.get_one(Map, local)
+            assert made.system == system and made.tenant_id == w.table
+        assert await _kind_row(w, longsword) is None
+
+        await _remove_kind(w, longsword, "map")
+        await w.publish(label="1.2", acknowledge_breaking=True)
+        applied = await _apply(w, longsword, confirm=True)
+        assert applied.status_code == 200, applied.text
+        assert applied.json()["not_applied"] == []
+        assert not await _has(Map, local) and await _has(Item, local)
     finally:
         await w.done()
 
