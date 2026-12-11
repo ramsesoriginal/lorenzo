@@ -22,29 +22,55 @@ export function insetPlaces(elements: readonly OutlineElement[]) {
   return places;
 }
 
-/** The outline's order with `id` moved one place up (-1) or down (1), past whatever stands
- * there; null when it is already first or last. */
-export function stepped(order: readonly string[], id: string, step: -1 | 1): string[] | null {
-  const at = order.indexOf(id);
-  const other = at + step;
-  if (at < 0 || other < 0 || other >= order.length) return null;
-  const next = [...order];
-  next[at] = order[other] as string;
-  next[other] = id;
-  return next;
+/** The order with `id` put just before `before`, or last when that is null; null when that changes
+ * nothing or either is not in it. The page moves its own Scenes so, and the same move is then made
+ * in the outline the server keeps (ADR 0556). */
+export function putBefore<T extends { id: string }>(
+  order: readonly T[],
+  id: string,
+  before: string | null,
+): T[] | null {
+  const moving = order.find((x) => x.id === id);
+  if (!moving || id === before) return null;
+  const next = order.filter((x) => x.id !== id);
+  const at = before === null ? next.length : next.findIndex((x) => x.id === before);
+  if (at < 0) return null;
+  next.splice(at, 0, moving);
+  return next.every((x, i) => x === order[i]) ? null : next;
 }
 
-/** The outline's order with `id` put before or after `target`; null when that changes nothing. */
-export function placed(
-  order: readonly string[],
+/** What `id` stands before in `order`, past what is `left` out: null when it is last. */
+export function standsBefore<T extends { id: string }>(
+  order: readonly T[],
+  id: string,
+  left: ReadonlySet<string> = new Set(),
+): string | null {
+  const at = order.findIndex((x) => x.id === id);
+  return order.slice(at + 1).find((x) => !left.has(x.id))?.id ?? null;
+}
+
+/** Where `id` goes, as what it then stands before, for one step up (-1) or down (1) past
+ * whatever stands there in `order`; undefined when it is already first or last. */
+export function stepTo<T extends { id: string }>(
+  order: readonly T[],
+  id: string,
+  step: -1 | 1,
+): string | null | undefined {
+  const at = order.findIndex((x) => x.id === id);
+  if (at < 0 || at + step < 0 || at + step >= order.length) return undefined;
+  return step < 0 ? (order[at - 1] as T).id : (order[at + 2]?.id ?? null);
+}
+
+/** Where `id` goes when dropped before or `after` the element `target`, as what it then stands
+ * before; undefined when it is dropped on itself. */
+export function dropTo<T extends { id: string }>(
+  order: readonly T[],
   id: string,
   target: string,
   after: boolean,
-): string[] | null {
-  if (id === target || !order.includes(id) || !order.includes(target)) return null;
-  const next = order.filter((x) => x !== id);
-  next.splice(next.indexOf(target) + (after ? 1 : 0), 0, id);
-  return next.every((x, i) => x === order[i]) ? null : next;
+): string | null | undefined {
+  if (id === target) return undefined;
+  return after ? standsBefore(order, target, new Set([id])) : target;
 }
 
 /** A name for a Scene from the first words of its text: up to `count` words, without markup, with
