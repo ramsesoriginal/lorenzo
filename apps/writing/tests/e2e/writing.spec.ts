@@ -4644,9 +4644,17 @@ test('the Scenes placed in a Chapter are rearranged in its text, at once: by key
     await page.getByRole('menuitem', { name: /^Move up/ }).click();
     await order(['Noon', 'Dusk', 'Dawn'], 'Moved “Dusk” up');
 
-    // Dragged, before another: in a window where the toasts are below the text.
+    // Dragged, before another: in a window where the toasts are below the text, once each Scene
+    // drawn again shows its text, and scrolled so that both are in it.
     await page.setViewportSize({ width: 1280, height: 1400 });
-    await dragGrip(page, grip('Dawn'), page.getByRole('group', { name: 'Scene “Noon”' }), 'top');
+    for (const name of ['Noon', 'Dusk', 'Dawn'])
+      await expect(page.getByRole('textbox', { name: `Scene “${name}”`, exact: true })).toHaveValue(
+        `${name} prose.`,
+        { timeout: 15000 },
+      );
+    const noon = page.getByRole('group', { name: 'Scene “Noon”' });
+    await noon.evaluate((scene) => window.scrollBy(0, scene.getBoundingClientRect().top - 200));
+    await dragGrip(page, grip('Dawn'), noon, 'top');
     await order(['Dawn', 'Noon', 'Dusk'], 'Moved “Dawn”');
     await page.reload();
     await order(['Dawn', 'Noon', 'Dusk']);
