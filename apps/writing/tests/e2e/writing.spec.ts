@@ -4775,7 +4775,10 @@ test('a Scene’s note in the margin opens its card: what it is about, its title
     }
     await page.goto(`/?tenant=${tenant.id}&entry=${chapter.id}`);
     const inText = page.getByRole('group', { name: 'Scene “The crossing”, shared' });
-    await expect(inText.getByText('Across the dark water the boat moved slowly.')).toBeVisible();
+    // The first draw of the whole part: under a full parallel run it takes up to 7 seconds here.
+    await expect(inText.getByText('Across the dark water the boat moved slowly.')).toBeVisible({
+      timeout: 15000,
+    });
     const note = page.getByRole('button', { name: 'Scene, shared: details of “The crossing”' });
     const card = page.getByRole('dialog', { name: 'The crossing' });
 
