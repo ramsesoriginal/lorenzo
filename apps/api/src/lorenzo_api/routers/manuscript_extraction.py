@@ -266,6 +266,7 @@ async def extract_elements(
             created_by=info.created_by,
             is_public=info.is_public,
             shared_with_participants=info.shared_with_participants,
+            epistemic_kind=info.epistemic_kind,
         )
         session.add(target_info)
         await session.flush()
@@ -276,8 +277,14 @@ async def extract_elements(
                     information_id=target_info.id,
                     knower_entity_id=knowledge.knower_entity_id,
                     knower_player_id=knowledge.knower_player_id,
+                    confidence=knowledge.confidence,
                 )
             )
+        from lorenzo_api.routers.information_links import copy_verdicts
+
+        await copy_verdicts(
+            session, tenant_id=tenant_id, source_id=info.id, target_id=target_info.id
+        )
         if as_scene:
             await session.flush()
             await session.refresh(target_info, ["knowledge_links"])
@@ -508,6 +515,12 @@ async def undo_extraction(
         )
     place(session, tenant_id, id, before, set(wanted), passages)
     await session.flush()
+    from lorenzo_api.routers.information_links import require_verdicts_visible_for_delete
+
+    gone = {target_id} if telling_id is None else {target_id, telling_id}
+    await require_verdicts_visible_for_delete(
+        session, tenant_id=tenant_id, user=user, entity_ids=gone
+    )
     if telling_id is not None:
         await session.delete(await session.get_one(Entity, telling_id))
         await session.flush()

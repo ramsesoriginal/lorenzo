@@ -63,7 +63,7 @@ export async function mount() {
   host.dataset.mounted = 'true';
   const session = await start();
   if (!session || !host?.isConnected) return;
-  const { tenantId, canWrite } = session;
+  const { tenantId, canWrite, characters } = session;
   const params = new URLSearchParams(location.search);
   const wait = loading('Opening calendar…');
   host.append(iconLink('All calendars', `/?tenant=${encodeURIComponent(tenantId)}`, 'back'), wait);
@@ -959,7 +959,7 @@ export async function mount() {
               `${entryHref(tenantId, saved.entity_id)}&calendar=${encodeURIComponent(calendarId)}&year=${chosenYear}`,
               'next',
             ),
-            informationView(tenantId, entry, false, () => {}, false, undefined, true),
+            informationView(tenantId, entry, false, () => {}, false, undefined, true, characters),
             dates,
           );
         } else

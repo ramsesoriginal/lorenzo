@@ -368,12 +368,21 @@ export async function mount() {
       grid.append(about);
     }
     grid.append(
-      informationView(tenantId, entry, canWrite, refresh, session.canOrderEvents, access),
+      informationView(
+        tenantId,
+        entry,
+        canWrite,
+        refresh,
+        session.canOrderEvents,
+        access,
+        false,
+        session.characters,
+      ),
     );
     if (access.can_add_notes && params.get('add') === 'information') {
       const frame = el('div', '', 'card card-body');
       frame.dataset.formFrame = '';
-      frame.append(informationForm(tenantId, id, refresh));
+      frame.append(informationForm(tenantId, id, refresh, undefined, session.characters));
       grid.append(frame);
     }
   } catch (e) {

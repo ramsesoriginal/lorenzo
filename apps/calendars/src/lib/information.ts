@@ -3,6 +3,7 @@ import {
   type BundleReceipt,
   renderAudienceControl,
   renderBundleEditor,
+  renderEpistemicSection,
   renderInformationPayloads,
   saveInformationBundle,
 } from '@lorenzo/information-editor';
@@ -13,6 +14,7 @@ import { blobUrl, client, unwrap } from './api';
 import { API_BASE_URL } from './config';
 import { button, calendarHref, el, entryHref, feedback, field, icon, message, submit } from './dom';
 import { informationLearning } from './learning';
+import type { PlayedCharacter } from './played-characters';
 import type { Entry, Information } from './types';
 
 export async function renderText(tenantId: string, source: string): Promise<string> {
@@ -65,6 +67,7 @@ export function informationForm(
   entryId: string,
   finished: () => void,
   original?: Information,
+  knowers: PlayedCharacter[] = [],
 ): HTMLElement {
   const form = el('form', '', 'stack');
   const title = field('Note title', original?.title ?? '');
@@ -96,6 +99,15 @@ export function informationForm(
       };
     },
   });
+  // The kind, and, once the note is saved, how sure the characters the viewer plays are (ADR 0548).
+  const epistemic = renderEpistemicSection({
+    client,
+    tenantId,
+    kind: original?.epistemic_kind,
+    knowers,
+    informationId: original?.id,
+    entityId: entryId,
+  });
   const save = submit('Save note');
   const actions = el('div', '', 'row');
   actions.append(
@@ -119,6 +131,7 @@ export function informationForm(
       'caption',
     ),
     editor.element,
+    epistemic.element,
     actions,
     status.node,
   );
@@ -140,6 +153,7 @@ export function informationForm(
           isPublic: original?.is_public ?? false,
           payloads: editor.read(),
           receipt,
+          epistemicKind: epistemic.kind(),
         },
       });
       editor.destroy();
@@ -164,6 +178,7 @@ export function informationView(
   canRecordLearning = false,
   access?: { can_add_notes: boolean; editable_information_ids: string[] },
   compact = false,
+  knowers: PlayedCharacter[] = [],
 ): HTMLElement {
   const host = el('section', '', compact ? 'stack-tight' : 'stack');
   const canAdd = access?.can_add_notes ?? canWrite;
@@ -197,6 +212,20 @@ export function informationView(
       },
     });
     body.append(content);
+    // Where a note is read: its kind as text, and how sure the viewer's own characters that know it
+    // are (ADR 0548, addendum of 2026-12-11). Nothing for a viewer with no character and no kind.
+    if (knowers.length || info.epistemic_kind)
+      body.append(
+        renderEpistemicSection({
+          client,
+          tenantId,
+          kind: info.epistemic_kind,
+          readOnly: true,
+          knowers,
+          informationId: info.id,
+          entityId: entry.id,
+        }).element,
+      );
     if (canRecordLearning) body.append(informationLearning(tenantId, info.id));
     if (access ? access.editable_information_ids.includes(info.id) : canWrite) {
       const tools = el('div', '', 'row');
@@ -204,7 +233,7 @@ export function informationView(
         button(
           'Edit note',
           () => {
-            body.replaceChildren(informationForm(tenantId, entry.id, refresh, info));
+            body.replaceChildren(informationForm(tenantId, entry.id, refresh, info, knowers));
           },
           true,
           'edit',
@@ -235,7 +264,7 @@ export function informationView(
           }
           const frame = el('div', '', 'card card-body');
           frame.dataset.formFrame = '';
-          frame.append(informationForm(tenantId, entry.id, refresh));
+          frame.append(informationForm(tenantId, entry.id, refresh, undefined, knowers));
           host.append(frame);
         },
         true,
