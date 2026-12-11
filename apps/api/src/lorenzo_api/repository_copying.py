@@ -86,6 +86,8 @@ from lorenzo_api.models import (
     GrantRuleCondition,
     GroupMember,
     Information,
+    InformationDerivation,
+    InformationVerdict,
     Knowledge,
     LivedBefore,
     LocationPart,
@@ -1298,6 +1300,7 @@ class _Planner:
                     "shared_with_participants": info_id in c.participant_information_audiences
                     and info.type != "manuscript_passage",
                     "order": info.order,
+                    "epistemic_kind": info.epistemic_kind,
                     "created_by": user_id,
                 }
             )
@@ -1963,8 +1966,14 @@ class _Planner:
                 drop("knowledge", info_id, "its knower wasn't copied")
                 continue
             self.rows["knowledge"].append(
-                {"tenant_id": tenant_id, "knower_entity_id": target, "information_id": known}
+                {
+                    "tenant_id": tenant_id,
+                    "knower_entity_id": target,
+                    "information_id": known,
+                    "confidence": c.knowledge_confidence.get((info_id, knower)),
+                }
             )
+        self._plan_information_links(c, local_information, drop)
 
         self._plan_grant_rules(step)
         self._plan_grant_records(step)
@@ -2154,6 +2163,72 @@ class _Planner:
                         }
                     )
             step.templates += 1
+
+    def _plan_information_links(
+        self,
+        c: Content,
+        local_information: dict[uuid.UUID, uuid.UUID],
+        drop: Callable[[str, uuid.UUID, str], None],
+    ) -> None:
+        """Verdicts and derivations between two copied information rows (ADR 0550). A verdict
+        comes after the one it supersedes, so a chain is inserted from its root."""
+        local_verdict: dict[uuid.UUID, uuid.UUID] = {}
+        pending = dict(c.information_verdicts)
+        while pending:
+            ready = [
+                v
+                for v, d in pending.items()
+                if d.supersedes_verdict_id is None
+                or d.supersedes_verdict_id in local_verdict
+                or d.supersedes_verdict_id not in pending
+            ]
+            if not ready:
+                break
+            for v in ready:
+                d = pending.pop(v)
+                claim = local_information.get(d.claim_information_id)
+                if claim is None:
+                    continue
+                evidence = local_information.get(d.evidence_information_id)
+                supersedes = (
+                    None
+                    if d.supersedes_verdict_id is None
+                    else local_verdict.get(d.supersedes_verdict_id)
+                )
+                if evidence is None or (d.supersedes_verdict_id is not None and supersedes is None):
+                    drop(
+                        "information_verdict",
+                        v,
+                        "its claim, evidence or earlier verdict wasn't copied",
+                    )
+                    continue
+                local_verdict[v] = uuid.uuid4()
+                self.rows["information_verdict"].append(
+                    {
+                        "id": local_verdict[v],
+                        "tenant_id": self.tenant_id,
+                        "claim_information_id": claim,
+                        "evidence_information_id": evidence,
+                        "verdict": d.verdict,
+                        "supersedes_verdict_id": supersedes,
+                        "created_by": self.user_id,
+                    }
+                )
+        for retelling, source in c.information_derivations:
+            a, b = local_information.get(retelling), local_information.get(source)
+            if a is None:
+                continue
+            if b is None:
+                drop("information_derivation", retelling, "its source or retelling wasn't copied")
+                continue
+            self.rows["information_derivation"].append(
+                {
+                    "tenant_id": self.tenant_id,
+                    "from_information_id": a,
+                    "to_information_id": b,
+                    "created_by": self.user_id,
+                }
+            )
 
     def _plan_grant_rules(self, step: Step) -> None:
         """Plans a repository's grant rules and the prerequisites of its features (ADR 0455), after
@@ -3111,6 +3186,9 @@ async def forget_copy(
             ),
         )
         own_formulas = (ComputedStat.tenant_id == t) & ComputedStat.entity_id.not_in(entities)
+        copied_information = select(Information.id).where(
+            Information.tenant_id == t, Information.entity_id.in_(entities)
+        )
         also = {
             "stat_definition": len(own_definitions),
             "entity_stat": await _count(
@@ -3216,6 +3294,29 @@ async def forget_copy(
                     select(Information.id).where(
                         Information.tenant_id == t, Information.entity_id.not_in(entities)
                     )
+                ),
+            ),
+            # ADR 0550: a link between the library's own information and the copy's goes with it.
+            "information_verdict": await _count(
+                session,
+                InformationVerdict,
+                InformationVerdict.tenant_id == t,
+                or_(
+                    InformationVerdict.claim_information_id.in_(copied_information)
+                    & InformationVerdict.evidence_information_id.not_in(copied_information),
+                    InformationVerdict.evidence_information_id.in_(copied_information)
+                    & InformationVerdict.claim_information_id.not_in(copied_information),
+                ),
+            ),
+            "information_derivation": await _count(
+                session,
+                InformationDerivation,
+                InformationDerivation.tenant_id == t,
+                or_(
+                    InformationDerivation.from_information_id.in_(copied_information)
+                    & InformationDerivation.to_information_id.not_in(copied_information),
+                    InformationDerivation.to_information_id.in_(copied_information)
+                    & InformationDerivation.from_information_id.not_in(copied_information),
                 ),
             ),
         }

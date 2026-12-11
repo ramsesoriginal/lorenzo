@@ -266,7 +266,24 @@ export {
   sameBundle,
   saveInformationBundle,
 } from './bundles';
-
+export {
+  confidenceWords,
+  type EpistemicOptions,
+  type EpistemicSection,
+  KIND_MAX,
+  normalizeKind,
+  parseConfidence,
+  renderEpistemicSection,
+} from './epistemic';
+export {
+  type LinksOptions,
+  OUTCOME_LABELS,
+  type Outcome,
+  renderLinks,
+  VERDICT_LABELS,
+  type VerdictValue,
+  verdictHeads,
+} from './links';
 export {
   type BlockItem,
   type BlockOptions,

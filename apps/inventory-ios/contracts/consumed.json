@@ -605,7 +605,7 @@
       }
     },
     "/tenants/{tenant_id}/information/{information_id}/knowers/{knower_entity_id}": {
-      "put": null
+      "put": {"anyOf": [{"$ref": "#/components/schemas/KnowerBody"}, {"type": "null"}], "title": "Body"}
     },
     "/tenants/{tenant_id}/information/{information_id}/editor": {
       "get": null

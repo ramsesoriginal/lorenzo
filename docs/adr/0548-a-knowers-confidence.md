@@ -37,3 +37,13 @@ So a player can set their own character's certainty about a GM's rumour, but can
 - The additions are additive under the OpenAPI check: an optional body, one response field, one new route.
 - Clients show confidence in the same collapsed section as the kind, empty until set. Display bands ("doubts", "suspects", "sure") are the client's words.
 - Filtering by `known_by` and confidence comes with the list filters, in a later ADR.
+
+## Addendum (2026-12-11): a player sets their character's confidence where they read the note
+
+Decided with the maintainer. A player mostly holds a GM's rumour they can only read, so a confidence offered only in the edit form would miss most of what it is for.
+
+- The "Kind and certainty" section also appears where a note is read. There the kind is shown as text, and the confidence of the reader's own character can be changed.
+- It offers only characters the reader plays that already know the note. A character that does not know it gets nothing, and no knower is added from here.
+- With one such character, the section uses that character without asking. With several, the reader picks which character first.
+- The section reads each character's row only when it is opened, one `GET …/knowers/{knower_entity_id}` per character the reader plays; a 404 means that character does not know the note.
+- Players only for now. A GM setting a confidence for any knower belongs in the note's knower list, which is a later change.
