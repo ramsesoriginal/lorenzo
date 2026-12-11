@@ -1379,7 +1379,14 @@ test('a GM records a verdict on a note, and its outcome shows where the note is 
     ok(
       w.gm.POST('/tenants/{tenant_id}/entities/{entity_id}/information', {
         params: { path: { tenant_id: w.tenant.id, entity_id: session.id } },
-        body: { title, type: 'note', is_public: true, content, locale: 'en' },
+        body: {
+          title,
+          type: 'note',
+          is_public: true,
+          content,
+          locale: 'en',
+          epistemic_kind: 'rumour',
+        },
       }),
     );
   await note('Keeper claim', 'The keeper never sleeps.');
