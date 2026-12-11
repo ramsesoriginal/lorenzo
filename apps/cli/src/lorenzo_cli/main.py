@@ -37,6 +37,9 @@ COMMANDS: dict[str, Entry] = {
         "lorenzo_cli.entry_commands", "being_app", "Read beings and their sheets, or make one."
     ),
     "character": Entry(f"{_C}catalog", "character_app", "List characters."),
+    "information": Entry(
+        f"{_C}information", "app", "Kinds, confidence, verdicts and retellings of information."
+    ),
     "pack": Entry(f"{_C}pack", "app", "Hand out an imported pack."),
     "plan": Entry(
         f"{_C}library", "app", "Work out what applying a library document would do.", "plan"

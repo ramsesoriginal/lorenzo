@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { type Browser, expect, type Page, test } from '@playwright/test';
 import { apiAs, ok, refreshTokenFor } from './support/api.ts';
 import { AUTHGEAR_URL, REFRESH_TOKEN_KEY, SITE_URL, SUBJECT_COOKIE } from './support/env.ts';
@@ -1487,6 +1488,136 @@ test('players create their own Events and Facts and contribute only their own no
   await page.context().close();
 });
 
+test('a note keeps its kind and an untouched Kind and certainty section sends none', async ({
+  browser,
+}) => {
+  const world = await buildWorld();
+  const page = await signedIn(browser, world.subject);
+  const entry = await ok(
+    world.api.POST('/tenants/{tenant_id}/entities', {
+      params: { path: { tenant_id: world.tenantId } },
+      body: { name: 'The lighthouse rumour', kinds: ['event'], parents: [] },
+    }),
+  );
+  const bodies: Record<string, unknown>[] = [];
+  page.on('request', (request) => {
+    if (/\/information(\/[^/]+)?$/.test(new URL(request.url()).pathname)) {
+      const method = request.method();
+      if (method === 'POST' || method === 'PATCH') bodies.push(request.postDataJSON() ?? {});
+    }
+  });
+  await page.goto(`/entry/?tenant=${world.tenantId}&id=${entry.id}`);
+  await page.getByRole('button', { name: 'Add note', exact: true }).click();
+  await page.getByLabel('Note title', { exact: true }).fill('Harbour talk');
+  await page.getByRole('textbox', { name: 'Text', exact: true }).fill('The keeper is a ghost.');
+  const section = page.locator('details.epistemic-section');
+  await expect(section).not.toHaveAttribute('open', '');
+  const order = await page.evaluate(() => {
+    const form = document.querySelector('form');
+    const text = form?.querySelector('textarea');
+    const details = form?.querySelector('details.epistemic-section');
+    return Boolean(
+      text && details && text.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+  expect(order).toBe(true);
+  await page.getByRole('button', { name: 'Save note', exact: true }).click();
+  await expect(page.getByText('The keeper is a ghost.', { exact: true })).toBeVisible();
+  expect(bodies.length).toBeGreaterThan(0);
+  for (const body of bodies) expect(body).not.toHaveProperty('epistemic_kind');
+
+  await page.getByRole('button', { name: 'Edit note', exact: true }).click();
+  await page.getByText('Kind and certainty', { exact: true }).click();
+  await expect(page.getByLabel('Confidence')).toHaveCount(0);
+  const axe = await new AxeBuilder({ page }).include('form').analyze();
+  // Known and outside this app: lorenzoscript-editor's "1." button is named "Numbered list".
+  const serious = axe.violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .filter(
+      (v) =>
+        !(
+          v.id === 'label-content-name-mismatch' &&
+          v.nodes.every((n) => n.target.join(' ').includes('Numbered list'))
+        ),
+    );
+  expect(serious).toEqual([]);
+  await page.getByLabel('Kind', { exact: true }).fill('rumour');
+  await page.getByRole('button', { name: 'Save note', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Edit note', exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Edit note', exact: true }).click();
+  await page.getByText('Kind and certainty', { exact: true }).click();
+  await expect(page.getByLabel('Kind', { exact: true })).toHaveValue('rumour');
+  await page.context().close();
+});
+
+test('a GM adds a verdict in Kind and certainty and the note shows it where it is read', async ({
+  browser,
+}) => {
+  const world = await buildWorld();
+  const page = await signedIn(browser, world.subject);
+  const entry = await ok(
+    world.api.POST('/tenants/{tenant_id}/entities', {
+      params: { path: { tenant_id: world.tenantId } },
+      body: { name: 'The lighthouse inquiry', kinds: ['event'], parents: [] },
+    }),
+  );
+  for (const [title, content] of [
+    ['Harbour talk', 'The keeper is a ghost.'],
+    ['Keeper seen alive', 'The keeper bought bread today.'],
+  ])
+    await ok(
+      world.api.POST('/tenants/{tenant_id}/entities/{entity_id}/information', {
+        params: { path: { tenant_id: world.tenantId, entity_id: entry.id } },
+        body: {
+          title,
+          content,
+          type: 'note',
+          locale: 'en',
+          is_public: false,
+          // A kind, so the read view shows the section to a GM who plays no character.
+          ...(title === 'Harbour talk' ? { epistemic_kind: 'rumour' } : {}),
+        },
+      }),
+    );
+  await page.goto(`/entry/?tenant=${world.tenantId}&id=${entry.id}`);
+  const card = (title: string) =>
+    page
+      .locator('article')
+      .filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+  await card('Harbour talk').getByRole('button', { name: 'Edit note', exact: true }).click();
+  const form = page.locator('form').filter({ has: page.getByLabel('Note title', { exact: true }) });
+  await form.getByText('Kind and certainty', { exact: true }).click();
+  const section = form.locator('details.epistemic-section');
+  await section.getByLabel('Verdict', { exact: true }).selectOption({ label: 'Refutes' });
+  await section
+    .getByLabel('Evidence note', { exact: true })
+    .selectOption({ label: 'Keeper seen alive' });
+  await section.getByRole('button', { name: 'Add verdict', exact: true }).click();
+  await expect(section.getByText('Verdict saved.', { exact: true })).toBeVisible();
+  await expect(section.getByText('Outcome: Refuted', { exact: true })).toBeVisible();
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+  await page.reload();
+  const read = card('Harbour talk').locator('details.epistemic-section');
+  await read.getByText('Kind and certainty', { exact: true }).click();
+  await expect(read.getByText('Outcome: Refuted', { exact: true })).toBeVisible();
+  await expect(read.getByText(/^Refutes — judged by «Keeper seen alive»/)).toBeVisible();
+  await expect(read.getByRole('button', { name: 'Add verdict', exact: true })).toHaveCount(0);
+  const axe = await new AxeBuilder({ page }).include('details.epistemic-section[open]').analyze();
+  const serious = axe.violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .filter(
+      (v) =>
+        !(
+          v.id === 'label-content-name-mismatch' &&
+          v.nodes.every((n) => n.target.join(' ').includes('Numbered list'))
+        ),
+    );
+  expect(serious).toEqual([]);
+  await page.context().close();
+});
+
 test('Event creation visibility and participant note audiences remain separate', async ({
   browser,
 }) => {
@@ -1769,4 +1900,97 @@ test('a visitor who is not signed in can still choose the appearance, from the p
   await dialog.getByRole('button', { name: 'Done' }).click();
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+});
+
+test('a player sets how sure their character is where they read a GM note it knows', async ({
+  browser,
+}) => {
+  const world = await buildWorld();
+  const tenant_id = world.tenantId;
+  const seat = (await ok(world.reader.GET('/me'))).players.find((p) => p.tenant_id === tenant_id);
+  if (!seat) throw new Error('The reader has no seat');
+  const character = await ok(
+    world.api.POST('/tenants/{tenant_id}/characters', {
+      params: { path: { tenant_id } },
+      body: { name: 'Wren', owner_player_id: seat.id, player_ids: [] },
+    }),
+  );
+  const event = await ok(
+    world.api.POST('/tenants/{tenant_id}/entities', {
+      params: { path: { tenant_id } },
+      body: { name: 'Talk at the docks', kinds: ['event'], parents: [] },
+    }),
+  );
+  await ok(
+    world.api.PUT('/tenants/{tenant_id}/entities/{entity_id}/audience', {
+      params: {
+        path: { tenant_id, entity_id: event.id },
+        header: { 'if-match': `W/"${event.updated_at}"` },
+      },
+      body: { is_public: true },
+    }),
+  );
+  async function note(title: string, content: string, isPublic: boolean) {
+    return ok(
+      world.api.POST('/tenants/{tenant_id}/entities/{entity_id}/information', {
+        params: { path: { tenant_id, entity_id: event.id } },
+        body: {
+          title,
+          type: 'note',
+          is_public: isPublic,
+          content,
+          locale: 'en',
+          epistemic_kind: 'rumour',
+        },
+      }),
+    );
+  }
+  const known = await note('Harbour whisper', 'The keeper hides a key.', false);
+  await note('Public talk', 'The beacon is lit nightly.', true);
+  await ok(
+    world.api.PUT('/tenants/{tenant_id}/information/{information_id}/knowers/{knower_entity_id}', {
+      params: {
+        path: { tenant_id, information_id: known.id, knower_entity_id: character.entity_id },
+      },
+    }),
+  );
+  // The second note is open to everyone, but Wren does not know it.
+
+  const page = await signedIn(browser, world.readerSubject);
+  await page.goto(`/entry/?tenant=${tenant_id}&id=${event.id}`);
+  const card = (title: string) =>
+    page
+      .locator('article')
+      .filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+  const whisper = card('Harbour whisper');
+  await expect(whisper.getByRole('button', { name: 'Edit note', exact: true })).toHaveCount(0);
+  const section = whisper.locator('details.epistemic-section');
+  await expect(section).not.toHaveAttribute('open', '');
+  await section.getByText('Kind and certainty', { exact: true }).click();
+  await expect(section.getByText('Kind: rumour', { exact: true })).toBeVisible();
+  const confidence = section.getByLabel('How sure Wren is');
+  await expect(confidence).toBeVisible();
+  const axe = await new AxeBuilder({ page }).include('details.epistemic-section[open]').analyze();
+  const serious = axe.violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .filter(
+      (v) =>
+        !(
+          v.id === 'label-content-name-mismatch' &&
+          v.nodes.every((n) => n.target.join(' ').includes('Numbered list'))
+        ),
+    );
+  expect(serious).toEqual([]);
+  await confidence.fill('80');
+  await section.getByRole('button', { name: 'Save how sure', exact: true }).click();
+  await expect(section.getByRole('status')).toHaveText('Saved.');
+  await page.reload();
+  await whisper.locator('details.epistemic-section').getByText('Kind and certainty').click();
+  await expect(whisper.getByLabel('How sure Wren is')).toHaveValue('80');
+
+  const talk = card('Public talk').locator('details.epistemic-section');
+  await talk.getByText('Kind and certainty', { exact: true }).click();
+  await expect(talk.getByText('Kind: rumour', { exact: true })).toBeVisible();
+  await expect(talk.getByLabel(/How sure/)).toHaveCount(0);
+  await page.context().close();
 });

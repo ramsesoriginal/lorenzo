@@ -51,6 +51,8 @@ Further rules:
 
 - A verdict that any other verdict supersedes cannot be deleted. Verdicts come off the top of the stack.
 - An `information` delete that would cascade away any verdict the caller cannot see is refused. If every verdict it would remove is visible to the caller, the delete cascades as usual.
+- Deleting an entry follows the same rule for the verdicts on all of its information rows.
+- When a manuscript join, extraction or block move puts text on a new information row, the new row gets a copy of each verdict on the source row, as claim and as evidence, with its supersession chain. The source row keeps its own verdicts.
 
 **Activity log.** Creating or deleting a verdict or a derivation writes an entry with the ids and the verdict value only ([ADR 0084](0084-activity-log-coverage-and-member-removal-notice.md)).
 
@@ -66,3 +68,13 @@ Further rules:
 - The outcome is the API's first value derived per caller from other rows' visibility. Two players can receive different, honest outcomes for the same claim.
 - A player cannot erase a GM's hidden verdicts by deleting their own note. Their delete is refused until a GM removes those verdicts.
 - Kind words and families never gain behaviour. A new verdict value needs a migration.
+
+## Addendum (2026-12-11): verdicts and retellings in the apps
+
+The apps show and edit these links in the same collapsed "Kind and certainty" section as the kind and confidence ([ADR 0548](0548-a-knowers-confidence.md), addendum of 2026-12-11).
+
+- **Reading.** When the section is opened, one `GET …/links` gives the outcome for this reader ("Unresolved", "Confirmed", "Refuted", "Partly true", "Moot", "Contested") and the verdicts and retellings the reader can see, each naming the other note by its title. Nothing is read before the section is opened.
+- **Writing.** The controls to add or remove a link appear only where the app already lets the reader edit the note, since that is the edit gate the routes check first. The API still decides; a refusal is shown as a message and changes nothing.
+- **Choosing the other note.** A picker offers the notes on the same entry, then the library-wide list newest first, narrowed by kind. There is no title search; one would need its own API change.
+- **Superseding.** When the reader can see a verdict on the claim, adding one replaces it: the new verdict supersedes the head, as the route requires.
+- **Filters.** The list filters of [ADR 0551](0551-a-tenant-wide-information-list-and-epistemic-filters.md) stay in the API and the CLI for now; no app shows them.

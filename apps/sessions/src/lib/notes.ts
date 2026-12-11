@@ -2,6 +2,7 @@ import { fill, getAppLinks } from '@lorenzo/api-client';
 import {
   type BundleReceipt,
   renderBundleEditor,
+  renderEpistemicSection,
   renderInformationPayloads,
   saveInformationBundle,
 } from '@lorenzo/information-editor';
@@ -24,8 +25,10 @@ import {
   statusLine,
   submit,
 } from './dom';
+import { myCharacters } from './knowers';
 
 type Note = Schema<'InformationOut'>;
+type Knower = { entityId: string; name: string };
 async function renderText(tenant: string, source: string) {
   const doc = parse(source);
   const slugs = [...new Set(references(doc).flatMap((r) => (r.kind === 'entity' ? [r.slug] : [])))];
@@ -65,6 +68,7 @@ function noteForm(
   cancel: () => void,
   original?: Note,
   scope: 'session' | 'scene' = 'session',
+  knowers: Knower[] = [],
 ) {
   const form = el('form', '', 'stack');
   const title = field('Note title', original?.title ?? '');
@@ -102,6 +106,15 @@ function noteForm(
       };
     },
   });
+  // The kind, and when editing, the confidence of the viewer's own characters that know the note (ADR 0548).
+  const epistemic = renderEpistemicSection({
+    client,
+    tenantId: tenant,
+    kind: original?.epistemic_kind,
+    knowers,
+    entityId: entry,
+    ...(original ? { informationId: original.id } : {}),
+  });
   const receipt: BundleReceipt = { id: original?.id ?? crypto.randomUUID() };
   const status = statusLine();
   const save = submit('Save note');
@@ -109,6 +122,7 @@ function noteForm(
     title.label,
     audience.label,
     editor.element,
+    epistemic.element,
     actions(
       save,
       button('Cancel', () => {
@@ -137,6 +151,7 @@ function noteForm(
             isPublic: audience.input.value === 'shared',
             payloads: editor.read(),
             receipt,
+            epistemicKind: epistemic.kind(),
           },
         });
         editor.destroy();
@@ -157,7 +172,9 @@ export async function notes(
   scope: 'session' | 'scene' = 'session',
   level: 2 | 4 = 2,
 ) {
-  const [data, access] = await Promise.all([
+  // `/me` was read when the page signed in and is kept for the tab (read-cache.ts), so the viewer's
+  // characters cost no request here; each one's row is read only when a section is opened (Z5, Z7).
+  const [data, access, me] = await Promise.all([
     unwrap(
       await client.GET('/tenants/{tenant_id}/entities/{entity_id}', {
         params: { path: { tenant_id: tenant, entity_id: entry } },
@@ -169,7 +186,9 @@ export async function notes(
         cache: 'no-store',
       }),
     ),
+    unwrap(await client.GET('/me')),
   ]);
+  const knowers = myCharacters(me.players, tenant);
   const host = el('div', '', 'stack');
   const add = access.can_add_notes
     ? button(
@@ -177,7 +196,15 @@ export async function notes(
         () => {
           if (host.querySelector('form')) return;
           const wrapper = card(
-            noteForm(tenant, entry, refresh, () => wrapper.root.remove(), undefined, scope),
+            noteForm(
+              tenant,
+              entry,
+              refresh,
+              () => wrapper.root.remove(),
+              undefined,
+              scope,
+              knowers,
+            ),
           );
           head.after(wrapper.root);
         },
@@ -227,6 +254,18 @@ export async function notes(
       },
     });
     body.append(content);
+    if (knowers.length || note.epistemic_kind)
+      body.append(
+        renderEpistemicSection({
+          client,
+          tenantId: tenant,
+          readOnly: true,
+          kind: note.epistemic_kind,
+          knowers,
+          informationId: note.id,
+          entityId: entry,
+        }).element,
+      );
     if (access.editable_information_ids.includes(note.id))
       body.append(
         button('Edit note', () => {
@@ -239,6 +278,7 @@ export async function notes(
               () => article.replaceChildren(...previous),
               note,
               scope,
+              knowers,
             ),
           );
           article.firstElementChild?.classList.add('card-body');
