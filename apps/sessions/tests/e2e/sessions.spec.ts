@@ -1364,3 +1364,68 @@ test('a player sets how sure their character is of a GM’s note where they read
     await page.context().close();
   }
 });
+
+test('a GM records a verdict on a note, and its outcome shows where the note is read (ADR 0549)', async ({
+  browser,
+}) => {
+  const w = await world();
+  const session = await ok(
+    w.gm.POST('/tenants/{tenant_id}/sessions', {
+      params: { path: w.path },
+      body: { name: 'Verdict session', campaign_id: w.campaign.id },
+    }),
+  );
+  const note = async (title: string, content: string) =>
+    ok(
+      w.gm.POST('/tenants/{tenant_id}/entities/{entity_id}/information', {
+        params: { path: { tenant_id: w.tenant.id, entity_id: session.id } },
+        body: { title, type: 'note', is_public: true, content, locale: 'en' },
+      }),
+    );
+  await note('Keeper claim', 'The keeper never sleeps.');
+  await note('Night watch log', 'The keeper slept from midnight to dawn.');
+  const page = await signedIn(browser, w.subject);
+  try {
+    await page.goto(`/session/?tenant=${w.tenant.id}&id=${session.id}`);
+    await showAll(page);
+    const article = (title: string) =>
+      page
+        .locator('article')
+        .filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+    await article('Keeper claim').getByRole('button', { name: 'Edit note', exact: true }).click();
+    const form = page
+      .locator('form')
+      .filter({ has: page.getByLabel('Note title', { exact: true }) });
+    const section = form.locator('details.epistemic-section');
+    await section.getByText('Kind and certainty', { exact: true }).click();
+    await section.getByLabel('Verdict', { exact: true }).selectOption({ label: 'Refutes' });
+    const evidence = section.getByLabel('Evidence note', { exact: true });
+    await expect(evidence.locator('option', { hasText: 'Night watch log' }).first()).toBeAttached();
+    await evidence.selectOption({ label: 'Night watch log' });
+    await section.getByRole('button', { name: 'Add verdict', exact: true }).click();
+    await expect(section.getByRole('status').filter({ hasText: 'Verdict saved.' })).toBeVisible();
+    await expect(section.getByText('Outcome: Refuted', { exact: true })).toBeVisible();
+    await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+    await page.reload();
+    await showAll(page);
+    const read = article('Keeper claim').locator('details.epistemic-section');
+    await read.getByText('Kind and certainty', { exact: true }).click();
+    await expect(read.getByText('Outcome: Refuted', { exact: true })).toBeVisible();
+    await expect(read.getByText(/^Refutes — judged by «Night watch log»/)).toBeVisible();
+    await expect(read.getByRole('button', { name: 'Add verdict', exact: true })).toHaveCount(0);
+    const axe = await new AxeBuilder({ page }).include('details.epistemic-section[open]').analyze();
+    const serious = axe.violations
+      .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+      .filter(
+        (v) =>
+          !(
+            v.id === 'label-content-name-mismatch' &&
+            v.nodes.every((n) => n.target.join(' ').includes('Numbered list'))
+          ),
+      );
+    expect(serious).toEqual([]);
+  } finally {
+    await page.context().close();
+  }
+});

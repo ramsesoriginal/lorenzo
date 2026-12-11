@@ -112,6 +112,7 @@ function noteForm(
     tenantId: tenant,
     kind: original?.epistemic_kind,
     knowers,
+    entityId: entry,
     ...(original ? { informationId: original.id } : {}),
   });
   const receipt: BundleReceipt = { id: original?.id ?? crypto.randomUUID() };
@@ -253,17 +254,18 @@ export async function notes(
       },
     });
     body.append(content);
-    if (knowers.length || note.epistemic_kind)
-      body.append(
-        renderEpistemicSection({
-          client,
-          tenantId: tenant,
-          readOnly: true,
-          kind: note.epistemic_kind,
-          knowers,
-          informationId: note.id,
-        }).element,
-      );
+    // Always shown: besides kind and confidence it holds the note's verdicts and retellings (ADR 0549).
+    body.append(
+      renderEpistemicSection({
+        client,
+        tenantId: tenant,
+        readOnly: true,
+        kind: note.epistemic_kind,
+        knowers,
+        informationId: note.id,
+        entityId: entry,
+      }).element,
+    );
     if (access.editable_information_ids.includes(note.id))
       body.append(
         button('Edit note', () => {
