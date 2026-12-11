@@ -27,6 +27,7 @@ import {
   statusLine,
   submit,
 } from './dom';
+import { type Knower, myCharacters, showsEpistemic } from './my-characters';
 import { withKind } from './note-kind';
 
 type Note = Schema<'InformationOut'>;
@@ -83,7 +84,13 @@ async function renderText(tenant: string, source: string) {
 }
 
 /** The form that writes or changes one note; a new note starts restricted (see the audience after saving). */
-function noteForm(tenant: string, entry: string, done: (saved: boolean) => void, original?: Note) {
+function noteForm(
+  tenant: string,
+  entry: string,
+  done: (saved: boolean) => void,
+  original?: Note,
+  knowers: Knower[] = [],
+) {
   const form = el('form', '', 'stack');
   const title = field('Note title', original?.title ?? '');
   title.input.required = true;
@@ -112,11 +119,14 @@ function noteForm(tenant: string, entry: string, done: (saved: boolean) => void,
       };
     },
   });
-  // Kind only: a note belongs to an entry, not to one knower, so no confidence here (ADR 0548).
+  // The kind, and once the note is saved the confidence of the characters the writer plays that
+  // know it (ADR 0548 and its addendum).
   const epistemic = renderEpistemicSection({
     client,
     tenantId: tenant,
     kind: original?.epistemic_kind,
+    knowers,
+    ...(original ? { informationId: original.id } : {}),
   });
   const receipt: BundleReceipt = { id: original?.id ?? crypto.randomUUID() };
   const status = statusLine();
@@ -200,6 +210,8 @@ export function notes(tenant: string, entry: string): HTMLElement {
           }),
         ),
       ]);
+      // Who the reader plays, asked only when there is a note to show it on (RFC 0029 Z5/Z7).
+      const knowers = data.information.length ? await myCharacters(tenant) : [];
       const redraw = () => void draw();
       const add = access.can_add_notes
         ? button(
@@ -254,12 +266,25 @@ export function notes(tenant: string, entry: string): HTMLElement {
           },
         });
         bodyOf.append(content);
+        // Where the note is read: its kind as text, and how sure the reader's own character is.
+        if (showsEpistemic(note.epistemic_kind, knowers))
+          bodyOf.append(
+            renderEpistemicSection({
+              client,
+              tenantId: tenant,
+              readOnly: true,
+              kind: note.epistemic_kind,
+              knowers,
+              informationId: note.id,
+            }).element,
+          );
         if (access.editable_information_ids.includes(note.id)) {
           bodyOf.append(
             actions(
               button(
                 'Edit note',
-                () => bodyOf.replaceChildren(noteForm(tenant, entry, () => redraw(), note)),
+                () =>
+                  bodyOf.replaceChildren(noteForm(tenant, entry, () => redraw(), note, knowers)),
                 { icon: 'edit' },
               ),
             ),

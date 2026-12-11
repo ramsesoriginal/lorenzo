@@ -206,3 +206,62 @@ test('a note has a collapsed kind section after its text; a kind saves and an un
   await expect(notes.getByLabel('Kind', { exact: true })).toHaveValue('rumour');
   expect(await violations(page)).toEqual([]);
 });
+
+test('a player sets how sure their character is of a GM note where they read it, and only for a note it knows', async ({
+  browser,
+}) => {
+  const w = await world();
+  const a = await w.entry('Mara Quill');
+  const b = await w.entry('Wren Ashdown');
+  const tie = await w.tie('Open friendship', a.id, b.id, true);
+  const pia = await w.being('Pia');
+  const note = (title: string, content: string) =>
+    ok(
+      w.gm.POST('/tenants/{tenant_id}/entities/{entity_id}/information', {
+        params: { path: { ...w.path, entity_id: tie.id } },
+        body: {
+          title,
+          type: 'note',
+          locale: 'en-US',
+          content,
+          is_public: true,
+          epistemic_kind: 'rumour',
+        },
+      }),
+    );
+  const known = await note('The hidden heir', 'Wren is the heir.');
+  await note('The old debt', 'Mara owes the guild.');
+  await ok(
+    w.gm.PUT('/tenants/{tenant_id}/information/{information_id}/knowers/{knower_entity_id}', {
+      params: {
+        path: { ...w.path, information_id: known.id, knower_entity_id: pia.entity_id },
+      },
+    }),
+  );
+
+  const player = await signedIn(browser, w.playerSubject);
+  await player.goto(`/relationship/?tenant=${w.tenant.id}&id=${tie.id}`);
+  const notes = player.getByRole('region', { name: 'Notes' });
+  const heir = notes.getByRole('article').filter({ hasText: 'The hidden heir' });
+  await expect(heir.getByRole('button', { name: 'Edit note' })).toHaveCount(0);
+  const section = heir.locator('details.epistemic-section');
+  await expect(section).not.toHaveAttribute('open', '');
+  await section.getByText('Kind and certainty').click();
+  await expect(section.getByText('Kind: rumour')).toBeVisible();
+  const sure = section.getByLabel('How sure Pia is', { exact: false });
+  await expect(sure).toBeVisible();
+  expect(await violations(player)).toEqual([]);
+  await sure.fill('70');
+  await section.getByRole('button', { name: 'Save how sure' }).click();
+  await expect(section.getByText('Saved.')).toBeVisible();
+
+  // A note Pia does not know shows its kind, and no confidence.
+  const debt = notes.getByRole('article').filter({ hasText: 'The old debt' });
+  await debt.getByText('Kind and certainty').click();
+  await expect(debt.getByText('Kind: rumour')).toBeVisible();
+  await expect(debt.getByText(/How sure/)).toHaveCount(0);
+
+  await player.reload();
+  await heir.getByText('Kind and certainty').click();
+  await expect(heir.getByLabel('How sure Pia is', { exact: false })).toHaveValue('70');
+});
