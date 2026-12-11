@@ -1,6 +1,7 @@
 # 0336 - Maps: the kind, its coordinate system and its placements
 
 Status: accepted with the maintainer on 2026-10-23; RFC 0048 slice 4.
+Combination rules narrowed by [ADR 0557](0557-any-kind-on-any-entry.md).
 
 ## Decision
 

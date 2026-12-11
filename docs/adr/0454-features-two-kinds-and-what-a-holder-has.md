@@ -6,6 +6,7 @@ for), [ADR 0217](0217-entity-kinds-the-routes-the-updates-and-the-publish-check.
 matrix), [ADR 0040](0040-item-instance-read-visibility.md) (who reads what a holder holds), [ADR 0218](0218-the-copyable-table-registry.md)
 (the registry) and [ADR 0437](0437-hiding-the-entries-of-a-repository-built-on-another.md) (hidden entries). Resolution does not
 change ([ADR 0037](0037-effective-stat-resolution.md), [ADR 0266](0266-stat-tie-break-by-parent-order.md)).
+Combination rules narrowed by [ADR 0557](0557-any-kind-on-any-entry.md).
 
 ## Context
 

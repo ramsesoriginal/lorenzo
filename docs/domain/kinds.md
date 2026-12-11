@@ -1,6 +1,6 @@
 # Kinds
 
-An **entry** is one thing in a library or repository; its **kind** says what it is. An entry can have several kinds at once: a sentient sword is an item and a being. Which combinations a repository can hold is checked when it is published ([RFC 0041](../rfcs/0041-entity-kinds-and-author-freedom.md), [ADR 0217](../adr/0217-entity-kinds-the-routes-the-updates-and-the-publish-check.md)). The product words are in [identity §14.3](../brand/identity.md#143-terminology).
+An **entry** is one thing in a library or repository; its **kind** says what it is. An entry can have several kinds at once: a sentient sword is an item and a being, a being turned to stone is a being and an item. The product words are in [identity §14.3](../brand/identity.md#143-terminology).
 
 | Kind | What it is | Worked on in |
 | --- | --- | --- |
@@ -23,4 +23,6 @@ An **entry** is one thing in a library or repository; its **kind** says what it 
 
 Some kinds exist only as a part of another: a calendar period (a day, month or year of a calendar, [ADR 0309](../adr/0309-calendar-periods-events-and-date-associations.md)), a recurring observance ([ADR 0310](../adr/0310-recurring-calendar-observances.md)) and a Scene appearance (a Scene inside one Session).
 
-A Location or a Map can be another kind as well, such as a Location that is also a being ([ADR 0331](../adr/0331-a-location-may-be-any-kind.md)); a Connection, a Relationship, a Social web, a Feature, a Feature instance and the manuscript kinds are each always their own kind.
+## Combining kinds
+
+Decided ([RFC 0059](../rfcs/0059-any-kind-on-any-entry.md), [ADR 0557](../adr/0557-any-kind-on-any-entry.md)); the implementation follows the RFC's slices. An entry may hold any set of kinds. Only what cannot be sound is refused: a kind without the data it needs (a Map's system, a Connection's or Relationship's two ends, an Edition's Book and the like), a Character that is not a being, an inventory item that is also a catalog item, a Fact or calendar entry as a container of physical things, and a Relationship as the end of a Relationship. A Feature instance is made only by awarding a Feature. Gaining a Fact, Event or Clock kind keeps the entry's audience, and a restricted entry that is also an item or a being is hidden whole from those outside it ([ADR 0561](../adr/0561-audience-of-a-gained-kind.md)).
