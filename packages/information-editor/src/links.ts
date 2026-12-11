@@ -53,7 +53,7 @@ export async function renderLinks(options: LinksOptions): Promise<HTMLElement> {
   lists.className = 'stack-tight';
   const status = document.createElement('p');
   status.className = 'caption';
-  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
   section.append(heading, lists);
 
   const titles = new Map<string, Promise<string>>();
@@ -379,7 +379,7 @@ function renderNotePicker(source: NoteSource, label: string) {
   more.textContent = 'More notes';
   const note = document.createElement('p');
   note.className = 'caption';
-  note.setAttribute('role', 'status');
+  note.setAttribute('aria-live', 'polite');
   element.append(kindLabel, kind, pickLabel, select, more, note);
 
   let library = document.createElement('optgroup');
