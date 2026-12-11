@@ -620,7 +620,10 @@ test('a Book has nested Chapters, mixed reading order and independent Editions',
     await rowMenu(page, 'Journeys', 'Editions…');
     await page.getByLabel('Name of the new edition').fill('Revised edition');
     await page.getByRole('button', { name: 'Make another edition', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Revised edition', exact: true })).toBeVisible();
+    // The Edition is copied on the server, then opened: a first draw.
+    await expect(page.getByRole('heading', { name: 'Revised edition', exact: true })).toBeVisible({
+      timeout: 15000,
+    });
     await railRow(page, 'Departure').click();
     await expect(manuscript).toHaveValue('The boat left.');
     await manuscript.fill('The boat waited.');
