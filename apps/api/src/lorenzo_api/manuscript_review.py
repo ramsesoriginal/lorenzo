@@ -28,11 +28,13 @@ from lorenzo_api.routers.writing import entry
 class ReviewRow(BaseModel):
     id: str
     name: str
-    field: Literal["entry", "bundle", "structure"]
+    # A restricted passage's changes are their own row. Only library Authors review updates, and an
+    # Author reads every passage (ADR 0546), so the row leaves out no one who could read it.
+    field: Literal["entry", "bundle", "structure", "passages"]
     baseline_known: bool
-    base: dict[str, Any] | None
-    local: dict[str, Any] | None
-    upstream: dict[str, Any] | None
+    base: dict[str, Any] | list[Any] | None
+    local: dict[str, Any] | list[Any] | None
+    upstream: dict[str, Any] | list[Any] | None
     state: Literal["upstream", "local", "matching", "conflict", "unknown", "removed"]
     selectable: bool = True
 
@@ -84,8 +86,13 @@ async def review(session: AsyncSession, tenant: uuid.UUID, root: uuid.UUID, user
         saved = baseline_link.manuscript_baseline or {}
         identities.update(saved.get("identities", {}))
         identities.update(saved.get("coverage_identities", {}))
+        identities.update(saved.get("passage_identities", {}))
         if "structure" in saved:
-            baseline[source_id] = {"structure": saved["structure"], "bundle": saved.get("bundle")}
+            baseline[source_id] = {
+                "structure": saved["structure"],
+                "bundle": saved.get("bundle"),
+                "passages": saved.get("passages", []),
+            }
     async with reading_repository(session, root_link.source_tenant_id) as allowed:
         if not allowed:
             raise RepositoryNotFoundError()
@@ -156,9 +163,13 @@ async def review(session: AsyncSession, tenant: uuid.UUID, root: uuid.UUID, user
                 )
             )
             continue
-        for field in ("bundle", "structure"):
+        for field in ("bundle", "structure", "passages"):
             known = field in saved
             base, own, incoming = saved.get(field), mine[field], upstream[field]
+            if field == "passages":
+                # A baseline that lists no passages had none: one saved before they were
+                # compared, or one of writing without them.
+                known, base = True, saved.get(field, [])
             if known and base == incoming:
                 continue
             if not known and own == incoming:
@@ -234,6 +245,12 @@ async def review(session: AsyncSession, tenant: uuid.UUID, root: uuid.UUID, user
                 continue
             for index, payload in enumerate((record.get("bundle") or {}).get("payloads", []), 1):
                 names[payload["id"]] = f"Writing element {index} in {record['name']}"
+            for index, passage in enumerate(record.get("passages", []), 1):
+                names[passage["id"]] = f"Passage {index} in {record['name']}"
+                for number, payload in enumerate(passage["payloads"], 1):
+                    names[payload["id"]] = (
+                        f"Element {number} of passage {index} in {record['name']}"
+                    )
     return Review(
         CompositionReview(version=version, affected_entries=affected, names=names, rows=rows),
         links,
