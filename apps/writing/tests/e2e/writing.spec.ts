@@ -3290,6 +3290,86 @@ test('the Live layout shows paragraphs formatted and opens the one clicked to wr
   }
 });
 
+test('words selected on the page, in one paragraph or across several, are typed over and deleted as one (ADR 0554)', async ({
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const { page, context } = await world(browser);
+  try {
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill(
+      'The ferryman knew every crossing, and none of them twice.\n\nHe rowed with **both** hands, slowly.\n\nThe far bank waited.\n\nNobody came.',
+    );
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await more(page, 'Show the source');
+    const blocks = page.locator('.ls-semilive-blocks > .ls-block');
+    await expect(blocks).toHaveCount(4);
+    const drag = async (from: Locator, fromWords: string, to: Locator, toWords: string) => {
+      const box = async (where: Locator, words: string) =>
+        where.evaluate((el, w) => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+            const at = t.textContent?.indexOf(w) ?? -1;
+            if (at < 0) continue;
+            const r = document.createRange();
+            r.setStart(t, at);
+            r.setEnd(t, at + 1);
+            const b = r.getBoundingClientRect();
+            return { x: b.left + 1, y: b.top + b.height / 2 };
+          }
+          throw new Error(w);
+        }, words);
+      const a = await box(from, fromWords);
+      const z = await box(to, toWords);
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      await page.mouse.move((a.x + z.x) / 2, (a.y + z.y) / 2, { steps: 4 });
+      await page.mouse.move(z.x, z.y, { steps: 4 });
+      await page.mouse.up();
+    };
+    const source = page.locator('textarea.editor-content').first();
+    // From the middle of one paragraph to the middle of the next, none of them open: Backspace
+    // takes all of it, the bold's markup too, and typing goes on where it was.
+    await drag(blocks.nth(0), 'every', blocks.nth(1), 'hands');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('X');
+    await expect(source).toHaveValue(
+      'The ferryman knew Xhands, slowly.\n\nThe far bank waited.\n\nNobody came.',
+    );
+    // From the paragraph being written on into the next one.
+    await drag(page.locator('.ls-block-open'), 'X', blocks.nth(1), 'bank');
+    // Focus stays in the text, on the paragraph that was open, so the keys reach it.
+    await expect(blocks.nth(0)).toBeFocused();
+    await page.keyboard.type('Y');
+    await expect(source).toHaveValue('The ferryman knew Ybank waited.\n\nNobody came.');
+    // Undo takes back one edit at a time.
+    await page.keyboard.press('Control+z');
+    await expect(source).toHaveValue(
+      'The ferryman knew Xhands, slowly.\n\nThe far bank waited.\n\nNobody came.',
+    );
+    // A word in a paragraph not open: a double click opens it with the word selected.
+    await page.keyboard.press('Escape');
+    await blocks
+      .nth(2)
+      .getByText('Nobody came.')
+      .dblclick({ position: { x: 5, y: 5 } });
+    await page.keyboard.type('Everybody');
+    await expect(source).toHaveValue(
+      'The ferryman knew Xhands, slowly.\n\nThe far bank waited.\n\nEverybody came.',
+    );
+    // Words dragged over in one paragraph not open: typing replaces just them.
+    await page.keyboard.press('Escape');
+    await drag(blocks.nth(1), 'far', blocks.nth(1), 'waited');
+    await page.keyboard.type('near bank ');
+    await expect(source).toHaveValue(
+      'The ferryman knew Xhands, slowly.\n\nThe near bank waited.\n\nEverybody came.',
+    );
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+  } finally {
+    await context.close();
+  }
+});
+
 test('the paragraph being written stays formatted, its markup only at the caret, and every byte kept', async ({
   browser,
 }) => {
@@ -4734,7 +4814,10 @@ test('a Scene’s note in the margin opens its card: what it is about, its title
     }
     await page.goto(`/?tenant=${tenant.id}&entry=${chapter.id}`);
     const inText = page.getByRole('group', { name: 'Scene “The crossing”, shared' });
-    await expect(inText.getByText('Across the dark water the boat moved slowly.')).toBeVisible();
+    // The first draw of the whole part: under a full parallel run it takes up to 7 seconds here.
+    await expect(inText.getByText('Across the dark water the boat moved slowly.')).toBeVisible({
+      timeout: 15000,
+    });
     const note = page.getByRole('button', { name: 'Scene, shared: details of “The crossing”' });
     const card = page.getByRole('dialog', { name: 'The crossing' });
 

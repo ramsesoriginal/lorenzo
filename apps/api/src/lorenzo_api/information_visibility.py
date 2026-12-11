@@ -44,8 +44,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import Protocol
 
-from sqlalchemy import ColumnElement, exists, false, or_, select, true, union_all
+from sqlalchemy import ColumnElement, event, exists, false, or_, select, true, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import ORMExecuteState, Session
 
 from lorenzo_api.campaign_access import (
     campaignless_holders_for,
@@ -124,6 +125,13 @@ class InformationVisibility:
     # reads through the first and not the second (ADR 0437): a hidden entry is not listed, searched
     # or opened, and its texts are still inherited.
     audience_hidden_entry_ids: frozenset[uuid.UUID] | None = None
+
+    def has_gm_sight(self, entity_id: uuid.UUID) -> bool:
+        """GM-tier sight of an entry (RFC 0029 Br3, ADR 0548): a tenant administrator, or a GM whose
+        campaigns reach it. Not a reason to read a hidden entry."""
+        return self.can_see_entry(entity_id) and (
+            self.is_admin or entity_id in self.gm_reachable_entity_ids
+        )
 
     def can_see_entry(self, entity_id: uuid.UUID) -> bool:
         return entity_id not in self.hidden_entry_ids
@@ -355,7 +363,46 @@ async def resolve_information_reader(
     )
 
 
+_MEMO = "information_visibility"
+
+
+def _forget(session: Session, *_: object) -> None:
+    session.info.pop(_MEMO, None)
+
+
+def _forget_on_write(state: ORMExecuteState) -> None:
+    if not state.is_select:
+        _forget(state.session)
+
+
+# What a user sees is worked out once per request (ADR 0556): kept on the request's session and
+# forgotten as soon as the session writes anything, so a read after a write sees the write.
+for _name in ("after_flush", "after_commit", "after_rollback", "after_soft_rollback"):
+    event.listen(Session, _name, _forget)
+event.listen(Session, "do_orm_execute", _forget_on_write)
+
+
 async def resolve_information_visibility(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    tenant_id: uuid.UUID,
+    tier: tuple[bool, bool] | None = None,
+) -> InformationVisibility:
+    """`_resolve_information_visibility`, once per session for each user, library and tier until
+    the session writes (ADR 0556)."""
+    memo: dict[object, InformationVisibility] = session.info.setdefault(_MEMO, {})
+    key = (user_id, tenant_id, tier)
+    found = memo.get(key)
+    if found is None:
+        found = await _resolve_information_visibility(
+            session, user_id=user_id, tenant_id=tenant_id, tier=tier
+        )
+        session.info.setdefault(_MEMO, {})[key] = found
+    return found
+
+
+async def _resolve_information_visibility(
     session: AsyncSession,
     *,
     user_id: uuid.UUID,
