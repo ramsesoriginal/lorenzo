@@ -295,7 +295,7 @@ test('a GM records a verdict on a note from its edit form, and it shows where th
   const notes = page.getByRole('region', { name: 'Notes' });
   const heir = notes.getByRole('article').filter({ hasText: 'The hidden heir' });
   await heir.getByRole('button', { name: 'Edit note' }).click();
-  const form = heir.locator('form');
+  const form = notes.locator('form');
   await form.locator('details.epistemic-section > summary').click();
   await form.getByLabel('Verdict', { exact: true }).selectOption({ label: 'Refutes' });
   await form.getByLabel('Evidence note').selectOption({ label: 'The birth record' });
