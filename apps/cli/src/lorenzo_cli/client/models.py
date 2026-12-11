@@ -3662,6 +3662,7 @@ class FieldModel(StrEnum):
     entry = "entry"
     bundle = "bundle"
     structure = "structure"
+    passages = "passages"
 
 
 class State7(StrEnum):
@@ -3678,9 +3679,9 @@ class ReviewRow(BaseModel):
     name: str = Field(..., title="Name")
     field: FieldModel = Field(..., title="Field")
     baseline_known: bool = Field(..., title="Baseline Known")
-    base: dict[str, Any] | None = Field(..., title="Base")
-    local: dict[str, Any] | None = Field(..., title="Local")
-    upstream: dict[str, Any] | None = Field(..., title="Upstream")
+    base: dict[str, Any] | list[Any] | None = Field(..., title="Base")
+    local: dict[str, Any] | list[Any] | None = Field(..., title="Local")
+    upstream: dict[str, Any] | list[Any] | None = Field(..., title="Upstream")
     state: State7 = Field(..., title="State")
     selectable: bool | None = Field(True, title="Selectable")
 
