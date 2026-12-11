@@ -4429,7 +4429,7 @@ class TagValueOut(BaseModel):
     value: bool | None = Field(..., title="Value")
 
 
-class Kind48(StrEnum):
+class Kind49(StrEnum):
     book = "book"
     edition = "edition"
     chapter = "chapter"
@@ -4439,7 +4439,7 @@ class Kind48(StrEnum):
 class TellingPlace(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
-    kind: Kind48 = Field(..., title="Kind")
+    kind: Kind49 = Field(..., title="Kind")
 
 
 class TemplateCellOut(BaseModel):
@@ -4496,7 +4496,7 @@ class RequiredKind(StrEnum):
     session = "session"
 
 
-class Kind49(StrEnum):
+class Kind50(StrEnum):
     stats = "stats"
     information = "information"
     held = "held"
@@ -4703,7 +4703,7 @@ class UnprovenKindOut(BaseModel):
     kinds: list[str] = Field(..., title="Kinds")
 
 
-class Kind52(StrEnum):
+class Kind53(StrEnum):
     entity = "entity"
     stat_group = "stat_group"
     stat_definition = "stat_definition"
@@ -4796,7 +4796,7 @@ class WhereaboutsOut(BaseModel):
     place: PlaceOut | None = None
 
 
-class Kind53(StrEnum):
+class Kind54(StrEnum):
     book = "book"
     edition = "edition"
     chapter = "chapter"
@@ -4816,7 +4816,7 @@ class Look2(StrEnum):
 class WritingEntry(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
-    kind: Kind53 = Field(..., title="Kind")
+    kind: Kind54 = Field(..., title="Kind")
     book_id: UUID | None = Field(None, title="Book Id")
     parent_id: UUID | None = Field(None, title="Parent Id")
     scene_id: UUID | None = Field(None, title="Scene Id")
@@ -6373,7 +6373,7 @@ class TemplateFeatureGroupOut(BaseModel):
 
 
 class TemplateSlotIn(BaseModel):
-    kind: Kind49 = Field(..., title="Kind")
+    kind: Kind50 = Field(..., title="Kind")
     label: constr(min_length=1, max_length=200) | None = Field(None, title="Label")
     stat_group_id: UUID | None = Field(None, title="Stat Group Id")
     stats: list[TemplateStatIn] | None = Field(None, max_length=200, title="Stats")
@@ -6387,7 +6387,7 @@ class TemplateSlotIn(BaseModel):
 class TemplateSlotOut(BaseModel):
     id: UUID = Field(..., title="Id")
     position: int = Field(..., title="Position")
-    kind: Kind49 = Field(..., title="Kind")
+    kind: Kind50 = Field(..., title="Kind")
     label: str | None = Field(..., title="Label")
     stat_group_id: UUID | None = Field(..., title="Stat Group Id")
     stats: list[TemplateSlotStatOut] = Field(..., title="Stats")
@@ -6398,7 +6398,7 @@ class TemplateSlotOut(BaseModel):
 
 class TemplateViewSlotOut(BaseModel):
     position: int = Field(..., title="Position")
-    kind: Kind49 = Field(..., title="Kind")
+    kind: Kind50 = Field(..., title="Kind")
     label: str | None = Field(..., title="Label")
     stats: list[TemplateStatOut] | None = Field(None, title="Stats")
     information: list[InformationOut] | None = Field(None, title="Information")
@@ -6416,7 +6416,7 @@ class TenantCreate(BaseModel):
 
 
 class UpdateActionIn(BaseModel):
-    kind: Kind52 = Field(..., title="Kind")
+    kind: Kind53 = Field(..., title="Kind")
     source_id: UUID = Field(..., title="Source Id")
     action: Action2 = Field(..., title="Action")
     keep_local: list[str] | None = Field(None, title="Keep Local")
