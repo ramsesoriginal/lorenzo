@@ -15988,6 +15988,24 @@ export interface components {
              */
             version: string;
         };
+        /**
+         * PathStep
+         * @description An entry the part is placed in, on the way up to its work (ADR 0556).
+         */
+        PathStep: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "book" | "edition" | "chapter" | "scene" | "scene_telling" | "biography" | "carrier";
+        };
         /** PayloadDescriptionOut */
         PayloadDescriptionOut: {
             /**
@@ -20657,6 +20675,11 @@ export interface components {
              * @default []
              */
             elements: components["schemas"]["Element"][];
+            /**
+             * Path
+             * @default []
+             */
+            path: components["schemas"]["PathStep"][];
             /** Version */
             version: string;
         };

@@ -102,10 +102,23 @@ class JoinedDestination(BaseModel):
     element_id: uuid.UUID
 
 
+WritingKind = Literal[
+    "book", "edition", "chapter", "scene", "scene_telling", "biography", "carrier"
+]
+
+
+class PathStep(BaseModel):
+    """An entry the part is placed in, on the way up to its work (ADR 0556)."""
+
+    id: uuid.UUID
+    name: str
+    kind: WritingKind
+
+
 class WritingEntry(BaseModel):
     id: uuid.UUID
     name: str
-    kind: Literal["book", "edition", "chapter", "scene", "scene_telling", "biography", "carrier"]
+    kind: WritingKind
     book_id: uuid.UUID | None = None
     parent_id: uuid.UUID | None = None
     scene_id: uuid.UUID | None = None
@@ -122,6 +135,9 @@ class WritingEntry(BaseModel):
     joined_destination: JoinedDestination | None = None
     editions: list[ManuscriptSummary] = []
     elements: list[Element] = []
+    # The entries it is placed in, the work's top first and its own parent last, up to the first
+    # the reader can't see: a page reads them all at once instead of one after another (ADR 0556).
+    path: list[PathStep] = []
     version: str
 
 
@@ -200,10 +216,8 @@ async def children(
     )
 
 
-async def writing_kind(
-    session: SessionDep, id: uuid.UUID
-) -> Literal["book", "edition", "chapter", "scene", "scene_telling", "biography", "carrier"]:
-    kind: Literal["book", "edition", "chapter", "scene", "scene_telling", "biography", "carrier"]
+async def writing_kind(session: SessionDep, id: uuid.UUID) -> WritingKind:
+    kind: WritingKind
     if await session.get(Carrier, id):
         kind = "carrier"
     elif await session.get(Book, id):
@@ -268,6 +282,14 @@ async def result(
         named.add(book_id)
     if redirect:
         named |= {x for x in (redirect.destination_id, redirect.child_id) if x}
+    # The way up to the work, its own parent first.
+    above: list[uuid.UUID] = []
+    up = placement.parent_entity_id if placement else None
+    while up is not None and up != id and up not in above and len(above) < 24:
+        above.append(up)
+        link = await session.get(ManuscriptPlacement, up)
+        up = link.parent_entity_id if link else None
+    named.update(above)
     names: dict[uuid.UUID, str] = {
         row.id: row.name
         for row in await session.execute(
@@ -396,7 +418,13 @@ async def result(
             destination = JoinedDestination(
                 id=redirect.destination_id, name=names[redirect.destination_id], element_id=anchor
             )
+    path: list[PathStep] = []
+    for step in above:
+        if step not in visible:
+            break
+        path.insert(0, PathStep(id=step, name=names[step], kind=await writing_kind(session, step)))
     return WritingEntry(
+        path=path,
         joined=redirect is not None,
         joined_destination=destination,
         scene_id=telling.scene_entity_id
