@@ -54,6 +54,9 @@ export function renderItemPage(options: ItemPageOptions): RenderedItemPage {
   // The being that holds the item, if any: its campaigns say what its game masters are called
   // (ADR 0294).
   let ownerId: string | null = null;
+  // The characters the viewer plays, read with the owner's check; their confidence in a note
+  // shows where it is read (ADR 0548).
+  let mine: Reader[] = [];
 
   function current(): ItemBase {
     if (!shown) throw new Error('Nothing is shown yet.');
@@ -74,6 +77,7 @@ export function renderItemPage(options: ItemPageOptions): RenderedItemPage {
       canWrite: viewerIsGm || reader !== null,
       reader,
       ownerId,
+      mine,
     });
   }
 
@@ -229,7 +233,7 @@ export function renderItemPage(options: ItemPageOptions): RenderedItemPage {
       // owns. The API still decides.
       const owner = 'owner_entity_id' in found.item ? found.item.owner_entity_id : null;
       ownerId = owner ?? null;
-      const [gm, mine] = await Promise.all([
+      const [gm, played] = await Promise.all([
         isCampaignGm(tenantId).catch(() => false),
         owner
           ? listMyCharacters(tenantId).then(
@@ -240,6 +244,7 @@ export function renderItemPage(options: ItemPageOptions): RenderedItemPage {
       ]);
 
       viewerIsGm = gm;
+      mine = played;
       reader = mine.find((character) => character.entity_id === owner) ?? null;
       showNotes();
       description.allow(gm);

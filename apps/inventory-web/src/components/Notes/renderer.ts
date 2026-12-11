@@ -5,7 +5,7 @@
 import type { Renderer } from '../../lib/descriptions';
 import { type GmWords, gmWordsOfBeing } from '../../lib/gmTitle';
 import { addKnower } from '../../lib/information';
-import { renderInformation } from '../Information/renderer';
+import { type Knower, renderInformation } from '../Information/renderer';
 
 // A character that can be told something: the one that owns the item, if the viewer plays it.
 export type Reader = { entity_id: string; name: string };
@@ -21,7 +21,18 @@ export type NotesOptions = {
 // Who reads: `canWrite` says the viewer may add, edit and delete notes, `reader` who a private
 // note is also for, `ownerId` the being that holds the item, whose campaigns say what their game
 // masters are called (ADR 0294); null when nobody holds it.
-export type NotesViewer = { canWrite: boolean; reader: Reader | null; ownerId: string | null };
+// `mine` is every character the viewer plays: each that knows a note may say how sure it is
+// (ADR 0548, addendum of 2026-12-11).
+export type NotesViewer = {
+  canWrite: boolean;
+  reader: Reader | null;
+  ownerId: string | null;
+  mine: Reader[];
+};
+
+// The viewer's characters as the epistemic section takes them.
+export const knowersOf = (mine: Reader[]): Knower[] =>
+  mine.map((character) => ({ entityId: character.entity_id, name: character.name }));
 
 export type RenderedNotes = {
   // Shows the notes of `entityId`, replacing what was shown.
@@ -54,7 +65,7 @@ export function renderNotes(root: HTMLElement, options: NotesOptions): RenderedN
       information.prefetch(entityId, ['note']);
     },
 
-    async load(entityId, { canWrite, reader, ownerId }) {
+    async load(entityId, { canWrite, reader, ownerId, mine }) {
       const turn = ++latest;
       const words = await gmWordsOfBeing(tenantId, ownerId);
 
@@ -71,6 +82,7 @@ export function renderNotes(root: HTMLElement, options: NotesOptions): RenderedN
         visibilityNote: privateTo(reader, words),
         describe: (info) => (info.is_public ? 'Everyone can read this' : 'Private'),
         rowHeading: options.rowHeading,
+        knowers: knowersOf(mine),
         // A private note needs its reader; one that was private already has one.
         afterSave: async (saved, before) => {
           if (saved.isPublic || !reader || (before && !before.is_public)) return;

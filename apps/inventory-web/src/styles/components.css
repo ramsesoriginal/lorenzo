@@ -881,3 +881,11 @@ dialog.unpack-dialog {
     grid-auto-rows: minmax(0, 1fr);
   }
 }
+
+/* A note's "Kind and certainty" (ADR 0548): its summary is a full-size touch target. */
+.epistemic-section > summary {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--target-min);
+  cursor: pointer;
+}
