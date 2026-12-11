@@ -185,6 +185,8 @@ class ReviewEntry(BaseModel):
     number: str | None = None
     id: uuid.UUID
     name: str
+    # Whether a telling's name is printed above its text where it is told (ADR 0552).
+    shows_title: bool = True
     elements: list[ReviewElement]
 
 
@@ -252,6 +254,15 @@ async def read_review(
             .order_by(Payload.order, Payload.id)
         )
     )
+    untitled = set(
+        await session.scalars(
+            select(SceneTelling.entity_id).where(
+                SceneTelling.tenant_id == tenant_id,
+                SceneTelling.entity_id.in_(reachable),
+                SceneTelling.shows_title.is_(False),
+            )
+        )
+    )
     # Read picture metadata without loading protected bytes into the JSON response.
     from lorenzo_api.models import PayloadPicture
 
@@ -299,6 +310,7 @@ async def read_review(
             ReviewEntry(
                 id=item.id,
                 name=item.name,
+                shows_title=item.id not in untitled,
                 number=numbers.get(item.id),
                 contents=visible_contents(edition_id, item.id, presentation, contents),
                 elements=elements,

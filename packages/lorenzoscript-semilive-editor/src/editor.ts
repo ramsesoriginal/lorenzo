@@ -24,6 +24,11 @@ export type LiveOptions = EditorOptions & {
    * (the default), or all of it, in a text area holding the block's source.
    */
   markup?: 'caret' | 'paragraph';
+  /**
+   * Named styles (ADR 0553), by class: a class block of one of these, `{{.name` … `}}`, opens on
+   * the text inside it, its two lines kept out of sight, and carries the style's label.
+   */
+  styles?: Readonly<Record<string, string>>;
 };
 type Options = LiveOptions;
 
@@ -42,7 +47,7 @@ const HEADING_LEVEL = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
 const HISTORY_TITLES = { undo: 'Undo', redo: 'Redo' } as const;
 
 export function createEditor(options: Options): LiveEditor {
-  const { textarea, toolbar = DEFAULT_TOOLBAR, markup = 'caret' } = options;
+  const { textarea, toolbar = DEFAULT_TOOLBAR, markup = 'caret', styles = {} } = options;
   const toHtml = options.render ?? ((source: string) => renderScript(parse(source)));
   const doc = textarea.ownerDocument;
   const make = <K extends keyof HTMLElementTagNameMap>(
@@ -76,9 +81,14 @@ export function createEditor(options: Options): LiveEditor {
   let segments: Segment[] = segmentsOf(source);
   /** The open block, as an index into `segments`, and the field it is written in. */
   let active: { index: number; field: Field } | null = null;
+  /** The style a block has, when it is a class block of a named style. */
+  const styleOf = (seg: Segment) =>
+    seg.wrap && Object.hasOwn(styles, seg.wrap.name) ? seg.wrap : undefined;
+  /** What of a block is written when it is open: the inside of a styled block, else all of it. */
+  const span = (seg: Segment): { from: number; to: number; type: string } => styleOf(seg) ?? seg;
   /** Whether a block opens as the formatted field: prose, where the browser can run it. */
   const formats = (seg: Segment) =>
-    markup === 'caret' && PROSE.has(seg.type) && canFormat(doc.defaultView);
+    markup === 'caret' && PROSE.has(span(seg).type) && canFormat(doc.defaultView);
   let afterEscape = false;
   let groupTimer: ReturnType<typeof setTimeout> | undefined;
   let grouping = false;
@@ -151,16 +161,25 @@ export function createEditor(options: Options): LiveEditor {
     const seg = segments[active.index];
     if (!seg) return;
     const { text } = active.field.read();
-    if (text === source.slice(seg.from, seg.to)) return syncCaret();
+    const own = span(seg);
+    if (text === source.slice(own.from, own.to)) return syncCaret();
     remember();
-    write(source.slice(0, seg.from) + text + source.slice(seg.to));
-    const delta = text.length - (seg.to - seg.from);
-    seg.to += delta;
-    for (const later of segments.slice(active.index + 1)) {
-      later.from += delta;
-      later.to += delta;
-    }
+    write(source.slice(0, own.from) + text + source.slice(own.to));
+    const delta = text.length - (own.to - own.from);
+    own.to += delta;
+    if (own !== seg) seg.to += delta;
+    for (const later of segments.slice(active.index + 1)) shift(later, delta);
     syncCaret();
+  }
+
+  /** Move a block, and the inside of a styled one, by `delta` characters. */
+  function shift(seg: Segment, delta: number) {
+    seg.from += delta;
+    seg.to += delta;
+    if (seg.wrap) {
+      seg.wrap.from += delta;
+      seg.wrap.to += delta;
+    }
   }
 
   /** Let the original text area say where the caret is, as the app reading it expects. */
@@ -169,7 +188,8 @@ export function createEditor(options: Options): LiveEditor {
     const seg = segments[active.index];
     if (!seg) return;
     const { start, end } = active.field.read();
-    textarea.setSelectionRange(seg.from + start, seg.from + end);
+    const { from } = span(seg);
+    textarea.setSelectionRange(from + start, from + end);
   }
 
   const sizeToText = (field: HTMLTextAreaElement) => {
@@ -236,13 +256,21 @@ export function createEditor(options: Options): LiveEditor {
       if (seg.type === 'definition' && index !== active?.index) {
         return; // Definitions show where they are used.
       }
+      const style = styleOf(seg);
+      const label: Record<string, string> = style
+        ? { 'data-style': styles[style.name] ?? style.name }
+        : {};
       if (active && active.index === index) {
-        const text = source.slice(seg.from, seg.to);
-        const level = seg.type === 'heading' ? HEADING_LEVEL.exec(text)?.[1]?.length : undefined;
+        const own = span(seg);
+        const text = source.slice(own.from, own.to);
+        const level = own.type === 'heading' ? HEADING_LEVEL.exec(text)?.[1]?.length : undefined;
         const field = formats(seg) ? proseField(text, !!level) : sourceField(text);
         active.field = field;
         shown = field;
-        const holder = make('div', 'ls-block ls-block-open', { 'data-index': String(index) });
+        const holder = make('div', 'ls-block ls-block-open', {
+          'data-index': String(index),
+          ...label,
+        });
         // A heading being written still looks like one.
         if (level && field.element.localName !== 'textarea') {
           const h = make(`h${level}` as 'h1');
@@ -252,7 +280,11 @@ export function createEditor(options: Options): LiveEditor {
         nodes.push(holder);
         return;
       }
-      const host = make('div', 'ls-block', { 'data-index': String(index), tabindex: '0' });
+      const host = make('div', 'ls-block', {
+        'data-index': String(index),
+        tabindex: '0',
+        ...label,
+      });
       void paintBlock(host, seg);
       nodes.push(host);
     });
@@ -369,8 +401,9 @@ export function createEditor(options: Options): LiveEditor {
     const seg = segments[index];
     if (!seg) return;
     remember();
-    const at = seg.from + a;
-    write(`${source.slice(0, at)}\n\n${source.slice(seg.from + z)}`);
+    const { from } = span(seg);
+    const at = from + a;
+    write(`${source.slice(0, at)}\n\n${source.slice(from + z)}`);
     openAt(at + 2);
   }
 
@@ -401,7 +434,7 @@ export function createEditor(options: Options): LiveEditor {
     active = null;
     segments = segmentsOf(source);
     const index = segments.findIndex((s) => s.type !== 'definition' && s.from <= at && at <= s.to);
-    if (index >= 0) open(index, at - (segments[index] as Segment).from);
+    if (index >= 0) open(index, at - span(segments[index] as Segment).from);
     else paint();
   }
 
@@ -434,7 +467,8 @@ export function createEditor(options: Options): LiveEditor {
     if (found < 0) found = Math.min(index, segments.length - 1);
     const seg = segments[found];
     if (!seg) return;
-    const length = seg.to - seg.from;
+    const own = span(seg);
+    const length = own.to - own.from;
     const at =
       where === 'start' ? 0 : where === 'end' ? length : Math.min(length, Math.max(0, where));
     active = { index: found, field: undefined as unknown as Field };
@@ -448,10 +482,7 @@ export function createEditor(options: Options): LiveEditor {
     write(`${source.slice(0, seg.to)}\n\n${source.slice(seg.to)}`);
     const from = seg.to + 2;
     segments.splice(index + 1, 0, { from, to: from, type: 'paragraph' });
-    for (const later of segments.slice(index + 2)) {
-      later.from += 2;
-      later.to += 2;
-    }
+    for (const later of segments.slice(index + 2)) shift(later, 2);
     active = { index: index + 1, field: undefined as unknown as Field };
     paint(0);
   }
@@ -493,7 +524,9 @@ export function createEditor(options: Options): LiveEditor {
     const next = other === null ? undefined : segments[other];
     if (!own || own.type === 'definition' || !next) return false;
     const [first, second] = by < 0 ? [next, own] : [own, next];
-    const caret = active?.index === index ? active.field.read().start : null;
+    // The caret, from the start of the whole block, which may begin with a style's line.
+    const caret =
+      active?.index === index ? active.field.read().start + (span(own).from - own.from) : null;
     remember();
     grouping = false;
     const a = source.slice(first.from, first.to);
@@ -550,7 +583,8 @@ export function createEditor(options: Options): LiveEditor {
     const index = Number(block.dataset.index);
     const seg = segments[index];
     if (!seg) return;
-    const own = source.slice(seg.from, seg.to);
+    const { from, to } = span(seg);
+    const own = source.slice(from, to);
     const hit = point(e.clientX, e.clientY);
     const at =
       hit && hit.node.nodeType === 3
@@ -643,9 +677,9 @@ export function createEditor(options: Options): LiveEditor {
       if (active) active.field.focus();
       else addBlockAtEnd();
     },
-    select(start) {
+    select(start, end) {
       // The text may have been set from outside: the caret goes in the block that holds `start`,
-      // or at the end of the one before it.
+      // or at the end of the one before it. An `end` in the same block selects up to it.
       source = textarea.value;
       active = null;
       segments = segmentsOf(source);
@@ -653,9 +687,17 @@ export function createEditor(options: Options): LiveEditor {
       let index = -1;
       for (const [i, seg] of segments.entries())
         if (seg.type !== 'definition' && seg.from <= at) index = i;
-      const seg = segments[index];
-      if (!seg) return addBlockAtEnd();
-      open(index, Math.min(at, seg.to) - seg.from);
+      const whole = segments[index];
+      if (!whole) return addBlockAtEnd();
+      // In a styled block, a place on one of its two lines is at the nearer end of its inside.
+      const seg = span(whole);
+      const place = Math.min(Math.max(at, seg.from), seg.to);
+      open(index, place - seg.from);
+      const opened = active as { field: Field } | null;
+      if (end === undefined || end <= place || end > seg.to || !opened) return;
+      const { text } = opened.field.read();
+      opened.field.write({ text, start: place - seg.from, end: end - seg.from });
+      syncCaret();
     },
     apply(action) {
       if (!active) addBlockAtEnd();
