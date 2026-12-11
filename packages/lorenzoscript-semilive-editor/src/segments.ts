@@ -75,3 +75,31 @@ export function caretInSource(source: string, nodeText: string, offset: number, 
   }
   return Math.round(Math.min(1, Math.max(0, share)) * source.length);
 }
+
+const SPACE = /\s/;
+/** How far ahead a shown character is looked for: past a link's address, not into the next one. */
+const REACH = 400;
+
+/**
+ * Where in a block's source a place in its rendered text is, `rendered` being that text up to
+ * the place, without what the renderer adds (footnote numbers, the notes). The shown characters
+ * are found in the source in order, so markup between them is stepped over; a character the
+ * source does not have near, or white space where it has none, leaves the place where it was.
+ * Exact for anything without markup, and at the right word with it.
+ */
+export function placeInSource(source: string, rendered: string): number {
+  let at = 0;
+  for (const ch of rendered) at = stepInSource(source, at, ch);
+  return at;
+}
+
+/** One shown character on from `at`, as `placeInSource` steps. */
+export function stepInSource(source: string, at: number, ch: string): number {
+  if (SPACE.test(ch)) {
+    let k = at;
+    while (k < source.length && k - at < 8 && !SPACE.test(source[k] as string)) k++;
+    return k < source.length && SPACE.test(source[k] as string) ? k + 1 : at;
+  }
+  const k = source.indexOf(ch, at);
+  return k >= 0 && k - at <= REACH ? k + 1 : at;
+}

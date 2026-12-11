@@ -164,3 +164,71 @@ async def test_shared_telling_does_not_reveal_hidden_source_or_grant_campaign_po
         assert read.json()["elements"] == []
     finally:
         await world.clean_up()
+
+
+async def test_a_scene_lists_where_it_is_told(
+    raw_client: AsyncClient, fake_jwks_server: FakeJwksServer
+) -> None:
+    """ADR 0555: each telling, whose text it has, its viewpoint and the parts it stands in."""
+    world = await make_world(raw_client, fake_jwks_server)
+    try:
+        actor = world.author
+        base = f"/tenants/{world.tenant_id}"
+        scene = (await actor.post(base + "/scenes", json={"name": "The crossing"})).json()["id"]
+        url = base + f"/writing/scenes/{scene}/tellings"
+        assert (await actor.get(url)).json() == []
+        bio = (
+            await actor.post(base + "/writing/biographies", json={"name": "The ferryman"})
+        ).json()
+        tell = base + "/writing/tellings"
+        in_edition = (await actor.post(tell, json={"name": "At dawn", "scene_id": scene})).json()
+        in_chapter = (
+            await actor.post(
+                tell, json={"name": "By night", "scene_id": scene, "viewpoint_id": bio["id"]}
+            )
+        ).json()
+        loose = (await actor.post(tell, json={"name": "Unplaced", "scene_id": scene})).json()
+        made = await raw_client.post(
+            base + f"/writing/tellings/{loose['id']}/independent",
+            headers={**actor.headers, "If-Match": loose["version"]},
+        )
+        assert made.status_code == 200, made.text
+        book = (await actor.post(base + "/writing/books", json={"name": "Journeys"})).json()
+        edition = book["editions"][0]["id"]
+        chapter = (await actor.post(base + "/writing/chapters", json={"name": "Night"})).json()
+
+        async def compose(id: str, elements: list[str]) -> None:
+            outline = (await actor.get(base + f"/writing/entries/{id}")).json()
+            put = await raw_client.put(
+                base + f"/writing/entries/{id}/composition",
+                headers={**actor.headers, "If-Match": outline["version"]},
+                json={"elements": elements},
+            )
+            assert put.status_code == 200, put.text
+
+        await compose(chapter["id"], [in_chapter["id"]])
+        await compose(edition, [in_edition["id"], chapter["id"]])
+
+        listed = await actor.get(url)
+        assert listed.status_code == 200, listed.text
+        by_name = {t["name"]: t for t in listed.json()}
+        assert list(by_name) == ["At dawn", "By night", "Unplaced"]
+        assert [(p["name"], p["kind"]) for p in by_name["At dawn"]["within"]] == [
+            ("Journeys", "book"),
+            ("Journeys", "edition"),
+        ]
+        assert [(p["name"], p["kind"]) for p in by_name["By night"]["within"]] == [
+            ("Journeys", "book"),
+            ("Journeys", "edition"),
+            ("Night", "chapter"),
+        ]
+        assert by_name["By night"]["viewpoint"] == {"id": bio["id"], "name": "The ferryman"}
+        assert not by_name["By night"]["own_text"]
+        assert by_name["Unplaced"]["within"] == []
+        assert by_name["Unplaced"]["own_text"]
+        # Someone who can't see the Scene learns nothing of it.
+        assert (await world.outsider.get(url)).status_code == 404
+        unknown = base + f"/writing/scenes/{uuid.uuid4()}/tellings"
+        assert (await actor.get(unknown)).status_code == 404
+    finally:
+        await world.clean_up()

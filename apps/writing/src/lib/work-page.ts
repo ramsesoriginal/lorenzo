@@ -24,6 +24,7 @@ import { reviewAddress } from './review';
 import { settingsPlace } from './settings-place';
 import { choiceOf, openShare, readWorkShare, restoreReaders, type WorkShare } from './share';
 import { readersInWords } from './share-words';
+import { freshly, instantly, onRefreshed } from './shared-read';
 import { rememberWork, takeFresh } from './shelf-list';
 import { readWorkTexts, type TextChange, writeTexts } from './work-texts';
 
@@ -47,6 +48,9 @@ export type Mounted = {
   focusMode(): void;
   /** Show the source, or formatted again (Ctrl+/). */
   source(): void;
+  /** Whether the writer is writing in it now: typing not saved yet, or the caret in a text. A
+   * part is not drawn again under them (ADR 0556). */
+  busy?(): boolean;
   /** Draw History and compare for the part into `host` (RFC 0058 M13); `leave` closes it. */
   history(host: HTMLElement, leave: () => void): Promise<void>;
   /** The part's texts as they are on the page now, unsaved typing included. */
@@ -61,6 +65,8 @@ export type { DraftPayload };
 export type PageHooks = {
   /** Read the outline and the part again, in place, then put focus at `place`. */
   refresh(place?: FocusPlace | null): Promise<void>;
+  /** The part's outline changed and the part shows it already: the rail reads it again. */
+  outlined(): void;
   /** Open another part of the work. */
   open(id: string): void;
   /** Say that a change was made on the server, with Undo when it can be taken back (ADR 0540). */
@@ -589,6 +595,7 @@ export async function workPage(
     rail?.current(node);
     const hooks: PageHooks = {
       refresh: (focus) => refresh(focus),
+      outlined: () => void loadRail().catch(() => {}),
       open: (id) => void open(id),
       done: (title, undo, focus) => done(title, undo, focus),
       step: (step) => record(step),
@@ -654,10 +661,23 @@ export async function workPage(
   };
 
   /** Read the outline and the part again, in place, and put focus at `focus`. */
-  const refresh = (focus: FocusPlace | null = keeper.current()) =>
-    keeper.around(async () => {
+  const refresh = (focus: FocusPlace | null = keeper.current()) => {
+    freshly();
+    return keeper.around(async () => {
       await Promise.all([loadRail(), draw()]);
     }, focus);
+  };
+  // A part opened again is drawn from what was read before, at once, and each read is made again
+  // behind it: when one answers otherwise, the part is drawn again, unless the writer is writing
+  // in it, or something is open over it (ADR 0556).
+  let again: ReturnType<typeof setTimeout> | undefined;
+  onRefreshed(() => {
+    clearTimeout(again);
+    again = setTimeout(() => {
+      if (!mounted || mounted.busy?.() || over || place) return;
+      void refresh().catch(() => {});
+    }, 120);
+  });
 
   // One history for the page's lifetime, typing and structure in the order they happened (ADR 0540).
   const steps = pageHistory();
@@ -866,6 +886,8 @@ export async function workPage(
     )
       history.pushState({ node, mode, place }, '', address() + hash);
     const focus = how.focus === 'page' || how.focus === undefined ? null : how.focus;
+    // Saved first, then drawn from what is kept (ADR 0556).
+    instantly();
     await keeper.around(async () => {
       await draw();
       if (was.node !== node && !wide.matches && railOpen) toggleRail(false, false);

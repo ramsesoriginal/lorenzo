@@ -102,10 +102,23 @@ class JoinedDestination(BaseModel):
     element_id: uuid.UUID
 
 
+WritingKind = Literal[
+    "book", "edition", "chapter", "scene", "scene_telling", "biography", "carrier"
+]
+
+
+class PathStep(BaseModel):
+    """An entry the part is placed in, on the way up to its work (ADR 0556)."""
+
+    id: uuid.UUID
+    name: str
+    kind: WritingKind
+
+
 class WritingEntry(BaseModel):
     id: uuid.UUID
     name: str
-    kind: Literal["book", "edition", "chapter", "scene", "scene_telling", "biography", "carrier"]
+    kind: WritingKind
     book_id: uuid.UUID | None = None
     parent_id: uuid.UUID | None = None
     scene_id: uuid.UUID | None = None
@@ -122,6 +135,9 @@ class WritingEntry(BaseModel):
     joined_destination: JoinedDestination | None = None
     editions: list[ManuscriptSummary] = []
     elements: list[Element] = []
+    # The entries it is placed in, the work's top first and its own parent last, up to the first
+    # the reader can't see: a page reads them all at once instead of one after another (ADR 0556).
+    path: list[PathStep] = []
     version: str
 
 
@@ -200,10 +216,8 @@ async def children(
     )
 
 
-async def writing_kind(
-    session: SessionDep, id: uuid.UUID
-) -> Literal["book", "edition", "chapter", "scene", "scene_telling", "biography", "carrier"]:
-    kind: Literal["book", "edition", "chapter", "scene", "scene_telling", "biography", "carrier"]
+async def writing_kind(session: SessionDep, id: uuid.UUID) -> WritingKind:
+    kind: WritingKind
     if await session.get(Carrier, id):
         kind = "carrier"
     elif await session.get(Book, id):
@@ -252,14 +266,41 @@ async def result(
     vis = await resolve_information_visibility(session, tenant_id=tenant_id, user_id=user.id)
     info, payloads = await manuscript_payloads(session, tenant_id, id)
     links = await children(session, tenant_id, id)
-    visible = set(
-        await session.scalars(
-            select(Entity.id).where(
-                Entity.tenant_id == tenant_id, visible_entry_clause(vis, Entity.id)
+    telling = await session.get(SceneTelling, id)
+    edition = await session.get(Edition, id)
+    book_id = id if kind == "book" else edition.book_entity_id if edition else None
+    placement = await session.get(ManuscriptPlacement, id)
+    redirect = await session.get(ManuscriptRedirect, id)
+    # Which of the entries this outline names the reader sees, and their names: those, not the
+    # library's (ADR 0556).
+    named = {link.child_entity_id for link in links} | {id}
+    if telling:
+        named |= {x for x in (telling.scene_entity_id, telling.viewpoint_entity_id) if x}
+    if placement:
+        named.add(placement.parent_entity_id)
+    if book_id:
+        named.add(book_id)
+    if redirect:
+        named |= {x for x in (redirect.destination_id, redirect.child_id) if x}
+    # The way up to the work, its own parent first.
+    above: list[uuid.UUID] = []
+    up = placement.parent_entity_id if placement else None
+    while up is not None and up != id and up not in above and len(above) < 24:
+        above.append(up)
+        link = await session.get(ManuscriptPlacement, up)
+        up = link.parent_entity_id if link else None
+    named.update(above)
+    names: dict[uuid.UUID, str] = {
+        row.id: row.name
+        for row in await session.execute(
+            select(Entity.id, Entity.name).where(
+                Entity.tenant_id == tenant_id,
+                Entity.id.in_(named),
+                visible_entry_clause(vis, Entity.id),
             )
         )
-    )
-    telling = await session.get(SceneTelling, id)
+    }
+    visible = set(names)
     look_row = await session.get(ManuscriptLook, id)
     look = look_row.look if look_row else "plain"
     source_id = telling.scene_entity_id if telling and telling.uses_scene_manuscript else id
@@ -294,7 +335,10 @@ async def result(
 
     telling_ids = set(
         await session.scalars(
-            select(SceneTelling.entity_id).where(SceneTelling.tenant_id == tenant_id)
+            select(SceneTelling.entity_id).where(
+                SceneTelling.tenant_id == tenant_id,
+                SceneTelling.entity_id.in_([link.child_entity_id for link in links]),
+            )
         )
     )
 
@@ -327,16 +371,12 @@ async def result(
     add_links(None)
     for el in elements:
         if el.kind not in {"payload", "passage"}:
-            child = await session.get(Entity, el.id)
-            assert child is not None
-            el.name = child.name
+            el.name = names[el.id]
     if kind == "carrier":
         from lorenzo_api.routers.carriers import covered_elements
 
         elements = await covered_elements(session, tenant_id, id, user, elements)
         version = 'W/"' + hashlib.sha256((version + repr(elements)).encode()).hexdigest() + '"'
-    edition = await session.get(Edition, id)
-    book_id = id if kind == "book" else edition.book_entity_id if edition else None
     editions = []
     if book_id and book_id in visible:
         editions = [
@@ -344,14 +384,16 @@ async def result(
             for e in await session.scalars(
                 select(Entity)
                 .join(Edition, Edition.entity_id == Entity.id)
-                .where(Edition.book_entity_id == book_id, Entity.id.in_(visible))
+                .where(
+                    Edition.book_entity_id == book_id,
+                    Entity.tenant_id == tenant_id,
+                    visible_entry_clause(vis, Entity.id),
+                )
                 .order_by(Entity.created_at, Entity.id)
             )
         ]
     response.headers["ETag"] = version
     response.headers["Cache-Control"] = "private, no-store"
-    placement = await session.get(ManuscriptPlacement, id)
-    redirect = await session.get(ManuscriptRedirect, id)
     destination = None
     if (
         redirect
@@ -373,10 +415,16 @@ async def result(
             if child_link and child_link.parent_entity_id == redirect.destination_id:
                 anchor = redirect.child_id
         if anchor:
-            target = await session.get(Entity, redirect.destination_id)
-            assert target is not None
-            destination = JoinedDestination(id=target.id, name=target.name, element_id=anchor)
+            destination = JoinedDestination(
+                id=redirect.destination_id, name=names[redirect.destination_id], element_id=anchor
+            )
+    path: list[PathStep] = []
+    for step in above:
+        if step not in visible:
+            break
+        path.insert(0, PathStep(id=step, name=names[step], kind=await writing_kind(session, step)))
     return WritingEntry(
+        path=path,
         joined=redirect is not None,
         joined_destination=destination,
         scene_id=telling.scene_entity_id
@@ -988,3 +1036,95 @@ async def list_biographies(
         params=params,
     )
     return page
+
+
+class TellingPlace(BaseModel):
+    id: uuid.UUID
+    name: str
+    kind: Literal["book", "edition", "chapter", "scene_telling"]
+
+
+class SceneTellingSummary(BaseModel):
+    """Where a Scene is told (ADR 0555): a telling, whose text it has, and the work it is in."""
+
+    id: uuid.UUID
+    name: str
+    # Its own text, made independent; else it reads the Scene's manuscript.
+    own_text: bool
+    viewpoint: ManuscriptSummary | None = None
+    # The parts it stands in, the outermost first: a Book, its Edition, the Chapters. Only parts
+    # the reader can see are named; the list stops below one they can't.
+    within: list[TellingPlace] = []
+
+
+@router.get("/scenes/{scene_id}/tellings")
+async def scene_tellings(
+    tenant_id: uuid.UUID,
+    scene_id: uuid.UUID,
+    response: Response,
+    session: SessionDep,
+    user: CurrentUser,
+) -> list[SceneTellingSummary]:
+    """The tellings of a Scene the reader can see, each with where it stands (ADR 0555)."""
+    await require_tenant_participant(session, tenant_id=tenant_id, user=user)
+    await require_visible_entry(session, tenant_id=tenant_id, entity_id=scene_id, user_id=user.id)
+    if await session.get(Scene, scene_id) is None:
+        raise EntityNotFoundError(detail="No such Scene in this library.")
+    vis = await resolve_information_visibility(session, tenant_id=tenant_id, user_id=user.id)
+    response.headers["Cache-Control"] = "private, no-store"
+    rows = (
+        await session.execute(
+            select(SceneTelling, Entity.name)
+            .join(Entity, Entity.id == SceneTelling.entity_id)
+            .where(
+                SceneTelling.tenant_id == tenant_id,
+                SceneTelling.scene_entity_id == scene_id,
+                visible_entry_clause(vis, Entity.id),
+            )
+            .order_by(Entity.name, Entity.id)
+        )
+    ).all()
+
+    async def place(id: uuid.UUID) -> TellingPlace | None:
+        entity = await session.get(Entity, id)
+        if entity is None or entity.tenant_id != tenant_id or not vis.can_see_entry(id):
+            return None
+        kind = await writing_kind(session, id)
+        if kind not in ("book", "edition", "chapter", "scene_telling"):
+            return None
+        return TellingPlace(id=id, name=entity.name, kind=kind)
+
+    out: list[SceneTellingSummary] = []
+    for telling, name in rows:
+        within: list[TellingPlace] = []
+        seen = {telling.entity_id}
+        child = telling.entity_id
+        while (link := await session.get(ManuscriptPlacement, child)) is not None:
+            parent = link.parent_entity_id
+            found = None if parent in seen else await place(parent)
+            if found is None:
+                break
+            seen.add(parent)
+            within.insert(0, found)
+            child = parent
+        # An Edition's Book stands around it.
+        edition = await session.get(Edition, child) if within else None
+        if edition is not None and (book := await place(edition.book_entity_id)) is not None:
+            within.insert(0, book)
+        viewpoint = None
+        if telling.viewpoint_entity_id is not None and vis.can_see_entry(
+            telling.viewpoint_entity_id
+        ):
+            being = await session.get(Entity, telling.viewpoint_entity_id)
+            if being is not None:
+                viewpoint = ManuscriptSummary(id=being.id, name=being.name)
+        out.append(
+            SceneTellingSummary(
+                id=telling.entity_id,
+                name=name,
+                own_text=not telling.uses_scene_manuscript,
+                viewpoint=viewpoint,
+                within=within,
+            )
+        )
+    return out
