@@ -3083,6 +3083,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/writing/entries/{id}/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change Look
+         * @description How Read and print show an Edition, or a Chapter or Scene that stands alone (ADR 0553).
+         *     Plain removes the setting.
+         */
+        put: operations["change_look"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/writing/biographies": {
         parameters: {
             query?: never;
@@ -13978,6 +13999,14 @@ export interface components {
             /** Map Count */
             map_count?: number | null;
         };
+        /** Look */
+        Look: {
+            /**
+             * Look
+             * @enum {string}
+             */
+            look: "plain" | "book" | "tome" | "scroll";
+        };
         /**
          * MadePrivateOut
          * @description `DELETE .../public`: how many libraries' own grants were revoked.
@@ -20606,6 +20635,12 @@ export interface components {
              * @default true
              */
             shows_title: boolean;
+            /**
+             * Look
+             * @default plain
+             * @enum {string}
+             */
+            look: "plain" | "book" | "tome" | "scroll";
             /**
              * Joined
              * @default false
@@ -32092,6 +32127,78 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Title"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingEntry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    change_look: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+            };
+            path: {
+                tenant_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Look"];
             };
         };
         responses: {

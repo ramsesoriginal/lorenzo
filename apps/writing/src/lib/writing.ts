@@ -84,6 +84,15 @@ import {
   savedLayout,
   savedMarkup,
 } from './shelf-list';
+import {
+  STYLE_LABELS,
+  STYLES,
+  type StyleName,
+  styleLabel,
+  styleOfBlock,
+  styleTarget,
+  withStyle,
+} from './styles';
 import { draftCount } from './word-count';
 import { type Mounted, type PageHooks, pageCommands, readAddress, workPage } from './work-page';
 import { writingDetails } from './writing-details';
@@ -496,7 +505,7 @@ async function manuscript(
   // The listeners of this part, which go with it when the page opens another (ADR 0536).
   const off = new AbortController();
 
-  const exports = exportControls(tenant, entry);
+  const exports = exportControls(tenant, entry, false, () => page.look());
   const details = element('details');
   details.append(element('summary', 'Details'));
   const worldDetails = element('div', '', 'stack-tight');
@@ -1331,6 +1340,59 @@ async function manuscript(
     });
   };
 
+  /**
+   * "Style…" of the grip's block (ADR 0553): formatted, the paragraph the grip stands beside; in
+   * Source, the whole text. A second menu lists Plain and the six styles, the one in use checked,
+   * and choosing one is one edit of the text, with Undo.
+   */
+  const styleItems = (anchor: HTMLElement): BlockItem[] => {
+    const part = anchor.closest<HTMLElement>('[data-payload]');
+    const payload = part?.dataset.payload;
+    const text = part?.querySelector<HTMLTextAreaElement>('textarea.editor-content');
+    if (!part || !payload || !text || !textOf(payload)) return [];
+    const live = lives.has(text);
+    const grip = part.dataset.gripIndex;
+    // Formatted, the paragraph the grip stands beside, else the one the caret is in.
+    const target = () => {
+      const spans = segmentsOf(text.value);
+      if (!live) return styleTarget(spans);
+      const caret = text.selectionStart;
+      const index = grip
+        ? Number(grip)
+        : spans.findIndex((s) => s.type !== 'definition' && s.from <= caret && caret <= s.to);
+      return styleTarget(spans, Math.max(0, index));
+    };
+    const found = target();
+    if (!found) return [];
+    const choose = (style: StyleName | null) => {
+      const seg = target();
+      if (!seg || styleOfBlock(seg) === style) return;
+      const made = withStyle(text.value, seg, style);
+      restoreTexts(
+        [{ payload, text: made.text, caret: made.caret }],
+        `Style: ${styleLabel(style)}`,
+      );
+    };
+    return [
+      {
+        label: 'Style…',
+        group: 'Make',
+        run: () => {
+          const current = styleOfBlock(found);
+          openMenu(
+            anchor,
+            [null, ...STYLES.map((s) => s.name)].map((style) => ({
+              label: styleLabel(style),
+              checked: style === current,
+              run: () => choose(style),
+            })),
+            { label: 'Style', sprite: `${BRANDING_CSS_URL}/icons.svg` },
+          );
+        },
+      },
+    ];
+  };
+
   /** Stand the grip beside the paragraph under the pointer, or the one written in. */
   const gripBeside = (target: EventTarget | null) => {
     const block = target instanceof Element ? target.closest<HTMLElement>('.ls-block') : null;
@@ -1436,6 +1498,8 @@ async function manuscript(
       // Mentions are links to their entries, which open the entry's card (ADR 0536).
       render: (source) => renderWithMentions(tenant, source, entry),
       markup,
+      // A block in a named style shows its label, its two lines out of sight (ADR 0553).
+      styles: STYLE_LABELS,
     });
 
     controls.set(text, control);
@@ -1519,7 +1583,11 @@ async function manuscript(
               )
             : openMenu(
                 anchor,
-                groupedMenu(paragraphMoves(anchor, items).filter((i) => !i.disabled)),
+                groupedMenu(
+                  [...paragraphMoves(anchor, items), ...styleItems(anchor)].filter(
+                    (i) => !i.disabled,
+                  ),
+                ),
                 { label: 'Block options', sprite: `${BRANDING_CSS_URL}/icons.svg` },
               ),
         extraItems: (payload, caret) => [

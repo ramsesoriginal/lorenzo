@@ -1,7 +1,9 @@
 // A Word file as LorenzoScript text (ADR 0523): headings, paragraphs, bold, italic, links, lists,
 // quotes, code, tables and footnotes. What Word keeps beyond that (pictures, comments, tracked
-// changes, layout) is not read, and the author is told what was left out.
+// changes, layout) is not read, and the author is told what was left out. A paragraph in one of
+// the named styles (ADR 0553) comes back inside that style's class block, `{{.name` … `}}`.
 import { strFromU8, unzipSync } from 'fflate';
+import { type StyleName, styleOfWord } from '../styles';
 import type { Imported } from './markdown';
 import { elementsOf, firstOf, parseXml, type XmlElement } from './xml';
 
@@ -185,6 +187,8 @@ export function fromDocx(fileName: string, bytes: Uint8Array): DocxImport {
     kind: 'text' | 'heading' | 'bullet' | 'number' | 'quote' | 'code';
     level: number;
     md: string;
+    /** The named style the paragraph is in, whose class block it goes back into. */
+    wrap?: StyleName;
   };
   const blocks: Block[] = [];
   const body = firstOf(parseXml(documentXml), 'w:body');
@@ -198,6 +202,20 @@ export function fromDocx(fileName: string, bytes: Uint8Array): DocxImport {
     const md = renderRuns(runs, inTable)
       .replace(/\n/g, inTable ? ' ' : '  \n')
       .trim();
+    const named = inTable ? null : (styleOfWord(style) ?? styleOfWord(styleId));
+    if (named) {
+      // A heading inside a styled block keeps the block's style and has an outline level.
+      const outline = props ? firstOf(props, 'w:outlineLvl')?.attrs['w:val'] : undefined;
+      const level = Number(outline);
+      if (outline !== undefined && level >= 0 && level < 9) {
+        const words = renderRuns(runs.map((run) => ({ ...run, bold: false, italic: false })))
+          .replace(/\n/g, ' ')
+          .trim();
+        return words
+          ? { kind: 'heading', level: Math.min(level + 1, 6), md: words, wrap: named }
+          : null;
+      }
+    }
     const heading = /^(?:heading|überschrift|titre)\s*(\d)$/.exec(style);
     if (heading || style === 'title') {
       const level = style === 'title' ? 1 : Math.min(Number(heading?.[1] ?? 1), 6);
@@ -211,8 +229,12 @@ export function fromDocx(fileName: string, bytes: Uint8Array): DocxImport {
     const numId = numbering ? firstOf(numbering, 'w:numId')?.attrs['w:val'] : undefined;
     if (numId && numId !== '0') {
       const level = Number(firstOf(numbering as XmlElement, 'w:ilvl')?.attrs['w:val'] ?? 0);
-      return { kind: ordered.get(numId) ? 'number' : 'bullet', level: Math.min(level, 8), md };
+      const kind = ordered.get(numId) ? 'number' : 'bullet';
+      return named
+        ? { kind, level: Math.min(level, 8), md, wrap: named }
+        : { kind, level: Math.min(level, 8), md };
     }
+    if (named) return { kind: 'text', level: 0, md, wrap: named };
     if (/list bullet/.test(style)) return { kind: 'bullet', level: 0, md };
     if (/list number/.test(style)) return { kind: 'number', level: 0, md };
     if (/quote/.test(style)) return { kind: 'quote', level: 0, md };
@@ -267,47 +289,63 @@ export function fromDocx(fileName: string, bytes: Uint8Array): DocxImport {
   let title = '';
   const first = blocks.findIndex((block) => block.kind === 'text' || block.kind === 'heading');
   const firstBlock = blocks[first];
-  if (firstBlock && firstBlock.kind === 'heading' && firstBlock.level === 1) {
+  if (firstBlock && firstBlock.kind === 'heading' && firstBlock.level === 1 && !firstBlock.wrap) {
     title = firstBlock.md;
     blocks.splice(first, 1);
   }
 
-  const out: string[] = [];
-  let index = 0;
-  while (index < blocks.length) {
-    const block = blocks[index] as Block;
-    if (block.kind === 'heading') {
-      out.push(`${'#'.repeat(block.level)} ${withNotes(block.md)}`);
-      index += 1;
-    } else if (block.kind === 'bullet' || block.kind === 'number') {
-      const lines: string[] = [];
-      while (index < blocks.length) {
-        const item = blocks[index] as Block;
-        if (item.kind !== 'bullet' && item.kind !== 'number') break;
-        lines.push(
-          `${'  '.repeat(item.level)}${item.kind === 'number' ? '1.' : '-'} ${withNotes(item.md).replace(/\n/g, `\n${'  '.repeat(item.level + 1)}`)}`,
-        );
+  /** Blocks of one style, or of none, as Markdown, one string a block. */
+  const render = (list: Block[]): string[] => {
+    const out: string[] = [];
+    let index = 0;
+    while (index < list.length) {
+      const block = list[index] as Block;
+      if (block.kind === 'heading') {
+        out.push(`${'#'.repeat(block.level)} ${withNotes(block.md)}`);
+        index += 1;
+      } else if (block.kind === 'bullet' || block.kind === 'number') {
+        const lines: string[] = [];
+        while (index < list.length) {
+          const item = list[index] as Block;
+          if (item.kind !== 'bullet' && item.kind !== 'number') break;
+          lines.push(
+            `${'  '.repeat(item.level)}${item.kind === 'number' ? '1.' : '-'} ${withNotes(item.md).replace(/\n/g, `\n${'  '.repeat(item.level + 1)}`)}`,
+          );
+          index += 1;
+        }
+        out.push(lines.join('\n'));
+      } else if (block.kind === 'quote') {
+        const lines: string[] = [];
+        while (index < list.length && (list[index] as Block).kind === 'quote') {
+          lines.push(`> ${withNotes((list[index] as Block).md)}`);
+          index += 1;
+        }
+        out.push(lines.join('\n>\n'));
+      } else if (block.kind === 'code') {
+        const lines: string[] = [];
+        while (index < list.length && (list[index] as Block).kind === 'code') {
+          lines.push((list[index] as Block).md);
+          index += 1;
+        }
+        out.push(`\`\`\`\n${lines.join('\n')}\n\`\`\``);
+      } else {
+        out.push(withNotes(block.md));
         index += 1;
       }
-      out.push(lines.join('\n'));
-    } else if (block.kind === 'quote') {
-      const lines: string[] = [];
-      while (index < blocks.length && (blocks[index] as Block).kind === 'quote') {
-        lines.push(`> ${withNotes((blocks[index] as Block).md)}`);
-        index += 1;
-      }
-      out.push(lines.join('\n>\n'));
-    } else if (block.kind === 'code') {
-      const lines: string[] = [];
-      while (index < blocks.length && (blocks[index] as Block).kind === 'code') {
-        lines.push((blocks[index] as Block).md);
-        index += 1;
-      }
-      out.push(`\`\`\`\n${lines.join('\n')}\n\`\`\``);
-    } else {
-      out.push(withNotes(block.md));
-      index += 1;
     }
+    return out;
+  };
+
+  // Paragraphs in one named style, one after another, go back into one class block.
+  const out: string[] = [];
+  let at = 0;
+  while (at < blocks.length) {
+    const wrap = (blocks[at] as Block).wrap;
+    let end = at + 1;
+    while (end < blocks.length && (blocks[end] as Block).wrap === wrap) end += 1;
+    const inner = render(blocks.slice(at, end));
+    out.push(...(wrap ? [`{{.${wrap}\n${inner.join('\n\n')}\n}}`] : inner));
+    at = end;
   }
   for (const [number, id] of order.entries())
     out.push(`[^${number + 1}]: ${footnoteText.get(id) ?? ''}`);

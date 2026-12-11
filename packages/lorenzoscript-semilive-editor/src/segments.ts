@@ -8,7 +8,30 @@ export type Segment = {
   to: number;
   /** The block's type, or `definition` for a footnote or abbreviation definition. */
   type: string;
+  /**
+   * A class block of one class, `{{.name` … `}}` (ADR 0553): its class, and the text between its
+   * two lines, with that text's type (`paragraph` or `heading` when it is one, else `div`).
+   */
+  wrap?: { name: string; from: number; to: number; type: string };
 };
+
+const WRAP_OPEN = /^ {0,3}\{\{\.([A-Za-z][\w-]*)[ \t]*$/;
+const WRAP_CLOSE = /^ {0,3}\}\}[ \t]*$/;
+
+/** The class and the inside of a class block of one class, or nothing. */
+function wrapOf(source: string, from: number, to: number): Segment['wrap'] {
+  const text = source.slice(from, to);
+  const lines = text.split('\n');
+  const first = lines[0] ?? '';
+  const last = lines.at(-1) ?? '';
+  const name = WRAP_OPEN.exec(first)?.[1];
+  if (!name || lines.length < 3 || !WRAP_CLOSE.test(last)) return undefined;
+  const inside = { from: from + first.length + 1, to: to - last.length - 1 };
+  const ranges = blockRanges(source.slice(inside.from, inside.to));
+  const own = ranges.length === 1 ? ranges[0]?.type : undefined;
+  const type = own === 'paragraph' || own === 'heading' ? own : 'div';
+  return { name, ...inside, type };
+}
 
 /** The blocks of a source, with their character spans. */
 export function segmentsOf(source: string): Segment[] {
@@ -21,11 +44,10 @@ export function segmentsOf(source: string): Segment[] {
   }
   return blockRanges(source).map((range) => {
     const last = lines[range.end - 1] ?? '';
-    return {
-      from: starts[range.start] ?? 0,
-      to: (starts[range.end - 1] ?? 0) + last.length,
-      type: range.type,
-    };
+    const from = starts[range.start] ?? 0;
+    const to = (starts[range.end - 1] ?? 0) + last.length;
+    const wrap = range.type === 'div' ? wrapOf(source, from, to) : undefined;
+    return { from, to, type: range.type, ...(wrap && { wrap }) };
   });
 }
 

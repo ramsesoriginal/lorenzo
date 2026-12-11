@@ -1548,6 +1548,15 @@ class _Planner:
                         "settings": settings,
                     }
                 )
+        for source_id, look in c.manuscript_looks.items():
+            if copies("entity", source_id):
+                self.rows["manuscript_look"].append(
+                    {
+                        "entity_id": self.local["entity"][source_id],
+                        "tenant_id": tenant_id,
+                        "look": look,
+                    }
+                )
         for source_id, settings in c.manuscript_numbering.items():
             if copies("entity", source_id):
                 self.rows["manuscript_numbering"].append(

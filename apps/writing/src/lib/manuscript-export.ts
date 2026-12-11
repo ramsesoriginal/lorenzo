@@ -6,6 +6,7 @@ import { contentsNavigation } from './contents';
 import { toDocx } from './formats/docx-export';
 import { exportParts } from './formats/export-parts';
 import { fileStem, toMarkdown } from './formats/markdown';
+import type { Look } from './look-sheet';
 
 const node = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '') => {
   const el = document.createElement(tag);
@@ -215,7 +216,16 @@ export async function printExport(snapshot: ExportSnapshot, active = () => true)
   }
 }
 
-export function exportControls(tenant: string, id: string, review = false) {
+/**
+ * The Export button and its dialog. `look` gives the work's look when Word is asked for, so the
+ * file has its typefaces (ADR 0553); Markdown leaves the look out.
+ */
+export function exportControls(
+  tenant: string,
+  id: string,
+  review = false,
+  look: () => Look | Promise<Look> = () => 'plain',
+) {
   // Export is a dialog opened from a button (ADR 0494, W6); the panel inside is what it always was.
   const host = node('div');
   const open = node('button', 'Export');
@@ -302,9 +312,11 @@ export function exportControls(tenant: string, id: string, review = false) {
   });
   const word = action('Download Word', async () => {
     if (!snapshot) return;
+    const style = await look();
+    if (!snapshot) return;
     const name = snapshot.entries.find((entry) => entry.id === snapshot?.root_id)?.name ?? '';
     const url = URL.createObjectURL(
-      new Blob([toDocx(exportParts(snapshot)).slice().buffer as ArrayBuffer], {
+      new Blob([toDocx(exportParts(snapshot), { look: style }).slice().buffer as ArrayBuffer], {
         type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       }),
     );
