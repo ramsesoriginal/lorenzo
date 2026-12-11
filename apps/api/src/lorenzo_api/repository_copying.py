@@ -1353,6 +1353,19 @@ class _Planner:
             )
             baseline["structure"] = record["structure"]
             baseline["coverage_identities"] = {}
+            if record["passages"]:
+                # Its restricted passages, and which copied passage and block is which (ADR 0546).
+                baseline["passages"] = record["passages"]
+                held = {uuid.UUID(passage["id"]) for passage in record["passages"]}
+                baseline["passage_identities"] = {
+                    str(local_information[info_id]): str(info_id)
+                    for info_id in held
+                    if info_id in local_information
+                } | {
+                    str(local_payloads[payload_id]): str(payload_id)
+                    for payload_id, payload in c.payloads.items()
+                    if payload.information_id in held and payload_id in local_payloads
+                }
         for link in self.rows["link_entity"]:
             if link["source_tenant_id"] == repository_id:
                 link["manuscript_baseline"] = manuscript_baselines.get(link["source_id"])

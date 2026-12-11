@@ -18197,21 +18197,21 @@ export interface components {
              * Field
              * @enum {string}
              */
-            field: "entry" | "bundle" | "structure";
+            field: "entry" | "bundle" | "structure" | "passages";
             /** Baseline Known */
             baseline_known: boolean;
             /** Base */
             base: {
                 [key: string]: unknown;
-            } | null;
+            } | unknown[] | null;
             /** Local */
             local: {
                 [key: string]: unknown;
-            } | null;
+            } | unknown[] | null;
             /** Upstream */
             upstream: {
                 [key: string]: unknown;
-            } | null;
+            } | unknown[] | null;
             /**
              * State
              * @enum {string}

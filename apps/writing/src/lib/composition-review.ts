@@ -17,8 +17,38 @@ const record = (value: unknown): Value =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Value) : {};
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
+function describeBlocks(row: Value): string[] {
+  return list(row.payloads).map((item) => {
+    const payload = record(item);
+    const fields = record(payload.fields);
+    if (payload.kind === 'description') return String(fields.content ?? '');
+    if (payload.kind === 'picture') return `Picture · ${fields.file_type ?? 'image'}`;
+    if (payload.kind === 'document') return `Attachment · ${fields.filename ?? 'document'}`;
+    return String(fields.value ?? 'Number');
+  });
+}
+
+// An entry's restricted passages (ADR 0546): each one's place and its text. Their readers are
+// never compared: an update keeps the ones chosen here, and a new passage starts with none.
+function describePassages(value: unknown[], names: Record<string, string>): string {
+  if (!value.length) return 'No restricted passages';
+  return value
+    .map((item) => {
+      const passage = record(item);
+      const place = passage.before
+        ? `Before ${names[String(passage.before)] ?? 'Writing element'}`
+        : 'At the end';
+      return [
+        `${names[String(passage.id)] ?? 'Restricted passage'} · ${place}`,
+        ...describeBlocks(passage),
+      ].join('\n\n');
+    })
+    .join('\n\n');
+}
+
 function describeComposition(value: unknown, names: Record<string, string>): string {
   if (value === null || value === undefined) return 'Not present';
+  if (Array.isArray(value)) return describePassages(value, names);
   const row = record(value);
   const name = (id: unknown) => names[String(id)] ?? 'Writing element';
   if ('bundle' in row) {
@@ -26,20 +56,11 @@ function describeComposition(value: unknown, names: Record<string, string>): str
       String(row.name),
       describeComposition(row.bundle, names),
       describeComposition(row.structure, names),
+      ...(list(row.passages).length ? [describePassages(list(row.passages), names)] : []),
     ].join('\n\n');
   }
   if ('payloads' in row) {
-    return [
-      String(row.title ?? 'Writing'),
-      ...list(row.payloads).map((item) => {
-        const payload = record(item);
-        const fields = record(payload.fields);
-        if (payload.kind === 'description') return String(fields.content ?? '');
-        if (payload.kind === 'picture') return `Picture · ${fields.file_type ?? 'image'}`;
-        if (payload.kind === 'document') return `Attachment · ${fields.filename ?? 'document'}`;
-        return String(fields.value ?? 'Number');
-      }),
-    ].join('\n\n');
+    return [String(row.title ?? 'Writing'), ...describeBlocks(row)].join('\n\n');
   }
   const lines: string[] = [];
   if (row.book) lines.push(`Edition of ${name(row.book)}`);
@@ -106,6 +127,13 @@ function describeComposition(value: unknown, names: Record<string, string>): str
   return lines.join('\n') || 'No additional structure';
 }
 
+const fieldLabels = {
+  bundle: 'Writing',
+  entry: 'Entry',
+  structure: 'Composition',
+  passages: 'Restricted passages',
+} as const;
+
 export function compositionReview(tenant: string, id: string, apply?: ApplyRepositoryUpdate) {
   // Updates are a dialog opened from a button (ADR 0494, W6); the panel inside is what it was.
   const host = node('div');
@@ -154,7 +182,7 @@ export function compositionReview(tenant: string, id: string, apply?: ApplyRepos
         renderReview(
           comparison.rows.map((row) => ({
             id: row.id,
-            label: `${row.name} — ${row.field === 'bundle' ? 'Writing' : row.field === 'entry' ? 'Entry' : 'Composition'}`,
+            label: `${row.name} — ${fieldLabels[row.field]}`,
             note:
               row.state === 'removed'
                 ? 'Removed from the repository. Your writing is retained.'
