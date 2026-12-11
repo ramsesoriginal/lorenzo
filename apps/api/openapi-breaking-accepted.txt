@@ -1424,3 +1424,8 @@ GET /tenants/{tenant_id}/writing/reviews/{id}/export added the new `passage` enu
 POST /tenants/{tenant_id}/writing/tellings added the new `passage` enum value to the `elements/items/kind` response property for the response status `201`
 POST /tenants/{tenant_id}/writing/tellings/{id}/independent added the new `passage` enum value to the `elements/items/kind` response property for the response status `200`
 PUT /tenants/{tenant_id}/writing/tellings/{id}/viewpoint added the new `passage` enum value to the `elements/items/kind` response property for the response status `200`
+# ADR 0546 (#1513): a repository update can carry a work's restricted passages, as the field `passages` whose values are lists.
+GET /tenants/{tenant_id}/writing/entries/{id}/repository-updates added the new `passages` enum value to the `rows/items/field` response property for the response status `200`
+GET /tenants/{tenant_id}/writing/entries/{id}/repository-updates response property `rows/items/base` list-of-types was widened by adding types `array` to media type `application/json` of response `200`
+GET /tenants/{tenant_id}/writing/entries/{id}/repository-updates response property `rows/items/local` list-of-types was widened by adding types `array` to media type `application/json` of response `200`
+GET /tenants/{tenant_id}/writing/entries/{id}/repository-updates response property `rows/items/upstream` list-of-types was widened by adding types `array` to media type `application/json` of response `200`

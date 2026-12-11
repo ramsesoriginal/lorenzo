@@ -162,7 +162,7 @@ def test_confidence_travels_in_release_documents() -> None:
     assert rd.decode(document, files).knowledge_confidence == {(info, knower): 75}
 
     older = {k: v for k, v in document.items() if k != "knowledge_confidence"}
-    assert rd.decode(older, files, format=51).knowledge_confidence == {}
+    assert rd.decode(older, files, format=53).knowledge_confidence == {}
 
 
 async def test_a_copy_of_a_repository_keeps_each_knowers_confidence(
