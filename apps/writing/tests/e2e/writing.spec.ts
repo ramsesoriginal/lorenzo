@@ -4543,6 +4543,8 @@ test('a part opened before shows at once, and as the server has it once read aga
     await expect(page.getByText('One words.').first()).toBeVisible({ timeout: 15000 });
     await railRow(page, 'Two').click();
     await expect(title('Two')).toBeVisible({ timeout: 15000 });
+    // Past the moment within which a read asked again shares the answer, and is not read again.
+    await page.waitForTimeout(2100);
 
     // Changed elsewhere meanwhile, and every read of the API held: One shows at once, as it was.
     const path = { tenant_id: tenant.id };
