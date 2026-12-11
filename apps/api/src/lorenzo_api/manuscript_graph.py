@@ -4,8 +4,10 @@ import uuid
 from collections import defaultdict, deque
 from typing import Any
 
-from lorenzo_api.manuscript_comparison import bundle
+from lorenzo_api.manuscript_comparison import bundle, payload_snapshot
 from lorenzo_api.repository_content import Content
+
+PASSAGE = "manuscript_passage"
 
 WRITING_KINDS = {"book", "edition", "chapter", "scene", "scene_telling", "carrier"}
 
@@ -15,6 +17,8 @@ def source_identities(content: Content) -> dict[str, str]:
     identities = {str(id): str(content.links.entity.get(id, id)) for id in content.entities}
     identities.update({str(id): str(id) for id in content.payloads})
     identities.update({str(id): str(id) for id in content.carrier_coverage})
+    # A restricted passage is compared by its own identity, as a payload is (ADR 0546).
+    identities.update({str(id): str(id) for id in content.manuscript_passages})
     return identities
 
 
@@ -29,15 +33,36 @@ def snapshots(
 
     manuscripts: dict[uuid.UUID, Content] = {}
     owners = {}
+    # A restricted passage: its title, its place and its blocks, without its readers (ADR 0546).
+    passages: dict[uuid.UUID, list[dict[str, Any]]] = defaultdict(list)
+    passage_blocks: dict[uuid.UUID, list[dict[str, Any]]] = {}
     for info_id, info in content.information.items():
         if info.type == "manuscript":
             grouped = Content(tenant_id=content.tenant_id)
             grouped.information[info_id] = info
             manuscripts[info.entity_id] = grouped
             owners[info_id] = info.entity_id
+        elif info.type == PASSAGE and info_id in content.manuscript_passages:
+            place = content.manuscript_passages[info_id]
+            passage_blocks[info_id] = []
+            passages[info.entity_id].append(
+                {
+                    "id": identity(info_id),
+                    "title": info.title,
+                    "before": identity(place["before"]),
+                    "position": place["position"],
+                    "payloads": passage_blocks[info_id],
+                }
+            )
     for payload_id, payload in content.payloads.items():
         if payload.information_id in owners:
             manuscripts[owners[payload.information_id]].payloads[payload_id] = payload
+        elif payload.information_id in passage_blocks:
+            passage_blocks[payload.information_id].append(
+                payload_snapshot(payload, identity(payload_id))
+            )
+    for blocks in passage_blocks.values():
+        blocks.sort(key=lambda p: (p["order"], p["id"]))
     coverage_by_carrier: dict[uuid.UUID, list[tuple[uuid.UUID, dict[str, Any]]]] = defaultdict(list)
     for coverage_id, covered in content.carrier_coverage.items():
         coverage_by_carrier[covered["carrier"]].append((coverage_id, covered))
@@ -47,7 +72,7 @@ def snapshots(
         if id in content.writing_biographies:
             kinds = kinds | {"biography"}
         own = bundle(manuscripts[id], id, identities) if id in manuscripts else None
-        if not kinds and own is None:
+        if not kinds and own is None and not passages[id]:
             continue
         telling = content.tellings.get(id)
         placement = content.manuscript_placements.get(id)
@@ -73,6 +98,9 @@ def snapshots(
                     "scene": identity(telling["scene"]),
                     "viewpoint": identity(telling["viewpoint"]),
                     "shared": telling["shared"],
+                    # Only when it is off, so that what was compared before ADR 0552 compares
+                    # the same.
+                    **({} if telling.get("titled", True) else {"titled": False}),
                 }
                 if telling
                 else None,
@@ -89,9 +117,25 @@ def snapshots(
                 "coverage": coverage,
                 "numbering": content.manuscript_numbering.get(id),
                 "contents": content.manuscript_contents.get(id),
+                # Only when it isn't Plain, so that what was compared before ADR 0553 compares
+                # the same.
+                **(
+                    {"look": content.manuscript_looks[id]} if id in content.manuscript_looks else {}
+                ),
             },
+            "passages": sorted(passages[id], key=lambda row: (row["position"], row["id"])),
         }
     return result
+
+
+def passage_owners(graph: dict[str, dict[str, Any]]) -> dict[str, str]:
+    """Each passage's block -> the passage that holds it."""
+    return {
+        block["id"]: passage["id"]
+        for record in graph.values()
+        for passage in record.get("passages", [])
+        for block in passage["payloads"]
+    }
 
 
 def references(record: dict[str, Any]) -> set[str]:
@@ -138,6 +182,7 @@ def connected(root: str, *graphs: dict[str, dict[str, Any]]) -> set[str]:
 def validate(graph: dict[str, dict[str, Any]], external: set[str]) -> None:
     """Reject incoherent mixed choices before any SQL mutation."""
     owners: dict[str, str] = {}
+    held: set[str] = set()
     for id, record in graph.items():
         orders = set()
         for payload in (record.get("bundle") or {}).get("payloads", []):
@@ -145,6 +190,22 @@ def validate(graph: dict[str, dict[str, Any]], external: set[str]) -> None:
                 raise ValueError("Each stable element needs one owner and one position.")
             owners[payload["id"]] = id
             orders.add(payload["order"])
+    for id, record in graph.items():
+        for passage in record.get("passages", []):
+            if passage["id"] in held:
+                raise ValueError("Each passage belongs to one entry.")
+            held.add(passage["id"])
+            orders = set()
+            for payload in passage["payloads"]:
+                if payload["id"] in owners or payload["id"] in held or payload["order"] in orders:
+                    raise ValueError("Each stable element needs one owner and one position.")
+                held.add(payload["id"])
+                orders.add(payload["order"])
+            if passage["before"] and owners.get(passage["before"]) != id:
+                raise ValueError(
+                    "A passage needs its place in its own entry's writing. Choose the matching "
+                    "writing change too."
+                )
     available = set(graph) | set(owners) | external
     parents = {}
     for id, record in graph.items():

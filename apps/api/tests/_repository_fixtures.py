@@ -76,6 +76,7 @@ from lorenzo_api.models import (
     Location,
     LocationPart,
     ManuscriptContents,
+    ManuscriptLook,
     ManuscriptNumbering,
     ManuscriptPassage,
     ManuscriptPlacement,
@@ -848,6 +849,7 @@ async def seed_every_content_table(
     session.add(
         ManuscriptNumbering(entity_id=edition.id, tenant_id=tenant_id, settings={"enabled": True})
     )
+    session.add(ManuscriptLook(entity_id=edition.id, tenant_id=tenant_id, look="tome"))
     await session.flush()
     session.add(
         ManuscriptPlacement(
