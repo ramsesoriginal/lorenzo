@@ -42,8 +42,10 @@ import {
   showsLock,
   visibleOrder,
 } from '../../lib/notes';
+import { readCertainty } from '../../lib/readCertainty';
 import { say } from '../../lib/statusLine';
 import { cloneTemplate, requiredIn } from '../../lib/template';
+import type { ViewerCharacter } from '../../lib/viewerCharacters';
 import { type AudienceFieldOptions, renderAudienceField } from '../AudienceField/renderer';
 
 export type BeingNotesOptions = {
@@ -55,6 +57,8 @@ export type BeingNotesOptions = {
   // Whether the being is an entry of a repository: a note that is Everyone's goes with every copy of
   // it, so it shows a lock, and `Make GM only` to take it back (RFC 0038 section 5, ADR 0293).
   inRepository?: boolean;
+  // The characters the viewer plays: each that knows a note may say how sure it is (ADR 0548).
+  characters?: readonly ViewerCharacter[];
   // After any save, reorder or delete.
   onChanged?: () => void;
 };
@@ -80,6 +84,7 @@ export function renderBeingNotes(
   options: BeingNotesOptions,
 ): RenderedBeingNotes {
   const { tenantId, beingId } = options;
+  const characters = options.characters ?? [];
   const list = required<HTMLUListElement>(root, '[data-list]');
   const empty = required<HTMLElement>(root, '[data-empty]');
   const addMount = required<HTMLElement>(root, '[data-add-mount]');
@@ -213,6 +218,11 @@ export function renderBeingNotes(
     author.hidden = !info.created_by_name;
     author.textContent = info.created_by_name ?? '';
 
+    // Kind and certainty, as read: after the text, collapsed (ADR 0548, addendum of 2026-12-11).
+    const certainty = readCertainty(tenantId, info, characters);
+
+    if (certainty) author.after(certainty);
+
     // Everyone's text in a repository: said, with one click to take it back for whoever may write.
     const lock = required<HTMLElement>(item, '[data-lock]');
     const makeGm = required<HTMLButtonElement>(lock, '[data-make-gm]');
@@ -254,8 +264,14 @@ export function renderBeingNotes(
               root,
               fieldOptions(current, knowers ? knownCharacters(knowers) : []),
             );
-      // Kind only: a note on a being is not about one knower, so no confidence here (BL13).
-      const epistemic = renderEpistemicSection({ client, tenantId, kind: info.epistemic_kind });
+      // The kind, and how sure the viewer's own characters that know it are (ADR 0548).
+      const epistemic = renderEpistemicSection({
+        client,
+        tenantId,
+        kind: info.epistemic_kind,
+        knowers: [...characters],
+        informationId: info.id,
+      });
 
       item.replaceChildren(
         renderInfoForm(root, {
