@@ -66,3 +66,13 @@ Further rules:
 - The outcome is the API's first value derived per caller from other rows' visibility. Two players can receive different, honest outcomes for the same claim.
 - A player cannot erase a GM's hidden verdicts by deleting their own note. Their delete is refused until a GM removes those verdicts.
 - Kind words and families never gain behaviour. A new verdict value needs a migration.
+
+## Addendum (2026-12-11): verdicts and retellings in the apps
+
+The apps show and edit these links in the same collapsed "Kind and certainty" section as the kind and confidence ([ADR 0548](0548-a-knowers-confidence.md), addendum of 2026-12-11).
+
+- **Reading.** When the section is opened, one `GET …/links` gives the outcome for this reader ("Unresolved", "Confirmed", "Refuted", "Partly true", "Moot", "Contested") and the verdicts and retellings the reader can see, each naming the other note and its entry. Nothing is read before the section is opened.
+- **Writing.** The controls to add or remove a link appear only where the app already lets the reader edit the note, since that is the edit gate the routes check first. The API still decides; a refusal is shown as a message and changes nothing.
+- **Choosing the other note.** A picker offers the notes on the same entry, then the library-wide list newest first, narrowed by kind. There is no title search; one would need its own API change.
+- **Superseding.** When the reader can see a verdict on the claim, adding one replaces it: the new verdict supersedes the head, as the route requires.
+- **Filters.** The list filters of [ADR 0551](0551-a-tenant-wide-information-list-and-epistemic-filters.md) stay in the API and the CLI for now; no app shows them.
