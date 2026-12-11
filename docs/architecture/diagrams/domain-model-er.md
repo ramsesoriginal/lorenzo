@@ -479,6 +479,11 @@ erDiagram
     INFORMATION ||..o{ KNOWLEDGE : "information_id"
     ENTITY |o..o{ KNOWLEDGE : "knower_entity_id"
     PLAYER |o..o{ KNOWLEDGE : "knower_player_id"
+    INFORMATION ||..o{ INFORMATION_VERDICT : "claim_information_id"
+    INFORMATION ||..o{ INFORMATION_VERDICT : "evidence_information_id"
+    INFORMATION_VERDICT |o..o| INFORMATION_VERDICT : "supersedes_verdict_id"
+    INFORMATION ||..o{ INFORMATION_DERIVATION : "from_information_id"
+    INFORMATION ||..o{ INFORMATION_DERIVATION : "to_information_id"
     INFORMATION ||..o{ PAYLOAD : "information_id"
     PAYLOAD ||..o{ PAYLOAD_DESCRIPTION : "payload_id"
     PAYLOAD ||..o{ PAYLOAD_DOCUMENT : "payload_id"
@@ -501,6 +506,7 @@ erDiagram
         boolean is_public
         boolean shared_with_participants
         int order
+        string epistemic_kind
     }
     INFORMATION_TYPE {
         string name PK
@@ -513,6 +519,25 @@ erDiagram
         uuid knower_entity_id FK "nullable"
         uuid knower_player_id FK "nullable"
         uuid information_id FK
+        int confidence "nullable, 0 to 100"
+    }
+    INFORMATION_VERDICT {
+        uuid id PK
+        uuid tenant_id FK
+        uuid claim_information_id FK
+        uuid evidence_information_id FK
+        string verdict "confirms, refutes, partial or moot"
+        uuid supersedes_verdict_id FK "nullable, same claim"
+        uuid created_by FK "nullable"
+        timestamptz created_at
+    }
+    INFORMATION_DERIVATION {
+        uuid id PK
+        uuid tenant_id FK
+        uuid from_information_id FK "the retelling"
+        uuid to_information_id FK "its source"
+        uuid created_by FK "nullable"
+        timestamptz created_at
     }
     PAYLOAD {
         uuid id PK

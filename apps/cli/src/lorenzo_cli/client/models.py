@@ -999,6 +999,17 @@ class DeprecatedOut(BaseModel):
     at: AwareDatetime = Field(..., title="At")
 
 
+class DerivationCreate(BaseModel):
+    to_information_id: UUID = Field(..., title="To Information Id")
+
+
+class DerivationOut(BaseModel):
+    id: UUID = Field(..., title="Id")
+    from_information_id: UUID = Field(..., title="From Information Id")
+    to_information_id: UUID = Field(..., title="To Information Id")
+    created_at: AwareDatetime = Field(..., title="Created At")
+
+
 class DeviceApproval(BaseModel):
     name: constr(min_length=1, max_length=80) = Field(..., title="Name")
     expires_at: AwareDatetime | None = Field(None, title="Expires At")
@@ -1309,6 +1320,11 @@ class EntryStub(BaseModel):
     name: str = Field(..., title="Name")
     slug: str | None = Field(None, title="Slug")
     kinds: list[Kind17] = Field(..., title="Kinds")
+
+
+class EpistemicKindOut(BaseModel):
+    kind: str = Field(..., title="Kind")
+    count: int = Field(..., title="Count")
 
 
 class EventAccess(BaseModel):
@@ -1698,6 +1714,16 @@ class InformationCreate(BaseModel):
     content: str = Field(..., title="Content")
     locale: str | None = Field("en-US", title="Locale")
     order: int | None = Field(None, title="Order")
+    epistemic_kind: constr(max_length=64) | None = Field(None, title="Epistemic Kind")
+
+
+class Outcome(StrEnum):
+    unresolved = "unresolved"
+    confirmed = "confirmed"
+    refuted = "refuted"
+    partial = "partial"
+    moot = "moot"
+    contested = "contested"
 
 
 class InformationOrderRequest(BaseModel):
@@ -1709,6 +1735,7 @@ class InformationUpdate(BaseModel):
     type: str | None = Field(None, title="Type")
     is_public: bool | None = Field(None, title="Is Public")
     order: int | None = Field(None, title="Order")
+    epistemic_kind: constr(max_length=64) | None = Field(None, title="Epistemic Kind")
 
 
 class InviteKind(StrEnum):
@@ -1799,6 +1826,10 @@ class KindCountsOut(BaseModel):
     removed: int = Field(..., title="Removed")
 
 
+class KnowerBody(BaseModel):
+    confidence: conint(ge=0, le=100) | None = Field(None, title="Confidence")
+
+
 class Kind20(StrEnum):
     entity = "entity"
     player = "player"
@@ -1810,6 +1841,7 @@ class KnowerOut(BaseModel):
     player_id: UUID | None = Field(None, title="Player Id")
     name: str | None = Field(..., title="Name")
     granted_at: AwareDatetime = Field(..., title="Granted At")
+    confidence: int | None = Field(None, title="Confidence")
 
 
 class KnowledgeEntryOut(BaseModel):
@@ -1819,6 +1851,12 @@ class KnowledgeEntryOut(BaseModel):
     knower_entity_id: UUID | None = Field(..., title="Knower Entity Id")
     knower_player_id: UUID | None = Field(..., title="Knower Player Id")
     created_at: AwareDatetime = Field(..., title="Created At")
+
+
+class KnowledgeOut(BaseModel):
+    knower_entity_id: UUID = Field(..., title="Knower Entity Id")
+    information_id: UUID = Field(..., title="Information Id")
+    confidence: int | None = Field(..., title="Confidence")
 
 
 class LayerIn(BaseModel):
@@ -4391,6 +4429,19 @@ class TagValueOut(BaseModel):
     value: bool | None = Field(..., title="Value")
 
 
+class Kind48(StrEnum):
+    book = "book"
+    edition = "edition"
+    chapter = "chapter"
+    scene_telling = "scene_telling"
+
+
+class TellingPlace(BaseModel):
+    id: UUID = Field(..., title="Id")
+    name: str = Field(..., title="Name")
+    kind: Kind48 = Field(..., title="Kind")
+
+
 class TemplateCellOut(BaseModel):
     stat_definition_id: UUID = Field(..., title="Stat Definition Id")
     value: int | str | float | bool | None = Field(None, title="Value")
@@ -4689,6 +4740,28 @@ class ValidationError(BaseModel):
     type: str = Field(..., title="Error Type")
     input: Any | None = Field(None, title="Input")
     ctx: dict[str, Any] | None = Field(None, title="Context")
+
+
+class Verdict(StrEnum):
+    confirms = "confirms"
+    refutes = "refutes"
+    partial = "partial"
+    moot = "moot"
+
+
+class VerdictCreate(BaseModel):
+    evidence_information_id: UUID = Field(..., title="Evidence Information Id")
+    verdict: Verdict = Field(..., title="Verdict")
+    supersedes_verdict_id: UUID | None = Field(None, title="Supersedes Verdict Id")
+
+
+class VerdictOut(BaseModel):
+    id: UUID = Field(..., title="Id")
+    claim_information_id: UUID = Field(..., title="Claim Information Id")
+    evidence_information_id: UUID = Field(..., title="Evidence Information Id")
+    verdict: Verdict = Field(..., title="Verdict")
+    supersedes_verdict_id: UUID | None = Field(..., title="Supersedes Verdict Id")
+    created_at: AwareDatetime = Field(..., title="Created At")
 
 
 class Viewpoint(BaseModel):
@@ -5322,6 +5395,14 @@ class IncludedSourceOut(BaseModel):
     licence: LicenceOut | None
 
 
+class InformationLinks(BaseModel):
+    outcome: Outcome = Field(..., title="Outcome")
+    verdicts_on_claim: list[VerdictOut] = Field(..., title="Verdicts On Claim")
+    verdicts_as_evidence: list[VerdictOut] = Field(..., title="Verdicts As Evidence")
+    derived_from: list[DerivationOut] = Field(..., title="Derived From")
+    retold_by: list[DerivationOut] = Field(..., title="Retold By")
+
+
 class Payloads(
     RootModel[PayloadDescriptionOut | PayloadNumberOut | PayloadPictureOut | PayloadDocumentOut]
 ):
@@ -5340,6 +5421,7 @@ class InformationOut(BaseModel):
     payloads: list[Payloads] = Field(..., title="Payloads")
     created_by: UUID | None = Field(None, title="Created By")
     created_by_name: str | None = Field(None, title="Created By Name")
+    epistemic_kind: str | None = Field(None, title="Epistemic Kind")
 
 
 class InviteCreate(BaseModel):
@@ -6149,6 +6231,14 @@ class RowRefOut(BaseModel):
     name: str = Field(..., title="Name")
     state: State8 | None = Field(..., title="State")
     breaking: list[BreakingNoteOut] = Field(..., title="Breaking")
+
+
+class SceneTellingSummary(BaseModel):
+    id: UUID = Field(..., title="Id")
+    name: str = Field(..., title="Name")
+    own_text: bool = Field(..., title="Own Text")
+    viewpoint: ManuscriptSummary | None = None
+    within: list[TellingPlace] | None = Field([], title="Within", validate_default=True)
 
 
 class SelectFormulaBodyInput(BaseModel):

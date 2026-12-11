@@ -73,3 +73,11 @@
   padding: var(--space-4);
   overflow-y: auto;
 }
+
+/* A note's "Kind and certainty" section (RFC 0029): its summary is pressed, so it is a full target. */
+.epistemic-section > summary {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--target-min);
+  cursor: pointer;
+}
