@@ -5707,6 +5707,100 @@ test('a Look chosen in its sheet sets how Read and print show the book, and Undo
   }
 });
 
+test('a block given a style from its grip is labelled while written and drawn in Read, with Undo', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { page, context, tenant } = await world(browser);
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'chapter', 'Styled chapter');
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill(
+      'Opening words.\n\nAll things pass.\n\nThe road ran on.[^a]\n\nDear Captain, the ford is shallow.[^b]\n\n[^a]: A note of the road.\n\n[^b]: The letter’s own note.',
+    );
+    const saved = page.getByRole('status', { name: 'Save status' });
+    await expect(saved).toHaveText('Saved');
+    // Formatted, the text area holds the source out of sight.
+    const source = page.locator('.work-text [data-payload] textarea.editor-content').first();
+    // Formatted, the grip's "Style…" lists Plain and the six styles, Plain checked.
+    await more(page, 'Show the source');
+    const block = (words: string) => page.locator('.ls-block').filter({ hasText: words });
+    const style = async (words: string, name: string) => {
+      await block(words).hover();
+      await page
+        .locator('.work-text [data-payload]')
+        .getByRole('button', { name: 'Block options' })
+        .click();
+      await page.getByRole('menuitem', { name: 'Style…' }).click();
+      await page.getByRole('menuitemradio', { name, exact: true }).click();
+    };
+    await block('All things pass.').hover();
+    await page
+      .locator('.work-text [data-payload]')
+      .getByRole('button', { name: 'Block options' })
+      .click();
+    await page.getByRole('menuitem', { name: 'Style…' }).click();
+    await expect(page.getByRole('menuitemradio')).toHaveText([
+      'Plain',
+      'Epigraph',
+      'Pull-quote',
+      'Notice box',
+      'Two columns',
+      'Front page',
+      'In-world document',
+    ]);
+    await expect(page.getByRole('menuitemradio', { name: 'Plain', exact: true })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await page.getByRole('menuitemradio', { name: 'Epigraph', exact: true }).click();
+    // One edit of the text, said in a toast with Undo; the block carries its label.
+    await expect(undoToast(page, 'Style: Epigraph')).toBeVisible();
+    await expect(block('All things pass.')).toHaveAttribute('data-style', 'Epigraph');
+    await expect(source).toHaveValue(/\n\n\{\{\.epigraph\nAll things pass\.\n\}\}\n\n/);
+    await expect(saved).toHaveText('Saved');
+    // Written in, its two lines stay out of sight and the label stays.
+    await block('All things pass.').click();
+    const open = page.locator('.ls-block-open');
+    await expect(open).toHaveAttribute('data-style', 'Epigraph');
+    await expect(open).not.toContainText('{{');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' In time.');
+    await expect(source).toHaveValue(/\{\{\.epigraph\nAll things pass\. In time\.\n\}\}/);
+    await page.keyboard.press('Escape');
+    await expect(saved).toHaveText('Saved');
+    // Its name changes in place; Plain takes the lines away; Undo puts them back.
+    await style('All things pass.', 'Notice box');
+    await expect(source).toHaveValue(/\{\{\.notice\nAll things pass\. In time\.\n\}\}/);
+    await style('All things pass.', 'Plain');
+    await expect(source).not.toHaveValue(/\{\{/);
+    await undoToast(page, 'Style: Plain').click();
+    await expect(source).toHaveValue(/\{\{\.notice\n/);
+    await style('Dear Captain', 'In-world document');
+    await expect(saved).toHaveText('Saved');
+    // In Read, each is drawn as its style; the letter keeps its own note at its foot.
+    await page.keyboard.press('ControlOrMeta+e');
+    const article = page.locator('article');
+    const notice = article.locator('.notice');
+    await expect(notice).toContainText('All things pass. In time.');
+    expect(await notice.evaluate((n) => getComputedStyle(n).borderTopStyle)).toBe('solid');
+    const letter = article.locator('.in-world');
+    await expect(letter.locator('.in-world-notes')).toContainText('The letter’s own note.');
+    await expect(article.locator('.read-notes')).not.toContainText('The letter’s own note.');
+    await expect(article.locator('.read-notes')).toContainText('A note of the road.');
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      const audit = await new AxeBuilder({ page }).exclude('.shell-bottom').analyze();
+      expect(audit.violations).toEqual([]);
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+  } finally {
+    await context.close();
+  }
+});
+
 test('a new account sees the mascot and Write a book, which opens Chapter 1 ready to type', async ({
   browser,
 }) => {

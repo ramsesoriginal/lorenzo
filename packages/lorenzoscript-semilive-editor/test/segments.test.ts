@@ -19,3 +19,18 @@ it('puts a click in the source near the word that was clicked', () => {
   expect(caretInSource('Hello **brave** world', 'brave', 2)).toBe(10);
   expect(caretInSource('Hello world', 'zzz', 0, 0.5)).toBe(6);
 });
+
+it('finds the inside of a class block of one class', () => {
+  const source =
+    'Before.\n\n{{.epigraph\nAll things *pass*.\n}}\n\n{{.notice\nOne.\n\nTwo.\n}}\n\n{{.a .b\nBoth.\n}}';
+  const segs = segmentsOf(source);
+  const [, one, two, both] = segs;
+  expect(one?.wrap?.name).toBe('epigraph');
+  expect(one?.wrap?.type).toBe('paragraph');
+  expect(source.slice(one?.wrap?.from, one?.wrap?.to)).toBe('All things *pass*.');
+  expect(two?.wrap?.type).toBe('div');
+  expect(source.slice(two?.wrap?.from, two?.wrap?.to)).toBe('One.\n\nTwo.');
+  // Two classes are not a style.
+  expect(both?.wrap).toBeUndefined();
+  expect(segs[0]?.wrap).toBeUndefined();
+});

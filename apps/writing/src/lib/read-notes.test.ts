@@ -103,3 +103,22 @@ test('a margin copy of each note stands before the block that first cites it', (
   expect(margins[1]?.nextElementSibling?.textContent).toContain('Again the same.');
   expect(margins[0]?.parentElement?.tagName).toBe('SECTION');
 });
+
+test('an in-world document keeps its notes at its foot, numbered as in the chapter', () => {
+  const box = article([
+    { heading: 'One' },
+    'Before.[^a]\n\n{{.in-world\nDear sir.[^b]\n}}\n\nAfter.[^c]\n\n[^a]: One a.\n\n[^b]: The letter’s note.\n\n[^c]: One c.',
+  ]);
+  gatherNotes(box);
+  marginNotes(box);
+  expect(notesOf(box)).toEqual([{ heading: 'Notes', items: ['One a.', 'One c.'] }]);
+  const held = box.querySelector('.in-world ol.in-world-notes');
+  expect(held?.textContent?.replace('↩', '').trim()).toBe('The letter’s note.');
+  expect(held?.querySelector<HTMLLIElement>('li')?.value).toBe(2);
+  expect(box.querySelector('.in-world a[aria-label="Note 2"]')).not.toBeNull();
+  // No margin copy of a note the document holds.
+  expect([...box.querySelectorAll('.read-margin-note')].map((m) => m.textContent)).toEqual([
+    '1 One a.',
+    '3 One c.',
+  ]);
+});

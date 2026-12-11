@@ -186,3 +186,49 @@ it('lets Alt and an arrow go on at the first block, for whatever holds the edito
   expect(outer).toBe(1);
   expect(textarea.value).toBe('One.\n\nTwo.');
 });
+
+it('opens a styled block on its inside, keeps its two lines, and labels it', async () => {
+  textarea.value = 'One.\n\n{{.epigraph\nAll things pass.\n}}\n\nThree.';
+  createEditor({ textarea, styles: { epigraph: 'Epigraph' } });
+  await flush();
+  expect(blocks().map((b) => b.dataset.style)).toEqual([undefined, 'Epigraph', undefined]);
+  key(blocks()[1] as HTMLElement, 'Enter');
+  const open = field() as HTMLTextAreaElement;
+  expect(open.value).toBe('All things pass.');
+  expect(blocks()[1]?.dataset.style).toBe('Epigraph');
+  open.value = 'All things pass, in time.';
+  open.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(textarea.value).toBe('One.\n\n{{.epigraph\nAll things pass, in time.\n}}\n\nThree.');
+  // The caret the page reads is in the whole text.
+  open.setSelectionRange(3, 3);
+  open.dispatchEvent(new Event('keyup'));
+  expect(textarea.selectionStart).toBe('One.\n\n{{.epigraph\n'.length + 3);
+  // Enter at its end starts a plain paragraph after it, as at the end of a heading.
+  open.setSelectionRange(open.value.length, open.value.length);
+  key(open, 'Enter');
+  const next = field() as HTMLTextAreaElement;
+  next.value = 'Two.';
+  next.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(textarea.value).toBe(
+    'One.\n\n{{.epigraph\nAll things pass, in time.\n}}\n\nTwo.\n\nThree.',
+  );
+});
+
+it('opens a class block that is no style as its source, lines and all', async () => {
+  textarea.value = '{{.margin\nAside.\n}}';
+  const editor = createEditor({ textarea, styles: { epigraph: 'Epigraph' } });
+  await flush();
+  expect(blocks()[0]?.dataset.style).toBeUndefined();
+  editor.select(0);
+  expect(field()?.value).toBe('{{.margin\nAside.\n}}');
+});
+
+it('puts a caret on a style’s line at the nearer end of its inside', async () => {
+  textarea.value = '{{.notice\nMind the gap.\n}}';
+  const editor = createEditor({ textarea, styles: { notice: 'Notice box' } });
+  await flush();
+  editor.select(2);
+  const open = field() as HTMLTextAreaElement;
+  expect(open.value).toBe('Mind the gap.');
+  expect(open.selectionStart).toBe(0);
+});
