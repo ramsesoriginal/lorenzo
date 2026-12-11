@@ -210,7 +210,7 @@ export function notes(tenant: string, entry: string): HTMLElement {
           }),
         ),
       ]);
-      // Who the reader plays, asked only when there is a note to show it on (RFC 0029 Z5/Z7).
+      // Who the reader plays, from the /me the sign-in read; only when there is a note to show it on.
       const knowers = data.information.length ? await myCharacters(tenant) : [];
       const redraw = () => void draw();
       const add = access.can_add_notes

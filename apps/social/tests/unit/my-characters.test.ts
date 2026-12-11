@@ -1,11 +1,16 @@
 import { expect, test, vi } from 'vitest';
 
-vi.mock('../../src/lib/api', () => ({ client: {}, unwrap: vi.fn() }));
+vi.mock('../../src/lib/api', () => ({ client: { GET: vi.fn() } }));
 
 const { knowersOf, showsEpistemic } = await import('../../src/lib/my-characters');
 
-test('the characters a person plays become the knowers a note offers', () => {
-  expect(knowersOf([{ entity_id: 'c1', name: 'Pia' }])).toEqual([{ entityId: 'c1', name: 'Pia' }]);
+test('the characters of a person’s seats become the knowers a note offers, each once', () => {
+  const pia = { entity_id: 'c1', name: 'Pia' };
+  const seats = [{ characters: [pia] }, { characters: [pia, { entity_id: 'c2', name: 'Ash' }] }];
+  expect(knowersOf(seats)).toEqual([
+    { entityId: 'c1', name: 'Pia' },
+    { entityId: 'c2', name: 'Ash' },
+  ]);
   expect(knowersOf([])).toEqual([]);
 });
 
