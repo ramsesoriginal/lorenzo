@@ -33,24 +33,27 @@ export type EpistemicOptions = {
   tenantId: string;
   /** The row's current kind, shown as it is written. */
   kind?: string | null;
-  /** One knower whose confidence this section also edits, once the row exists. */
-  knower?: {
-    entityId: string;
-    name: string;
-    informationId: string | (() => Promise<string | null>);
-  };
+  /** Where a note is read: the kind is shown as text and only a confidence can change. */
+  readOnly?: boolean;
+  /**
+   * The characters the reader plays (ADR 0548, addendum of 2026-12-11). Each one that already
+   * knows the note gets its confidence offered; one that does not is left out, and none is added.
+   */
+  knowers?: { entityId: string; name: string }[];
+  /** The note, once it exists; a confidence can only be said about a saved note. */
+  informationId?: string | (() => Promise<string | null>);
 };
 
 export type EpistemicSection = {
   element: HTMLDetailsElement;
-  /** The kind to save: `undefined` when unchanged, so a plain save sends nothing new (Z2). */
+  /** The kind to save: `undefined` when unchanged (or read-only), so a plain save sends nothing (Z2). */
   kind(): string | null | undefined;
 };
 
 let sectionCount = 0;
 
 /** Kind and confidence, collapsed, placed after the text, with nothing chosen (RFC 0029 BL13).
- * Suggestions and the knower's row are read only when the section is opened (Z5, Z7). */
+ * Suggestions and the knowers' rows are read only when the section is opened (Z5, Z7). */
 export function renderEpistemicSection(options: EpistemicOptions): EpistemicSection {
   const id = `epistemic-${++sectionCount}`;
   const original = options.kind ?? null;
@@ -62,95 +65,121 @@ export function renderEpistemicSection(options: EpistemicOptions): EpistemicSect
   body.className = 'stack-tight';
   details.append(summary, body);
 
-  const kindLabel = document.createElement('label');
-  kindLabel.htmlFor = `${id}-kind`;
-  kindLabel.textContent = 'Kind';
-  const kindInput = document.createElement('input');
-  kindInput.id = `${id}-kind`;
-  kindInput.className = 'text-input';
-  kindInput.maxLength = KIND_MAX;
-  kindInput.value = original ?? '';
-  kindInput.setAttribute('list', `${id}-kinds`);
-  kindInput.setAttribute('aria-describedby', `${id}-kind-hint`);
+  let kindInput: HTMLInputElement | null = null;
   const kinds = document.createElement('datalist');
-  kinds.id = `${id}-kinds`;
-  const kindHint = document.createElement('p');
-  kindHint.id = `${id}-kind-hint`;
-  kindHint.className = 'caption';
-  kindHint.textContent =
-    'Your library’s own word, such as rumour, prophecy or guess. Leave it blank for a plain note.';
-  body.append(kindLabel, kindInput, kinds, kindHint);
+  if (options.readOnly) {
+    const shown = document.createElement('p');
+    shown.textContent = original ? `Kind: ${original}` : 'No kind given.';
+    body.append(shown);
+  } else {
+    const kindLabel = document.createElement('label');
+    kindLabel.htmlFor = `${id}-kind`;
+    kindLabel.textContent = 'Kind';
+    kindInput = document.createElement('input');
+    kindInput.id = `${id}-kind`;
+    kindInput.className = 'text-input';
+    kindInput.maxLength = KIND_MAX;
+    kindInput.value = original ?? '';
+    kindInput.setAttribute('list', `${id}-kinds`);
+    kindInput.setAttribute('aria-describedby', `${id}-kind-hint`);
+    kinds.id = `${id}-kinds`;
+    const kindHint = document.createElement('p');
+    kindHint.id = `${id}-kind-hint`;
+    kindHint.className = 'caption';
+    kindHint.textContent =
+      'Your library’s own word, such as rumour, prophecy or guess. Leave it blank for a plain note.';
+    body.append(kindLabel, kindInput, kinds, kindHint);
+  }
 
   let loaded = false;
   details.addEventListener('toggle', async () => {
     if (!details.open || loaded) return;
     loaded = true;
-    try {
-      const used = await unwrap(
-        await options.client.GET('/tenants/{tenant_id}/information/epistemic-kinds', {
-          params: { path: { tenant_id: options.tenantId } },
-        }),
-      );
-      kinds.replaceChildren(
-        ...used.map((row) => {
-          const option = document.createElement('option');
-          option.value = row.kind;
-          return option;
-        }),
-      );
-    } catch {
-      // Suggestions are a convenience; any word may still be typed.
-    }
-    if (options.knower) body.append(await renderConfidence(options, id));
+    const suggestions = options.readOnly ? Promise.resolve() : loadSuggestions(options, kinds);
+    const [, confidence] = await Promise.all([suggestions, renderConfidence(options, id)]);
+    if (confidence) body.append(confidence);
   });
 
   return {
     element: details,
     kind() {
+      if (!kindInput) return undefined;
       const kind = normalizeKind(kindInput.value);
       return kind === original ? undefined : kind;
     },
   };
 }
 
-async function renderConfidence(options: EpistemicOptions, id: string): Promise<HTMLElement> {
-  const knower = options.knower as NonNullable<EpistemicOptions['knower']>;
-  const field = document.createElement('div');
-  field.className = 'stack-tight';
-  const informationId =
-    typeof knower.informationId === 'function'
-      ? await knower.informationId()
-      : knower.informationId;
-  if (!informationId) {
-    field.textContent = `Save the information before saying how sure ${knower.name} is.`;
-    return field;
+async function loadSuggestions(options: EpistemicOptions, kinds: HTMLDataListElement) {
+  try {
+    const used = await unwrap(
+      await options.client.GET('/tenants/{tenant_id}/information/epistemic-kinds', {
+        params: { path: { tenant_id: options.tenantId } },
+      }),
+    );
+    kinds.replaceChildren(
+      ...used.map((row) => {
+        const option = document.createElement('option');
+        option.value = row.kind;
+        return option;
+      }),
+    );
+  } catch {
+    // Suggestions are a convenience; any word may still be typed.
   }
-  const path = {
+}
+
+type Known = { entityId: string; name: string; confidence: number | null };
+
+/** The confidence of the reader's characters that know the note: nothing when none does, that
+ * character straight away when one does, and a choice first when several do. */
+async function renderConfidence(
+  options: EpistemicOptions,
+  id: string,
+): Promise<HTMLElement | null> {
+  const knowers = options.knowers ?? [];
+  if (knowers.length === 0 || !options.informationId) return null;
+  const informationId =
+    typeof options.informationId === 'function'
+      ? await options.informationId()
+      : options.informationId;
+  if (!informationId) return null;
+  const pathOf = (knower: string) => ({
     tenant_id: options.tenantId,
     information_id: informationId,
-    knower_entity_id: knower.entityId,
-  };
-  let current: number | null = null;
-  try {
-    current = (
-      await unwrap(
-        await options.client.GET(
-          '/tenants/{tenant_id}/information/{information_id}/knowers/{knower_entity_id}',
-          { params: { path } },
-        ),
-      )
-    ).confidence;
-  } catch (error) {
-    if (error instanceof LorenzoApiError && error.status === 404) {
-      field.textContent = `${knower.name} does not know this yet.`;
-      return field;
-    }
-    field.textContent = 'How sure they are could not be read. Close and reopen to try again.';
+    knower_entity_id: knower,
+  });
+
+  let failed = false;
+  const rows = await Promise.all(
+    knowers.map(async (knower): Promise<Known | null> => {
+      try {
+        const row = await unwrap(
+          await options.client.GET(
+            '/tenants/{tenant_id}/information/{information_id}/knowers/{knower_entity_id}',
+            { params: { path: pathOf(knower.entityId) } },
+          ),
+        );
+        return { ...knower, confidence: row.confidence ?? null };
+      } catch (error) {
+        if (!(error instanceof LorenzoApiError && error.status === 404)) failed = true;
+        return null;
+      }
+    }),
+  );
+  const known = rows.filter((row): row is Known => row !== null);
+  const field = document.createElement('div');
+  field.className = 'stack-tight';
+  if (known.length === 0) {
+    if (!failed) return null;
+    field.textContent =
+      'How sure your character is could not be read. Close and reopen to try again.';
     return field;
   }
+
+  let chosen = known[0] as Known;
   const label = document.createElement('label');
   label.htmlFor = `${id}-confidence`;
-  label.textContent = `How sure ${knower.name} is (0 to 100)`;
   const input = document.createElement('input');
   input.id = `${id}-confidence`;
   input.className = 'text-input';
@@ -158,10 +187,39 @@ async function renderConfidence(options: EpistemicOptions, id: string): Promise<
   input.min = '0';
   input.max = '100';
   input.step = '1';
-  input.value = current === null ? '' : String(current);
   const words = document.createElement('p');
   words.className = 'caption';
-  words.textContent = confidenceWords(current);
+  const status = document.createElement('p');
+  status.className = 'caption';
+  status.setAttribute('role', 'status');
+  const show = () => {
+    label.textContent = `How sure ${chosen.name} is (0 to 100)`;
+    input.value = chosen.confidence === null ? '' : String(chosen.confidence);
+    words.textContent = confidenceWords(chosen.confidence);
+    status.textContent = '';
+  };
+
+  if (known.length > 1) {
+    const pickLabel = document.createElement('label');
+    pickLabel.htmlFor = `${id}-knower`;
+    pickLabel.textContent = 'As which character';
+    const pick = document.createElement('select');
+    pick.id = `${id}-knower`;
+    pick.className = 'text-input';
+    for (const row of known) {
+      const option = document.createElement('option');
+      option.value = row.entityId;
+      option.textContent = row.name;
+      pick.append(option);
+    }
+    pick.addEventListener('change', () => {
+      chosen = known.find((row) => row.entityId === pick.value) ?? chosen;
+      show();
+    });
+    field.append(pickLabel, pick);
+  }
+  show();
+
   input.addEventListener('input', () => {
     try {
       words.textContent = confidenceWords(parseConfidence(input.value));
@@ -173,19 +231,18 @@ async function renderConfidence(options: EpistemicOptions, id: string): Promise<
   save.type = 'button';
   save.className = 'btn btn-secondary';
   save.textContent = 'Save how sure';
-  const status = document.createElement('p');
-  status.className = 'caption';
-  status.setAttribute('role', 'status');
   save.addEventListener('click', async () => {
     save.disabled = true;
     try {
       const confidence = parseConfidence(input.value);
+      const target = chosen;
       await unwrap(
         await options.client.PUT(
           '/tenants/{tenant_id}/information/{information_id}/knowers/{knower_entity_id}',
-          { params: { path }, body: { confidence } },
+          { params: { path: pathOf(target.entityId) }, body: { confidence } },
         ),
       );
+      target.confidence = confidence;
       status.textContent = 'Saved.';
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : 'It could not be saved.';

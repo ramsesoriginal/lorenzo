@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { LorenzoClient } from '@lorenzo/api-client';
+import { LorenzoApiError, type LorenzoClient } from '@lorenzo/api-client';
 import { describe, expect, it, vi } from 'vitest';
 import { type Information, saveInformationBundle } from './bundles';
 import {
@@ -41,11 +41,15 @@ function fakeClient(responses: Record<string, unknown>): { client: LorenzoClient
   const calls: Call[] = [];
   const handle =
     (method: string) =>
-    async (path: string, init: { body?: unknown } = {}) => {
+    async (
+      path: string,
+      init: { body?: unknown; params?: { path?: Record<string, string> } } = {},
+    ) => {
       calls.push({ method, path, body: init.body });
       const key = `${method} ${path}`;
       if (!(key in responses)) throw new Error(`unexpected ${key}`);
-      return ok(responses[key]);
+      const answer = responses[key];
+      return ok(typeof answer === 'function' ? answer(init.params?.path ?? {}) : answer);
     };
   const client = {
     GET: vi.fn(handle('GET')),
@@ -117,31 +121,98 @@ describe('the section (RFC 0029 BL13)', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('reads and saves one knower’s confidence, blank clearing it', async () => {
-    const knowerPath =
-      '/tenants/{tenant_id}/information/{information_id}/knowers/{knower_entity_id}';
-    const { client, calls } = fakeClient({
+  const knowerPath = '/tenants/{tenant_id}/information/{information_id}/knowers/{knower_entity_id}';
+  // Mira and Ash know the note; Bo does not (404).
+  const rows: Record<string, number | null> = { mira: 20, ash: null };
+  const knowerGet = (path: Record<string, string>) => {
+    const id = path.knower_entity_id ?? '';
+    if (!(id in rows)) throw new LorenzoApiError('Not found', 404);
+    return { knower_entity_id: id, information_id: 'info', confidence: rows[id] };
+  };
+  const player = (knowers: { entityId: string; name: string }[], readOnly = false) => ({
+    ...fakeClient({
       'GET /tenants/{tenant_id}/information/epistemic-kinds': [],
-      [`GET ${knowerPath}`]: { knower_entity_id: 'mira', information_id: 'info', confidence: 20 },
+      [`GET ${knowerPath}`]: knowerGet,
       [`PUT ${knowerPath}`]: { knower_entity_id: 'mira' },
-    });
+    }),
+    knowers,
+    readOnly,
+  });
+
+  it('uses the one character that knows the note without asking, and saves blank as null', async () => {
+    const { client, calls, knowers } = player([
+      { entityId: 'mira', name: 'Mira' },
+      { entityId: 'bo', name: 'Bo' },
+    ]);
     const section = renderEpistemicSection({
       client,
       tenantId: 't',
-      knower: { entityId: 'mira', name: 'Mira', informationId: 'info' },
+      knowers,
+      informationId: 'info',
     });
     await open(section.element);
+    expect(section.element.querySelector('select')).toBeNull();
     const input = section.element.querySelector('input[type=number]') as HTMLInputElement;
+    expect(input.labels?.[0]?.textContent).toBe('How sure Mira is (0 to 100)');
     expect(input.value).toBe('20');
     expect(section.element.textContent).toContain('Doubts it (20)');
     input.value = '';
     (section.element.querySelector('button') as HTMLButtonElement).click();
     await settle();
-    expect(calls.at(-1)).toEqual({
-      method: 'PUT',
-      path: knowerPath,
-      body: { confidence: null },
+    expect(calls.at(-1)).toEqual({ method: 'PUT', path: knowerPath, body: { confidence: null } });
+  });
+
+  it('asks which character first when several know the note', async () => {
+    const { client, knowers } = player([
+      { entityId: 'mira', name: 'Mira' },
+      { entityId: 'ash', name: 'Ash' },
+    ]);
+    const section = renderEpistemicSection({
+      client,
+      tenantId: 't',
+      knowers,
+      informationId: 'info',
     });
+    await open(section.element);
+    const pick = section.element.querySelector('select') as HTMLSelectElement;
+    expect(pick.labels?.[0]?.textContent).toBe('As which character');
+    expect([...pick.options].map((o) => o.textContent)).toEqual(['Mira', 'Ash']);
+    pick.value = 'ash';
+    pick.dispatchEvent(new Event('change'));
+    const input = section.element.querySelector('input[type=number]') as HTMLInputElement;
+    expect(input.labels?.[0]?.textContent).toBe('How sure Ash is (0 to 100)');
+    expect(input.value).toBe('');
+  });
+
+  it('offers no confidence when none of the reader’s characters knows the note', async () => {
+    const { client, knowers } = player([{ entityId: 'bo', name: 'Bo' }]);
+    const section = renderEpistemicSection({
+      client,
+      tenantId: 't',
+      knowers,
+      informationId: 'info',
+    });
+    await open(section.element);
+    expect(section.element.querySelector('input[type=number]')).toBeNull();
+    expect(section.element.querySelector('select')).toBeNull();
+  });
+
+  it('shows the kind as text where a note is read, and changes no kind', async () => {
+    const { client, calls, knowers } = player([{ entityId: 'mira', name: 'Mira' }], true);
+    const section = renderEpistemicSection({
+      client,
+      tenantId: 't',
+      kind: 'rumour',
+      readOnly: true,
+      knowers,
+      informationId: 'info',
+    });
+    await open(section.element);
+    expect(section.element.textContent).toContain('Kind: rumour');
+    expect(section.element.querySelector('input:not([type=number])')).toBeNull();
+    expect(section.kind()).toBeUndefined();
+    expect(calls.some((c) => c.path.endsWith('epistemic-kinds'))).toBe(false);
+    expect(section.element.querySelector('input[type=number]')).not.toBeNull();
   });
 });
 
