@@ -1386,6 +1386,7 @@ class ExtractScene(BaseModel):
     telling_id: UUID = Field(..., title="Telling Id")
     name: constr(min_length=1, max_length=300) = Field(..., title="Name")
     elements: list[UUID] = Field(..., min_length=1, title="Elements")
+    shows_title: bool | None = Field(True, title="Shows Title")
 
 
 class ExtractionAcknowledgement(BaseModel):
@@ -2056,6 +2057,17 @@ class LocationStub(BaseModel):
     map_count: int | None = Field(None, title="Map Count")
 
 
+class Look1(StrEnum):
+    plain = "plain"
+    book = "book"
+    tome = "tome"
+    scroll = "scroll"
+
+
+class Look(BaseModel):
+    look: Look1 = Field(..., title="Look")
+
+
 class MadePrivateOut(BaseModel):
     revoked: int = Field(..., title="Revoked")
 
@@ -2347,6 +2359,7 @@ class NewTelling(BaseModel):
     scene_id: UUID = Field(..., title="Scene Id")
     viewpoint_id: UUID | None = Field(None, title="Viewpoint Id")
     uses_scene_manuscript: bool | None = Field(True, title="Uses Scene Manuscript")
+    shows_title: bool | None = Field(True, title="Shows Title")
 
 
 class NotAppliedOut(BaseModel):
@@ -3645,6 +3658,7 @@ class ReviewEntry(BaseModel):
     number: str | None = Field(None, title="Number")
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
+    shows_title: bool | None = Field(True, title="Shows Title")
     elements: list[ReviewElement] = Field(..., title="Elements")
 
 
@@ -3661,6 +3675,7 @@ class FieldModel(StrEnum):
     entry = "entry"
     bundle = "bundle"
     structure = "structure"
+    passages = "passages"
 
 
 class State7(StrEnum):
@@ -3677,9 +3692,9 @@ class ReviewRow(BaseModel):
     name: str = Field(..., title="Name")
     field: FieldModel = Field(..., title="Field")
     baseline_known: bool = Field(..., title="Baseline Known")
-    base: dict[str, Any] | None = Field(..., title="Base")
-    local: dict[str, Any] | None = Field(..., title="Local")
-    upstream: dict[str, Any] | None = Field(..., title="Upstream")
+    base: dict[str, Any] | list[Any] | None = Field(..., title="Base")
+    local: dict[str, Any] | list[Any] | None = Field(..., title="Local")
+    upstream: dict[str, Any] | list[Any] | None = Field(..., title="Upstream")
     state: State7 = Field(..., title="State")
     selectable: bool | None = Field(True, title="Selectable")
 
@@ -4548,6 +4563,10 @@ class TermsOut(BaseModel):
     may_be_hidden_is_default: bool | None = Field(True, title="May Be Hidden Is Default")
 
 
+class Title(BaseModel):
+    shows_title: bool = Field(..., title="Shows Title")
+
+
 class TodayIn(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -4683,6 +4702,13 @@ class Kind52(StrEnum):
     carrier = "carrier"
 
 
+class Look2(StrEnum):
+    plain = "plain"
+    book = "book"
+    tome = "tome"
+    scroll = "scroll"
+
+
 class WritingEntry(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
@@ -4693,6 +4719,8 @@ class WritingEntry(BaseModel):
     viewpoint_id: UUID | None = Field(None, title="Viewpoint Id")
     manuscript_source_id: UUID | None = Field(None, title="Manuscript Source Id")
     uses_scene_manuscript: bool | None = Field(False, title="Uses Scene Manuscript")
+    shows_title: bool | None = Field(True, title="Shows Title")
+    look: Look2 | None = Field("plain", title="Look")
     joined: bool | None = Field(False, title="Joined")
     joined_destination: JoinedDestination | None = None
     editions: list[ManuscriptSummary] | None = Field([], title="Editions", validate_default=True)
@@ -6518,6 +6546,7 @@ class ExportEntry(BaseModel):
     scene_id: UUID | None = Field(None, title="Scene Id")
     viewpoint_id: UUID | None = Field(None, title="Viewpoint Id")
     uses_scene_manuscript: bool | None = Field(False, title="Uses Scene Manuscript")
+    shows_title: bool | None = Field(True, title="Shows Title")
     joined: bool | None = Field(False, title="Joined")
     joined_destination: JoinedDestination | None = None
     number: str | None = Field(None, title="Number")

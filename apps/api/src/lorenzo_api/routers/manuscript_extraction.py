@@ -63,6 +63,8 @@ class ExtractScene(BaseModel):
     telling_id: uuid.UUID
     name: str = Field(min_length=1, max_length=300)
     elements: list[uuid.UUID] = Field(min_length=1)
+    # Whether the telling left in place prints its name above its text (ADR 0552).
+    shows_title: bool = True
 
 
 class SceneExtractionAcknowledgement(BaseModel):
@@ -150,7 +152,17 @@ async def extract_elements(
 
     fingerprint = hashlib.sha256(
         json.dumps(
-            {"source": str(id), "version": if_match, "body": body.model_dump(mode="json")},
+            {
+                "source": str(id),
+                "version": if_match,
+                # A request that leaves shows_title as it was before ADR 0552 keeps its fingerprint.
+                "body": body.model_dump(
+                    mode="json",
+                    exclude={"shows_title"}
+                    if isinstance(body, ExtractScene) and body.shows_title
+                    else None,
+                ),
+            },
             sort_keys=True,
         ).encode()
     ).hexdigest()
@@ -214,6 +226,7 @@ async def extract_elements(
                 tenant_id=tenant_id,
                 scene_entity_id=target_id,
                 uses_scene_manuscript=True,
+                shows_title=body.shows_title if isinstance(body, ExtractScene) else True,
             )
         )
     else:

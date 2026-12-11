@@ -48,7 +48,7 @@ from lorenzo_api.repository_content import (
 )
 from lorenzo_api.roles import DEFINITION_ROLES, GROUP_ROLES
 
-FORMAT = 52
+FORMAT = 54
 _DEFINITION_ROLES = frozenset(DEFINITION_ROLES)
 _GROUP_ROLES = frozenset(GROUP_ROLES)
 
@@ -647,7 +647,7 @@ _CONTENT = _dataclass(
         "editions": _id_map(_ID),
         "tellings": _id_map(
             _record(
-                {"scene": _ID, "viewpoint": _optional(_ID), "shared": _PLAIN},
+                {"scene": _ID, "viewpoint": _optional(_ID), "shared": _PLAIN, "titled": _PLAIN},
                 name="Content.tellings",
             )
         ),
@@ -663,6 +663,7 @@ _CONTENT = _dataclass(
         ),
         "manuscript_contents": _id_map(_PLAIN),
         "manuscript_numbering": _id_map(_PLAIN),
+        "manuscript_looks": _id_map(_PLAIN),
         "carrier_coverage": _id_map(
             _record(
                 {
@@ -1023,19 +1024,32 @@ def _read_v49(document: Document, files: Mapping[str, bytes]) -> Content:
 
 
 def _read_v50(document: Document, files: Mapping[str, bytes]) -> Content:
-    # Before format 51 information had no kind (ADR 0547): every row is unclassified.
-    information = {
-        key: {"epistemic_kind": None, **record} for key, record in document["information"].items()
+    # Before format 51 every telling printed its name above its text (ADR 0552).
+    tellings = {
+        id: {**telling, "titled": True} for id, telling in document.get("tellings", {}).items()
     }
-    return _read_v51({**document, "information": information}, files)
+    return _read_v51({**document, "tellings": tellings}, files)
 
 
 def _read_v51(document: Document, files: Mapping[str, bytes]) -> Content:
-    # Before format 52 no knower stated a confidence (ADR 0548).
-    return _read_v52({**document, "knowledge_confidence": []}, files)
+    # Before format 52 every work was Plain (ADR 0553).
+    return _read_v52({**document, "manuscript_looks": {}}, files)
 
 
 def _read_v52(document: Document, files: Mapping[str, bytes]) -> Content:
+    # Before format 53 information had no kind (ADR 0547): every row is unclassified.
+    information = {
+        key: {"epistemic_kind": None, **record} for key, record in document["information"].items()
+    }
+    return _read_v53({**document, "information": information}, files)
+
+
+def _read_v53(document: Document, files: Mapping[str, bytes]) -> Content:
+    # Before format 54 no knower stated a confidence (ADR 0548).
+    return _read_v54({**document, "knowledge_confidence": []}, files)
+
+
+def _read_v54(document: Document, files: Mapping[str, bytes]) -> Content:
     content: Content = _CONTENT.decode(document, dict(files))
     return content
 
@@ -1095,6 +1109,8 @@ READERS: dict[int, Callable[[Document, Mapping[str, bytes]], Content]] = {
     50: _read_v50,
     51: _read_v51,
     52: _read_v52,
+    53: _read_v53,
+    54: _read_v54,
 }
 
 

@@ -933,6 +933,7 @@ class _Planner:
                         "scene_entity_id": scene,
                         "viewpoint_entity_id": viewpoint,
                         "uses_scene_manuscript": telling["shared"],
+                        "shows_title": telling.get("titled", True),
                     }
                 )
             for kind in ("book", "chapter", "carrier"):
@@ -1353,6 +1354,19 @@ class _Planner:
             )
             baseline["structure"] = record["structure"]
             baseline["coverage_identities"] = {}
+            if record["passages"]:
+                # Its restricted passages, and which copied passage and block is which (ADR 0546).
+                baseline["passages"] = record["passages"]
+                held = {uuid.UUID(passage["id"]) for passage in record["passages"]}
+                baseline["passage_identities"] = {
+                    str(local_information[info_id]): str(info_id)
+                    for info_id in held
+                    if info_id in local_information
+                } | {
+                    str(local_payloads[payload_id]): str(payload_id)
+                    for payload_id, payload in c.payloads.items()
+                    if payload.information_id in held and payload_id in local_payloads
+                }
         for link in self.rows["link_entity"]:
             if link["source_tenant_id"] == repository_id:
                 link["manuscript_baseline"] = manuscript_baselines.get(link["source_id"])
@@ -1533,6 +1547,15 @@ class _Planner:
                         "entity_id": self.local["entity"][source_id],
                         "tenant_id": tenant_id,
                         "settings": settings,
+                    }
+                )
+        for source_id, look in c.manuscript_looks.items():
+            if copies("entity", source_id):
+                self.rows["manuscript_look"].append(
+                    {
+                        "entity_id": self.local["entity"][source_id],
+                        "tenant_id": tenant_id,
+                        "look": look,
                     }
                 )
         for source_id, settings in c.manuscript_numbering.items():

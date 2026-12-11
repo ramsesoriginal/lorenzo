@@ -14,6 +14,7 @@ import { createEditor, type Editor } from '@lorenzo/lorenzoscript-editor';
 import {
   createEditor as createLiveEditor,
   type LiveEditor,
+  segmentsOf,
 } from '@lorenzo/lorenzoscript-semilive-editor';
 import { modernAddress } from './addresses';
 import { client, fetchAllPages, LorenzoApiError, loadFile, unwrap } from './api';
@@ -21,12 +22,14 @@ import { isAuthConfigured, isAuthenticated, login, logout } from './auth';
 import { groupedMenu } from './block-menu';
 import {
   askDestination,
+  askScene,
   askTitle,
   extractParts,
   moveBlock,
   splitAtCaret,
   undoSplit,
 } from './blocks';
+import { renameEntry } from './book';
 import {
   compositionScreen,
   entityRead as entityOf,
@@ -43,13 +46,16 @@ import {
   selectDraft,
   writeDraft,
 } from './drafts';
+import { cardOpenFor, closeEntryDialog } from './entry-dialog';
 import { describeFocus, type FocusPlace, restore } from './focus-place';
 import { historyPlace } from './history-place';
+import { insetPlaces, nameFromWords, placed, stepped } from './insets';
 import { linkReview } from './link-review';
 import { countSources } from './manuscript-count';
 import { exportControls } from './manuscript-export';
 import { renderWithMentions } from './mentions';
 import { Refused, type TextAccess } from './page-history';
+import { dropParagraph } from './paragraph-drop';
 import { type PassageView, passageView } from './passage-view';
 import {
   entryReaches,
@@ -63,8 +69,10 @@ import {
   undoReturnPassage,
   whoCanSee,
 } from './passages';
-import { passagePlaces, passageRun } from './passages-pure';
+import { passageRun } from './passages-pure';
 import { reviewAddress, reviewScreen } from './review';
+import { showSceneCard } from './scene-card';
+import { SCENE_DRAG, type SceneView, sceneView } from './scene-view';
 import { selectionBar } from './selection-bar';
 import { sharedRead } from './shared-read';
 import { shelf } from './shelf';
@@ -76,6 +84,15 @@ import {
   savedLayout,
   savedMarkup,
 } from './shelf-list';
+import {
+  STYLE_LABELS,
+  STYLES,
+  type StyleName,
+  styleLabel,
+  styleOfBlock,
+  styleTarget,
+  withStyle,
+} from './styles';
 import { draftCount } from './word-count';
 import { type Mounted, type PageHooks, pageCommands, readAddress, workPage } from './work-page';
 import { writingDetails } from './writing-details';
@@ -116,10 +133,10 @@ const controls = new WeakMap<HTMLTextAreaElement, Editor>();
 
 /** The text `payload` where it is on the page now, as the history reads and writes it (ADR 0540). */
 function textOf(payload: string): TextAccess | null {
-  // A text of the part, or of a passage in it (ADR 0546).
+  // A text of the part, of a passage in it (ADR 0546), or of a Scene in it (ADR 0552).
   const id = CSS.escape(payload);
   const text = document.querySelector<HTMLTextAreaElement>(
-    `[data-payload="${id}"] textarea.editor-content, [data-passage-payload="${id}"] textarea.editor-content`,
+    `[data-payload="${id}"] textarea.editor-content, [data-passage-payload="${id}"] textarea.editor-content, [data-scene-payload="${id}"] textarea.editor-content`,
   );
   const control = text && controls.get(text);
   if (!text || !control) return null;
@@ -133,6 +150,9 @@ function textOf(payload: string): TextAccess | null {
     },
   };
 }
+
+/** A Scene whose page opens next with its Details open: asked for from its card (ADR 0552). */
+let detailsNext: string | null = null;
 
 /** The parts mounted on the page, by id, as a step of their blocks reads and puts them back. */
 const parts = new Map<string, { read(): DraftPayload[]; put(payloads: DraftPayload[]): void }>();
@@ -292,9 +312,26 @@ const editorOf = (tenant: string, information: string) =>
     ),
   );
 
-/** Start the reads that opening the part `id` will make. */
-function warmPart(tenant: string, id: string) {
-  void outlineOf(tenant, id).catch(() => {});
+/** A Scene as its own page checks it: whether this writer may write in it. */
+const sceneOf = (tenant: string, scene: string) =>
+  sharedRead(`scene:${tenant}:${scene}`, async () =>
+    unwrap(
+      await client.GET('/tenants/{tenant_id}/scenes/{scene_id}', {
+        params: { path: { tenant_id: tenant, scene_id: scene } },
+      }),
+    ),
+  );
+
+/** Start the reads that opening the part `id` will make: for a telling written in its Scene's
+ * text, the Scene's too, as soon as the telling says which. */
+function warmPart(tenant: string, id: string, telling = false) {
+  void outlineOf(tenant, id)
+    .then((outline) => {
+      if (outline.uses_scene_manuscript && outline.scene_id && !telling)
+        warmPart(tenant, outline.scene_id, true);
+      if (outline.kind === 'scene') void sceneOf(tenant, id).catch(() => {});
+    })
+    .catch(() => {});
   void entityOf(tenant, id)
     .then(({ entity }) => {
       const text = entity.information.find((i) => i.type === 'manuscript');
@@ -303,6 +340,9 @@ function warmPart(tenant: string, id: string) {
     .catch(() => {});
 }
 
+/** A telling of a Scene in a work, which writes in the Scene's own text (ADR 0536). */
+type Telling = { id: string; scene: string };
+
 async function manuscript(
   host: HTMLElement,
   account: string,
@@ -310,18 +350,17 @@ async function manuscript(
   entry: string,
   shell: ReturnType<typeof bindShell>,
   page: PageHooks,
+  telling?: Telling,
 ): Promise<Mounted | null> {
+  // The part of the work the page shows: the telling, for a Scene told in it.
+  const part = telling?.id ?? entry;
   const path = { tenant_id: tenant, entity_id: entry };
 
   // Read together: each is a round trip before the text can show. The text itself is asked for
-  // as soon as the entry names it, alongside the outline.
+  // as soon as the entry names it, alongside the outline, and a telling's Scene as soon as its
+  // outline names it.
+  warmPart(tenant, entry, Boolean(telling));
   const entityRead = entityOf(tenant, entry);
-  void entityRead
-    .then(({ entity: found }) => {
-      const text = found.information.find((i) => i.type === 'manuscript');
-      if (text) void editorOf(tenant, text.id).catch(() => {});
-    })
-    .catch(() => {});
   const [{ entity, etag: entityEtag }, writingEntry] = await Promise.all([
     entityRead,
     outlineOf(tenant, entry),
@@ -351,49 +390,13 @@ async function manuscript(
     }
     return null;
   }
-  if (writingEntry.uses_scene_manuscript) {
-    await compositionScreen(host, tenant, entry, true, { embedded: true });
-    const explanation = element('p', "This telling uses the Scene's shared manuscript.");
-    const action = button('Make independent', () => {
-      action.disabled = true;
-      void (async () => {
-        try {
-          await unwrap(
-            await client.POST('/tenants/{tenant_id}/writing/tellings/{id}/independent', {
-              params: {
-                path: { tenant_id: tenant, id: entry },
-                header: { 'if-match': writingEntry.version },
-              },
-            }),
-          );
-          await page.refresh();
-        } catch (error) {
-          explanation.textContent = message(error);
-          action.disabled = false;
-        }
-      })();
+  // A telling that uses its Scene's text is written here, in the Scene's text: the page says it
+  // is shared, and ⋯ makes it independent (the prototype's shared telling).
+  if (writingEntry.uses_scene_manuscript && writingEntry.scene_id && !telling)
+    return manuscript(host, account, tenant, writingEntry.scene_id, shell, page, {
+      id: entry,
+      scene: writingEntry.scene_id,
     });
-    host.append(explanation, action);
-    if (writingEntry.scene_id) {
-      const source = element('a', 'Edit shared Scene');
-      source.href = address(tenant, writingEntry.scene_id);
-      host.append(source);
-    }
-    const details = element('details');
-    details.append(element('summary', 'Details'));
-    const content = element('div', '', 'stack-tight');
-    details.append(content);
-    details.addEventListener('toggle', () => {
-      if (details.open && !content.children.length)
-        void writingDetails(content, tenant, entry, (version) => {
-          writingEntry.version = version;
-        }).catch((error) => {
-          content.textContent = message(error);
-        });
-    });
-    host.append(details);
-    return null;
-  }
   if (entity.kinds.includes('book')) {
     const book = await outlineOf(tenant, entry);
     const first = book.editions[0];
@@ -402,15 +405,13 @@ async function manuscript(
     return null;
   }
   if (writingEntry.kind === 'scene') {
-    const scene = await unwrap(
-      await client.GET('/tenants/{tenant_id}/scenes/{scene_id}', {
-        params: { path: { tenant_id: tenant, scene_id: entry } },
-      }),
-    );
+    const scene = await sceneOf(tenant, entry);
     if (!scene.can_manage)
       throw new LorenzoApiError('This manuscript is not available for editing.', 403);
   }
-  const scene = entity;
+  // The name shown, and renamed, is the part's: a telling has its own.
+  const own = telling ? await entityOf(tenant, telling.id) : { entity, etag: entityEtag };
+  const scene = own.entity;
 
   let info = entity.information.find((i) => i.type === 'manuscript');
 
@@ -504,7 +505,7 @@ async function manuscript(
   // The listeners of this part, which go with it when the page opens another (ADR 0536).
   const off = new AbortController();
 
-  const exports = exportControls(tenant, entry);
+  const exports = exportControls(tenant, entry, false, () => page.look());
   const details = element('details');
   details.append(element('summary', 'Details'));
   const worldDetails = element('div', '', 'stack-tight');
@@ -519,7 +520,7 @@ async function manuscript(
       void writingDetails(
         worldDetails,
         tenant,
-        entry,
+        part,
         undefined,
         () =>
           editor
@@ -536,14 +537,14 @@ async function manuscript(
   title.maxLength = 300;
   title.setAttribute('aria-label', 'Draft title');
 
-  let sceneVersion = entityEtag;
+  let sceneVersion = own.etag;
 
   /** Rename the work: the title in its Details and the one in its head both come here. */
   const saveTitle = async (name: string) => {
     try {
       const result = await client.PATCH('/tenants/{tenant_id}/entities/{entity_id}', {
         params: {
-          path: { tenant_id: tenant, entity_id: entry },
+          path: { tenant_id: tenant, entity_id: part },
           header: { 'if-match': sceneVersion },
         },
         body: { name: name.trim() || 'Untitled' },
@@ -613,6 +614,8 @@ async function manuscript(
   const ownTexts = () => [
     ...editor.read().flatMap((p) => (p.kind === 'description' ? [p.content] : [])),
     ...[...passageViews.values()].flatMap((view) => view.texts().map((t) => t.content)),
+    // And those of its Scenes, written on the page (ADR 0552).
+    ...[...sceneViews.values()].flatMap((view) => view.texts().map((t) => t.content)),
   ];
   const count = draftCount(ownTexts, { tenant, id: entry, scope: 'direct' });
   const sessionGoal = writingSession(API_BASE_URL, account, tenant, ownTexts);
@@ -632,6 +635,10 @@ async function manuscript(
       (focus ?? drawer.querySelector<HTMLElement>('summary, button, a[href], input'))?.focus();
     } else if (openedFrom?.isConnected) openedFrom.focus();
   };
+  if (detailsNext === part) {
+    detailsNext = null;
+    requestAnimationFrame(() => showDetails(true));
+  }
   const sideClose = button('Close Details', () => showDetails(false));
   sideClose.classList.add('side-close');
   drawer.append(sideClose, count.element, details, exports);
@@ -667,7 +674,21 @@ async function manuscript(
   if (number) meta.append(element('span', number), element('span', '·'), metaWords);
   else meta.append(metaWords);
   meta.lastElementChild?.previousElementSibling?.setAttribute('aria-hidden', 'true');
-  main.append(heading, meta, saveLine, warning, conflicts, area);
+  // A telling written in its Scene's text says so under its title (the prototype's shared line).
+  const shared = element('p', '', 'work-shared');
+  if (telling) {
+    const mark = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    mark.setAttribute('class', 'icon');
+    mark.setAttribute('aria-hidden', 'true');
+    use.setAttribute('href', `${BRANDING_CSS_URL}/icons.svg#icon-kind-telling`);
+    mark.append(use);
+    shared.append(
+      mark,
+      element('span', 'Shared: edits here change every place that uses this Scene.'),
+    );
+  }
+  main.append(heading, meta, ...(telling ? [shared] : []), saveLine, warning, conflicts, area);
   const frame = element('div', '', 'work-frame');
   frame.append(main, drawer);
   host.replaceChildren(frame);
@@ -699,10 +720,12 @@ async function manuscript(
   });
   tell();
   let lengthTimer: ReturnType<typeof setTimeout> | undefined;
-  const refreshCount = () => {
+  /** The part's length, said under its title and in the status bar: at once when the part is
+   * drawn, and a moment after typing stops while it is written in. */
+  const refreshCount = (now = false) => {
     count.refresh();
     clearTimeout(lengthTimer);
-    lengthTimer = setTimeout(() => {
+    const show = () => {
       const n = countSources(ownTexts());
       const words = `${n.toLocaleString()} ${n === 1 ? 'word' : 'words'}`;
       metaWords.textContent = words;
@@ -720,7 +743,9 @@ async function manuscript(
           },
         ],
       });
-    }, 400);
+    };
+    if (now) show();
+    else lengthTimer = setTimeout(show, 400);
   };
 
   let layout = savedLayout();
@@ -756,8 +781,11 @@ async function manuscript(
     }
     if (dirty || blocked || saving)
       throw new Error('Save your changes first, and settle any conflict, then try again.');
-    // What was written in a passage is saved to the passage (ADR 0546).
-    await Promise.all([...passageViews.values()].map((view) => view.flush()));
+    // What was written in a passage is saved to the passage (ADR 0546), and in a Scene to the
+    // text it reads (ADR 0552).
+    await Promise.all(
+      [...passageViews.values(), ...sceneViews.values()].map((view) => view.flush()),
+    );
   };
   /** Where the text block `payload` is, with its neighbours, as the focus contract keeps it. */
   const placeOf = (payload: string | undefined): FocusPlace | null =>
@@ -771,8 +799,26 @@ async function manuscript(
       : null;
   const makeFrom = (ids: string[], kind: 'Chapter' | 'Scene') =>
     job(async () => {
-      const title = await askTitle(`Name the new ${kind}`, `Make a ${kind}`);
-      if (!title) return;
+      // The blocks it is made of are marked on the page while it is named.
+      const marks = ids.flatMap(
+        (id) => host.querySelector<HTMLElement>(`[data-payload="${CSS.escape(id)}"]`) ?? [],
+      );
+      // A Scene may go without a name, and without its title above its text (ADR 0552).
+      const asked =
+        kind === 'Scene'
+          ? await askScene(marks)
+          : await askTitle(`Name the new ${kind}`, `Make a ${kind}`, '', '', marks).then(
+              (title) => title && { title, showsTitle: true },
+            );
+      if (!asked) return;
+      const title =
+        asked.title ||
+        nameFromWords(
+          editor
+            .read()
+            .filter((p) => ids.includes(p.id))
+            .flatMap((p) => (p.kind === 'description' ? [p.content] : [])),
+        );
       await settle();
       const operation = await extractParts(
         tenant,
@@ -781,8 +827,10 @@ async function manuscript(
         ids,
         kind,
         title,
+        asked.showsTitle,
       );
-      // The writing is now in the new part: focus goes to what is left around it (ADR 0539).
+      // A Chapter takes its writing away: focus goes to what is left around it. A Scene stays in
+      // its place, so focus stays in its text (ADRs 0539, 0552).
       await page.refresh(placeOf(ids[0]));
       // Undo checks that the texts are as the extraction left them (ADRs 0540, 0543).
       page.done(`${kind} “${title}” made`, () =>
@@ -808,7 +856,7 @@ async function manuscript(
 
   // Restricted passages (ADR 0546): each drawn where the outline places it among the part's own
   // blocks, kept while the part is on the page, and saved on its own.
-  const places = passagePlaces(writingEntry.elements);
+  const places = insetPlaces(writingEntry.elements);
   const passageViews = new Map<string, PassageView>();
   const viewOf = (id: string) => {
     let view = passageViews.get(id);
@@ -835,8 +883,218 @@ async function manuscript(
     }
     return view.element;
   };
-  const passagesBefore = (block: string | null) =>
-    (places.get(block) ?? []).map((place) => viewOf(place.id));
+
+  // Scenes (ADR 0552): each drawn in full where the outline places it among the part's own blocks,
+  // edited there and saved to the text it reads; its grip moves it among the blocks.
+  const sceneViews = new Map<string, SceneView>();
+  /** The order of the part's outline now, as the composition writes it. */
+  const orderNow = async () => {
+    const now = await outlineOf(tenant, entry);
+    return { version: now.version, ids: now.elements.map((e) => e.id) };
+  };
+  const compose = async (ids: string[]) => {
+    const now = await orderNow();
+    await unwrap(
+      await client.PUT('/tenants/{tenant_id}/writing/entries/{id}/composition', {
+        params: { path: { tenant_id: tenant, id: entry }, header: { 'if-match': now.version } },
+        body: { elements: ids },
+      }),
+    );
+  };
+  /** Put the outline in `next`, from `before`, as one step with Undo; focus stays on the grip. */
+  const reorderScene = async (view: SceneView, before: string[], next: string[], said: string) => {
+    await settle();
+    await compose(next);
+    const here: FocusPlace = { kind: 'key', key: `scene-${view.id}` };
+    await page.refresh(here);
+    page.done(said, () => compose(before), here);
+  };
+  const moveScene = (view: SceneView, step: -1 | 1) =>
+    job(async () => {
+      const now = await orderNow();
+      const next = stepped(now.ids, view.id, step);
+      if (!next) {
+        warning.textContent = step < 0 ? 'It is already first.' : 'It is already last.';
+        return;
+      }
+      await reorderScene(view, now.ids, next, `Moved “${view.name()}” ${step < 0 ? 'up' : 'down'}`);
+    });
+  const removeScene = (view: SceneView) =>
+    job(async () => {
+      const now = await orderNow();
+      await settle();
+      await compose(now.ids.filter((x) => x !== view.id));
+      await page.refresh(null);
+      // The telling and its notes stay; only its place here goes (ADR 0342).
+      page.done(`Removed “${view.name()}” from here`, () => compose(now.ids));
+    });
+  /** A telling as it is now, for its version. */
+  const tellingNow = async (id: string) =>
+    unwrap(
+      await client.GET('/tenants/{tenant_id}/writing/entries/{id}', {
+        params: { path: { tenant_id: tenant, id } },
+      }),
+    );
+  const setSceneTitle = async (id: string, show: boolean) => {
+    const now = await tellingNow(id);
+    await unwrap(
+      await client.PUT('/tenants/{tenant_id}/writing/tellings/{id}/title', {
+        params: { path: { tenant_id: tenant, id }, header: { 'if-match': now.version } },
+        body: { shows_title: show },
+      }),
+    );
+  };
+  /** Its title shown in the text, or not, as one step with Undo. */
+  const showSceneTitle = async (view: SceneView, show: boolean) => {
+    try {
+      await setSceneTitle(view.id, show);
+    } catch (error) {
+      warning.textContent = message(error);
+      throw error;
+    }
+    view.showTitle(show);
+    page.done(
+      show ? `Showing the title of “${view.name()}”` : `Hiding the title of “${view.name()}”`,
+      () => setSceneTitle(view.id, !show),
+      { kind: 'key', key: `scene-${view.id}` },
+    );
+  };
+  /** This place of the Scene gets a text of its own, a copy of the Scene's as it is now. */
+  const sceneIndependent = (view: SceneView) =>
+    job(async () => {
+      await settle();
+      const now = await tellingNow(view.id);
+      await unwrap(
+        await client.POST('/tenants/{tenant_id}/writing/tellings/{id}/independent', {
+          params: { path: { tenant_id: tenant, id: view.id }, header: { 'if-match': now.version } },
+        }),
+      );
+      await page.refresh({ kind: 'key', key: `scene-${view.id}` });
+      page.done(`“${view.name()}” has a text of its own here now`);
+    });
+  const renameScene = (view: SceneView) =>
+    void askTitle('Rename this Scene', 'Rename', view.name()).then((name) => {
+      if (!name?.trim() || name.trim() === view.name()) return;
+      job(async () => {
+        const saved = await renameEntry(tenant, view.id, name);
+        await page.refresh({ kind: 'key', key: `scene-${view.id}` });
+        page.done(`Renamed to “${saved}”`);
+      });
+    });
+  /** Its note in the margin chosen: its card, or, when that is open, the card closed. */
+  const sceneCard = (anchor: HTMLElement, view: SceneView, takeFocus: boolean) => {
+    if (cardOpenFor(anchor)) {
+      closeEntryDialog();
+      return;
+    }
+    void showSceneCard(anchor, {
+      tenant,
+      id: view.id,
+      takeFocus,
+      actions: {
+        showTitle: (show) => showSceneTitle(view, show),
+        makeIndependent: () => sceneIndependent(view),
+        rename: () => renameScene(view),
+        open: () => page.open(view.id),
+        details: () => {
+          detailsNext = view.id;
+          page.open(view.id);
+        },
+        remove: () => removeScene(view),
+      },
+    }).catch((error: unknown) => {
+      warning.textContent = message(error);
+    });
+  };
+  const sceneMenu = (anchor: HTMLElement, view: SceneView) =>
+    openMenu(
+      anchor,
+      [
+        { label: 'Move up', icon: 'up', keys: 'Alt+↑', run: () => moveScene(view, -1) },
+        { label: 'Move down', icon: 'down', keys: 'Alt+↓', run: () => moveScene(view, 1) },
+        { separator: true as const },
+        { label: 'Open the Scene', icon: 'kind-telling', run: () => page.open(view.id) },
+        { separator: true as const },
+        { label: 'Remove from here', icon: 'unassign', danger: true, run: () => removeScene(view) },
+      ],
+      { label: `Scene “${view.name()}”`, sprite: `${BRANDING_CSS_URL}/icons.svg` },
+    );
+  const sceneOfPage = (id: string) => {
+    let view = sceneViews.get(id);
+    if (!view) {
+      view = sceneView({
+        tenant,
+        id,
+        sprite: `${BRANDING_CSS_URL}/icons.svg`,
+        textEditor: (container, label, content) => {
+          // Typing in it is a step of the page's history too (ADR 0540).
+          const payload =
+            container.closest<HTMLElement>('[data-scene-payload]')?.dataset.scenePayload;
+          if (payload) known.set(payload, content);
+          return textEditor(container, label, content, () => {
+            warning.textContent =
+              'Open the Scene to choose who can see a passage of it: its text is its own.';
+          });
+        },
+        onMenu: sceneMenu,
+        onCard: sceneCard,
+        onMove: moveScene,
+        // Its words are the part's words too, once its texts are on the page.
+        onRead: () => refreshCount(true),
+        onError: (said) => {
+          warning.textContent = said;
+        },
+      });
+      sceneViews.set(id, view);
+    }
+    return view.element;
+  };
+  /** Where an Add between the blocks places what it adds: after the text block before it, or at
+   * the end for the Add after the last (ADR 0552). */
+  const gapAt = (anchor: HTMLElement) => {
+    const blocks = [...host.querySelectorAll<HTMLElement>('.work-text [data-payload]')];
+    const before = blocks.filter(
+      (block) => block.compareDocumentPosition(anchor) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    const last = before.at(-1)?.dataset.payload ?? null;
+    return { after: before.length === blocks.length ? null : last };
+  };
+  const insetsBefore = (block: string | null) =>
+    (places.get(block) ?? []).map((place) =>
+      place.kind === 'passage' ? viewOf(place.id) : sceneOfPage(place.id),
+    );
+  /** A Scene's grip dropped before or after a block or another Scene: it moves there. */
+  const sceneDrop = (event: DragEvent, commit: boolean) => {
+    if (!event.dataTransfer?.types.includes(SCENE_DRAG)) return;
+    const over = (event.target as Element | null)?.closest<HTMLElement>(
+      '.work-text [data-payload], .work-scene, .work-passage',
+    );
+    for (const marked of host.querySelectorAll<HTMLElement>(
+      '.work-scene[data-drop], .work-passage[data-drop], [data-payload][data-drop]',
+    ))
+      delete marked.dataset.drop;
+    if (!over) return;
+    const target = over.dataset.payload ?? over.dataset.telling ?? over.dataset.passage;
+    if (!target) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const box = over.getBoundingClientRect();
+    const after = event.clientY > box.top + box.height / 2;
+    if (!commit) {
+      over.dataset.drop = after ? 'after' : 'before';
+      return;
+    }
+    const dragged = event.dataTransfer.getData(SCENE_DRAG);
+    const view = sceneViews.get(dragged);
+    if (!view) return;
+    job(async () => {
+      const now = await orderNow();
+      const next = placed(now.ids, dragged, target, after);
+      if (next) await reorderScene(view, now.ids, next, `Moved “${view.name()}”`);
+    });
+  };
+  host.addEventListener('dragover', (event) => sceneDrop(event, false), { signal: off.signal });
+  host.addEventListener('drop', (event) => sceneDrop(event, true), { signal: off.signal });
   const workReaders = () =>
     readPassage(tenant, informationId)
       .then((found) => found.readers)
@@ -954,18 +1212,18 @@ async function manuscript(
     const read = editor.read();
     known.clear();
     for (const p of read) if (p.kind === 'description') known.set(p.id, p.content);
-    for (const view of passageViews.values())
+    for (const view of [...passageViews.values(), ...sceneViews.values()])
       for (const t of view.texts()) known.set(t.payload, t.content);
     blocks = structuredClone(read);
   };
   /** Put the blocks `to` on the page, if they are still `from`; refuses when they are not. */
   const putBlocks = async (from: DraftPayload[], to: DraftPayload[]) => {
-    const part = parts.get(entry);
-    if (!part || shapeOf(part.read()) !== shapeOf(from)) throw new Refused();
+    const shown = parts.get(part);
+    if (!shown || shapeOf(shown.read()) !== shapeOf(from)) throw new Refused();
     // The blocks as `to` has them, each kept as it is now where it is still there (its saved
     // version is the one the next save checks against), with the text `to` gives it.
-    const now = part.read();
-    part.put(
+    const now = shown.read();
+    shown.put(
       structuredClone(
         to.map((p) => {
           const kept = now.find((c) => c.id === p.id);
@@ -985,7 +1243,7 @@ async function manuscript(
   const blockStep = (title: string, before: DraftPayload[], after: DraftPayload[]) =>
     page.step({
       title,
-      part: entry,
+      part,
       undo: () => putBlocks(after, before),
       redo: () => putBlocks(before, after),
     });
@@ -1006,21 +1264,29 @@ async function manuscript(
   };
 
   /** Texts put back from an older version, as one step that checks each text before it undoes. */
-  const restoreTexts = (changes: { payload: string; text: string }[], title: string) => {
+  const restoreTexts = (
+    changes: { payload: string; text: string; caret?: number }[],
+    title: string,
+  ) => {
     const list = changes.map((c) => ({
       payload: c.payload,
       from: textOf(c.payload)?.value() ?? '',
       to: c.text,
+      caret: c.caret,
     }));
     const put = (back: boolean) => {
       for (const c of list)
         if (textOf(c.payload)?.value() !== (back ? c.to : c.from)) throw new Refused();
-      for (const c of list) textOf(c.payload)?.set(back ? c.from : c.to, 0);
+      // The text with the caret last, so that it is the one written in.
+      for (const c of [...list].sort(
+        (a, b) => Number(a.caret !== undefined) - Number(b.caret !== undefined),
+      ))
+        textOf(c.payload)?.set(back ? c.from : c.to, back ? 0 : (c.caret ?? 0));
     };
     steps.silent(() => put(false));
     page.step({
       title,
-      part: entry,
+      part,
       undo: async () => put(true),
       redo: async () => put(false),
     });
@@ -1074,6 +1340,59 @@ async function manuscript(
     });
   };
 
+  /**
+   * "Style…" of the grip's block (ADR 0553): formatted, the paragraph the grip stands beside; in
+   * Source, the whole text. A second menu lists Plain and the six styles, the one in use checked,
+   * and choosing one is one edit of the text, with Undo.
+   */
+  const styleItems = (anchor: HTMLElement): BlockItem[] => {
+    const part = anchor.closest<HTMLElement>('[data-payload]');
+    const payload = part?.dataset.payload;
+    const text = part?.querySelector<HTMLTextAreaElement>('textarea.editor-content');
+    if (!part || !payload || !text || !textOf(payload)) return [];
+    const live = lives.has(text);
+    const grip = part.dataset.gripIndex;
+    // Formatted, the paragraph the grip stands beside, else the one the caret is in.
+    const target = () => {
+      const spans = segmentsOf(text.value);
+      if (!live) return styleTarget(spans);
+      const caret = text.selectionStart;
+      const index = grip
+        ? Number(grip)
+        : spans.findIndex((s) => s.type !== 'definition' && s.from <= caret && caret <= s.to);
+      return styleTarget(spans, Math.max(0, index));
+    };
+    const found = target();
+    if (!found) return [];
+    const choose = (style: StyleName | null) => {
+      const seg = target();
+      if (!seg || styleOfBlock(seg) === style) return;
+      const made = withStyle(text.value, seg, style);
+      restoreTexts(
+        [{ payload, text: made.text, caret: made.caret }],
+        `Style: ${styleLabel(style)}`,
+      );
+    };
+    return [
+      {
+        label: 'Style…',
+        group: 'Make',
+        run: () => {
+          const current = styleOfBlock(found);
+          openMenu(
+            anchor,
+            [null, ...STYLES.map((s) => s.name)].map((style) => ({
+              label: styleLabel(style),
+              checked: style === current,
+              run: () => choose(style),
+            })),
+            { label: 'Style', sprite: `${BRANDING_CSS_URL}/icons.svg` },
+          );
+        },
+      },
+    ];
+  };
+
   /** Stand the grip beside the paragraph under the pointer, or the one written in. */
   const gripBeside = (target: EventTarget | null) => {
     const block = target instanceof Element ? target.closest<HTMLElement>('.ls-block') : null;
@@ -1082,6 +1401,45 @@ async function manuscript(
     const top = block.getBoundingClientRect().top - part.getBoundingClientRect().top;
     part.style.setProperty('--grip-top', `${Math.round(top)}px`);
     part.dataset.gripIndex = block.dataset.index ?? '';
+  };
+  /**
+   * Formatted, a grip dragged from beside one of several paragraphs moves that paragraph: before
+   * or after the paragraph under the pointer, in its own text or another (the prototype's drag
+   * and drop of blocks). One step undoes it. Otherwise, and in Source, the whole part moves.
+   */
+  const dropParagraphOn = (from: string, event: DragEvent, commit: boolean) => {
+    const part = area.querySelector<HTMLElement>(`[data-payload="${CSS.escape(from)}"]`);
+    const text = part?.querySelector<HTMLTextAreaElement>('textarea.editor-content');
+    const at = part?.dataset.gripIndex;
+    if (!part || !text || !lives.has(text) || !at) return 'part';
+    const spans = segmentsOf(text.value);
+    const own = spans[Number(at)];
+    if (!own || spans.filter((s) => s.type !== 'definition').length < 2) return 'part';
+    const over = (event.target as Element | null)?.closest<HTMLElement>('.ls-block');
+    const into = over?.closest<HTMLElement>('[data-payload]');
+    const other = into?.querySelector<HTMLTextAreaElement>('textarea.editor-content');
+    if (!over || !into || !other || over.closest('[data-passage-payload]')) return null;
+    const box = over.getBoundingClientRect();
+    const after = event.clientY > box.top + box.height / 2;
+    if (!commit) {
+      over.dataset.drop = after ? 'after' : 'before';
+      return 'own';
+    }
+    const to = Number(over.dataset.index);
+    const target = other === text ? null : { source: other.value, spans: segmentsOf(other.value) };
+    const moved = dropParagraph(text.value, spans, Number(at), target, to, after);
+    const goes = into.dataset.payload;
+    if (!moved || !goes) return 'own';
+    restoreTexts(
+      moved.target === null
+        ? [{ payload: from, text: moved.source, caret: moved.caret }]
+        : [
+            { payload: from, text: moved.source },
+            { payload: goes, text: moved.target, caret: moved.caret },
+          ],
+      'Paragraph moved',
+    );
+    return 'own';
   };
   area.addEventListener('pointerover', (event) => gripBeside(event.target));
   area.addEventListener('focusin', (event) => gripBeside(event.target));
@@ -1140,12 +1498,16 @@ async function manuscript(
       // Mentions are links to their entries, which open the entry's card (ADR 0536).
       render: (source) => renderWithMentions(tenant, source, entry),
       markup,
+      // A block in a named style shows its label, its two lines out of sight (ADR 0553).
+      styles: STYLE_LABELS,
     });
 
     controls.set(text, control);
     if ('moveBlock' in control) lives.set(text, control as LiveEditor);
-    const review = linkReview(tenant, text, control);
-    container.append(review.element);
+    // "This is…": the selected words become a link, said in a toast (the prototype's).
+    const review = linkReview(tenant, text, control, {
+      linked: (title) => shell?.toast({ kind: 'ok', title }),
+    });
 
     // The page's one formatting bar works on this text while it is being written (ADR 0537).
     const forget = bar.add({
@@ -1185,7 +1547,7 @@ async function manuscript(
     lives.clear();
     if (passageLayout !== `${layout} ${markup}`) {
       passageLayout = `${layout} ${markup}`;
-      for (const view of passageViews.values()) view.remount();
+      for (const view of [...passageViews.values(), ...sceneViews.values()]) view.remount();
     }
 
     editor = renderBundleEditor({
@@ -1196,8 +1558,10 @@ async function manuscript(
       blocks: {
         // The parts below this one, listed after its text and before the last Add.
         tail: page.parts(),
-        // Each passage before the block that follows it (ADR 0546).
-        before: passagesBefore,
+        // Each passage and Scene before the block that follows it (ADRs 0546, 0552).
+        before: insetsBefore,
+        // A paragraph's grip dragged moves the paragraph, formatted (the prototype's).
+        dropOn: dropParagraphOn,
         // Grouped under Move, Make, and Readers and versions, each entry with its keys (ADR 0536).
         // Add, between parts and at the end, offers text, a picture, and what the page can place
         // here: a chapter, or a Scene (the prototype's "+ Add").
@@ -1211,16 +1575,35 @@ async function manuscript(
                     icon: item.label === 'Add text' ? 'edit' : 'picture',
                     run: item.run,
                   })),
-                  ...(page.adds().length ? [{ separator: true as const }, ...page.adds()] : []),
+                  ...(page.adds().length
+                    ? [{ separator: true as const }, ...page.adds(gapAt(anchor))]
+                    : []),
                 ],
                 { label: 'Add', sprite: `${BRANDING_CSS_URL}/icons.svg` },
               )
             : openMenu(
                 anchor,
-                groupedMenu(paragraphMoves(anchor, items).filter((i) => !i.disabled)),
+                groupedMenu(
+                  [...paragraphMoves(anchor, items), ...styleItems(anchor)].filter(
+                    (i) => !i.disabled,
+                  ),
+                ),
                 { label: 'Block options', sprite: `${BRANDING_CSS_URL}/icons.svg` },
               ),
         extraItems: (payload, caret) => [
+          // A Scene from elsewhere, placed after the paragraph the cursor is in (ADR 0552).
+          ...(payload.kind === 'description' && page.adds().length
+            ? [
+                {
+                  label: 'Use a Scene after this paragraph…',
+                  group: 'Make' as const,
+                  run: () => {
+                    for (const item of page.adds({ after: payload.id, caret: caret ?? 0 }))
+                      if ('label' in item && item.label === 'A Scene from elsewhere…') item.run?.();
+                  },
+                },
+              ]
+            : []),
           ...(payload.kind === 'description'
             ? [
                 {
@@ -1331,7 +1714,7 @@ async function manuscript(
 
     area.replaceChildren(editor.element);
     sessionGoal.rebase();
-    refreshCount();
+    refreshCount(true);
     observed = fingerprint(editor.read());
     resync();
   }
@@ -1380,9 +1763,10 @@ async function manuscript(
 
   for (const event of ['input', 'change', 'click'])
     area.addEventListener(event, () => queueMicrotask(changed));
-  // Typing in a passage changes the part's words, not its own blocks.
+  // Typing in a passage or a Scene changes the part's words, not its own blocks.
   area.addEventListener('input', (event) => {
-    if (!(event.target instanceof Element) || !event.target.closest('.work-passage')) return;
+    if (!(event.target instanceof Element) || !event.target.closest('.work-passage, .work-scene'))
+      return;
     refreshCount();
     sessionGoal.changed();
   });
@@ -1393,12 +1777,15 @@ async function manuscript(
     const text = event.target;
     if (!(text instanceof HTMLTextAreaElement) || !text.classList.contains('editor-content'))
       return;
-    const row = text.closest<HTMLElement>('[data-payload], [data-passage-payload]');
-    const payload = row?.dataset.payload ?? row?.dataset.passagePayload;
+    const row = text.closest<HTMLElement>(
+      '[data-payload], [data-passage-payload], [data-scene-payload]',
+    );
+    const payload =
+      row?.dataset.payload ?? row?.dataset.passagePayload ?? row?.dataset.scenePayload;
     if (!payload) return;
     const before = known.get(payload) ?? '';
     known.set(payload, text.value);
-    steps.typed({ part: entry, payload, before, after: text.value, text: () => textOf(payload) });
+    steps.typed({ part, payload, before, after: text.value, text: () => textOf(payload) });
   });
   area.addEventListener(
     'keydown',
@@ -1423,7 +1810,7 @@ async function manuscript(
       changed();
     },
   };
-  parts.set(entry, self);
+  parts.set(part, self);
 
   function conflict() {
     blocked = true;
@@ -1637,11 +2024,33 @@ async function manuscript(
     clearTimeout(timer);
     clearTimeout(lengthTimer);
     editor.destroy();
-    for (const view of passageViews.values()) view.destroy();
+    for (const view of [...passageViews.values(), ...sceneViews.values()]) view.destroy();
   };
 
   window.addEventListener('pagehide', stop, { once: true, signal: off.signal });
   window.addEventListener('lorenzo:sign-out', stop, { once: true, signal: off.signal });
+
+  /** The telling gets a text of its own, a copy of the Scene's as it is now, and shows it. */
+  const makeIndependent = async (of: Telling) => {
+    try {
+      await settle();
+      // As it is now: its Details may have changed it since the page read it.
+      const now = await unwrap(
+        await client.GET('/tenants/{tenant_id}/writing/entries/{id}', {
+          params: { path: { tenant_id: tenant, id: of.id } },
+        }),
+      );
+      await unwrap(
+        await client.POST('/tenants/{tenant_id}/writing/tellings/{id}/independent', {
+          params: { path: { tenant_id: tenant, id: of.id }, header: { 'if-match': now.version } },
+        }),
+      );
+      await page.refresh();
+      shell?.toast({ kind: 'ok', title: 'This telling has a text of its own now' });
+    } catch (error) {
+      shell?.toast({ kind: 'error', title: message(error) });
+    }
+  };
 
   /** Show the source, or formatted while typing again; remembered for the account (ADR 0538). */
   const toggleSource = () => {
@@ -1662,7 +2071,7 @@ async function manuscript(
       off.abort();
       watcher.disconnect();
       bar.destroy();
-      if (parts.get(entry) === self) parts.delete(entry);
+      if (parts.get(part) === self) parts.delete(part);
     },
     menu: () => ({
       view: [
@@ -1699,6 +2108,15 @@ async function manuscript(
         },
       ],
       work: [
+        ...(telling
+          ? [
+              {
+                label: 'Make an independent copy',
+                icon: 'fork',
+                run: () => void makeIndependent(telling),
+              },
+            ]
+          : []),
         {
           label: 'Export…',
           icon: 'export',
@@ -1718,6 +2136,15 @@ async function manuscript(
             ),
         },
         { label: 'Save now', icon: 'save', run: () => void save() },
+        ...(telling
+          ? [
+              {
+                label: 'Open the Scene on its own',
+                icon: 'kind-scene',
+                run: () => location.assign(address(tenant, telling.scene)),
+              },
+            ]
+          : []),
       ],
     }),
     details: () => showDetails(drawer.dataset.open !== 'true'),
@@ -1780,13 +2207,13 @@ async function manuscript(
       ...editor
         .read()
         .flatMap((p) => (p.kind === 'description' ? [{ payload: p.id, content: p.content }] : [])),
-      // A passage's texts, as written on the page now (ADR 0546).
-      ...[...passageViews.values()].flatMap((view) => view.texts()),
+      // A passage's texts, and a Scene's, as written on the page now (ADRs 0546, 0552).
+      ...[...passageViews.values(), ...sceneViews.values()].flatMap((view) => view.texts()),
     ],
     select: (payload, start, end) => {
       const id = CSS.escape(payload);
       const text = host.querySelector<HTMLTextAreaElement>(
-        `[data-payload="${id}"] textarea.editor-content, [data-passage-payload="${id}"] textarea.editor-content`,
+        `[data-payload="${id}"] textarea.editor-content, [data-passage-payload="${id}"] textarea.editor-content, [data-scene-payload="${id}"] textarea.editor-content`,
       );
       const control = text && controls.get(text);
       if (control) control.select(start, end);

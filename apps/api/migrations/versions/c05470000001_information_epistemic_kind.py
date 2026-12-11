@@ -4,7 +4,7 @@
 default and no backfill: existing rows stay unclassified.
 
 Revision ID: c05470000001
-Revises: c05460000002
+Revises: c05530000001
 Create Date: 2026-12-08 12:00:00.000000
 
 """
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "c05470000001"
-down_revision: str | None = "c05460000002"
+down_revision: str | None = "c05530000001"
 branch_labels: Sequence[str] | None = None
 depends_on: Sequence[str] | None = None
 
