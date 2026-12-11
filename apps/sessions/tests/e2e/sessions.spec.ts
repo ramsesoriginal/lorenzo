@@ -1258,3 +1258,109 @@ test('a note has Kind and certainty after its text: collapsed, sent only when se
     await page.context().close();
   }
 });
+
+test('a player sets how sure their character is of a GM’s note where they read it (ADR 0548)', async ({
+  browser,
+}) => {
+  const w = await world();
+  const session = await ok(
+    w.gm.POST('/tenants/{tenant_id}/sessions', {
+      params: { path: w.path },
+      body: { name: 'Rumour session', campaign_id: w.campaign.id },
+    }),
+  );
+  const path = { ...w.path, session_id: session.id };
+  const current = await w.gm.GET('/tenants/{tenant_id}/sessions/{session_id}', {
+    params: { path },
+  });
+  const character = await ok(
+    w.gm.POST('/tenants/{tenant_id}/characters', {
+      params: { path: w.path },
+      body: { name: 'Wren', player_ids: [w.seat.id] },
+    }),
+  );
+  await ok(
+    w.gm.PUT('/tenants/{tenant_id}/sessions/{session_id}/roster', {
+      params: { path, header: { 'if-match': current.response.headers.get('etag') ?? '' } },
+      body: {
+        gm_user_ids: [w.me.id],
+        players: [{ player_id: w.seat.id, character_ids: [character.entity_id] }],
+      },
+    }),
+  );
+  const note = async (title: string) =>
+    ok(
+      w.gm.POST('/tenants/{tenant_id}/entities/{entity_id}/information', {
+        params: { path: { tenant_id: w.tenant.id, entity_id: session.id } },
+        body: {
+          title,
+          type: 'note',
+          is_public: true,
+          content: 'They say the lighthouse keeper never sleeps.',
+          locale: 'en',
+          epistemic_kind: 'rumour',
+        },
+      }),
+    );
+  const known = await note('Known rumour');
+  await note('Unknown rumour');
+  await ok(
+    w.gm.PUT('/tenants/{tenant_id}/information/{information_id}/knowers/{knower_entity_id}', {
+      params: {
+        path: {
+          tenant_id: w.tenant.id,
+          information_id: known.id,
+          knower_entity_id: character.entity_id,
+        },
+      },
+    }),
+  );
+
+  const page = await signedIn(browser, w.playerSubject);
+  try {
+    await page.goto(`/session/?tenant=${w.tenant.id}&id=${session.id}`);
+    await showAll(page);
+    const article = (title: string) =>
+      page
+        .locator('article')
+        .filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+    const knownCard = article('Known rumour');
+    await expect(knownCard.getByRole('button', { name: 'Edit note', exact: true })).toHaveCount(0);
+    const section = knownCard.locator('details.epistemic-section');
+    await expect(section).not.toHaveAttribute('open', '');
+    await section.getByText('Kind and certainty', { exact: true }).click();
+    await expect(section.getByText('Kind: rumour', { exact: true })).toBeVisible();
+    const sure = section.getByLabel('How sure Wren is (0 to 100)');
+    await expect(sure).toBeVisible();
+    await expect(section.getByLabel('As which character')).toHaveCount(0);
+    const axe = await new AxeBuilder({ page }).include('details.epistemic-section[open]').analyze();
+    const serious = axe.violations
+      .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+      .filter(
+        (v) =>
+          !(
+            v.id === 'label-content-name-mismatch' &&
+            v.nodes.every((n) => n.target.join(' ').includes('Numbered list'))
+          ),
+      );
+    expect(serious).toEqual([]);
+    await sure.fill('70');
+    await section.getByRole('button', { name: 'Save how sure', exact: true }).click();
+    await expect(section.getByRole('status')).toHaveText('Saved.');
+
+    await page.reload();
+    await showAll(page);
+    const again = article('Known rumour').locator('details.epistemic-section');
+    await again.getByText('Kind and certainty', { exact: true }).click();
+    await expect(again.getByLabel('How sure Wren is (0 to 100)')).toHaveValue('70');
+
+    // Wren was never told the other rumour: its kind shows, and no confidence is offered.
+    const other = article('Unknown rumour').locator('details.epistemic-section');
+    await other.getByText('Kind and certainty', { exact: true }).click();
+    await expect(other.getByText('Kind: rumour', { exact: true })).toBeVisible();
+    await expect(other.getByRole('button', { name: 'Save how sure', exact: true })).toHaveCount(0);
+    await expect(other.getByLabel(/How sure/)).toHaveCount(0);
+  } finally {
+    await page.context().close();
+  }
+});
