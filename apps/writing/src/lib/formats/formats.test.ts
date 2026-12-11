@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Part } from './export-parts';
-import { countLinks, fileStem, fromMarkdown, toMarkdown } from './markdown';
+import {
+  classBlocksToDivs,
+  countLinks,
+  divsToClassBlocks,
+  fileStem,
+  fromMarkdown,
+  toMarkdown,
+} from './markdown';
 
 describe('Markdown out', () => {
   const parts: Part[] = [
@@ -64,5 +71,46 @@ describe('Markdown in', () => {
 
   it('counts the links to review', () => {
     expect(countLinks('See [[Ash]] and [[The Ferry]], not [x] or [[ ]')).toBe(2);
+  });
+});
+
+describe('named styles in Markdown (ADR 0553)', () => {
+  const styled = '{{.epigraph\nAll rivers run.\n\nThe Ferryman\n}}\n\nPlain words.';
+
+  it('writes a class block as the fenced div Pandoc writes', () => {
+    expect(toMarkdown([{ kind: 'text', content: styled }])).toBe(
+      '::: epigraph\nAll rivers run.\n\nThe Ferryman\n:::\n\nPlain words.\n',
+    );
+  });
+
+  it('writes more than one class, or an id, in braces, and nested blocks in turn', () => {
+    expect(classBlocksToDivs('{{.in-world #letter\n{{.notice\nRead this.\n}}\n}}')).toBe(
+      '::: {.in-world #letter}\n::: notice\nRead this.\n:::\n:::',
+    );
+  });
+
+  it('leaves fenced code as it is', () => {
+    const code = '```\n{{.notice\n}}\n```';
+    expect(classBlocksToDivs(code)).toBe(code);
+    expect(divsToClassBlocks('```\n::: notice\n:::\n```')).toBe('```\n::: notice\n:::\n```');
+  });
+
+  it('reads a fenced div back as the class block', () => {
+    expect(
+      fromMarkdown('a.md', '# Title\n\n::: epigraph\nAll rivers run.\n:::\n\nPlain.').content,
+    ).toBe('{{.epigraph\nAll rivers run.\n}}\n\nPlain.');
+    expect(divsToClassBlocks(':::: {.two-columns}\nLeft.\n\n::: notice :::\nBox.\n:::\n::::')).toBe(
+      '{{.two-columns\nLeft.\n\n{{.notice\nBox.\n}}\n}}',
+    );
+  });
+
+  it('leaves a fence it cannot read, and its closing fence, as they were', () => {
+    expect(divsToClassBlocks('::: {lang=en}\nWords.\n:::')).toBe('::: {lang=en}\nWords.\n:::');
+  });
+
+  it('comes back as it went out', () => {
+    expect(fromMarkdown('a.md', toMarkdown([{ kind: 'text', content: styled }])).content).toBe(
+      styled,
+    );
   });
 });
