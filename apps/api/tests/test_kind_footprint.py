@@ -138,7 +138,7 @@ def test_a_key_in_the_code_with_no_owner_is_a_collision() -> None:
 
 
 def test_a_shared_field_claimed_by_an_undeclared_kind_is_a_collision() -> None:
-    fields = {**FIELDS, "being": FIELDS["being"] | {"starts_inactive"}}
+    fields = {**FIELDS, "being": frozenset({"starts_inactive"})}
     found = collisions(OWNERS, MARKERS, fields, SHARED, present())
     assert any("starts_inactive" in f and "being" in f for f in found), found
 
