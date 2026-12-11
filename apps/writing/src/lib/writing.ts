@@ -505,7 +505,7 @@ async function manuscript(
   // The listeners of this part, which go with it when the page opens another (ADR 0536).
   const off = new AbortController();
 
-  const exports = exportControls(tenant, entry);
+  const exports = exportControls(tenant, entry, false, () => page.look());
   const details = element('details');
   details.append(element('summary', 'Details'));
   const worldDetails = element('div', '', 'stack-tight');

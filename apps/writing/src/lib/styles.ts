@@ -13,6 +13,22 @@ export const STYLES = [
 
 export type StyleName = (typeof STYLES)[number]['name'];
 
+/** A style's id in a Word file's `styles.xml`: its label's words run together ("NoticeBox"). */
+export const wordStyleId = (label: string) =>
+  label
+    .split(/[^A-Za-z0-9]+/)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join('');
+
+/** The style a Word paragraph style stands for, by its name or id in any case, or null. */
+export function styleOfWord(nameOrId: string): StyleName | null {
+  const key = nameOrId.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const found = STYLES.find(
+    (s) => wordStyleId(s.label).toLowerCase() === key || s.name.replace(/-/g, '') === key,
+  );
+  return found?.name ?? null;
+}
+
 /** Each style's label by its class, as the editor labels a styled block. */
 export const STYLE_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
   STYLES.map((s) => [s.name, s.label]),
@@ -21,7 +37,7 @@ export const STYLE_LABELS: Readonly<Record<string, string>> = Object.fromEntries
 export const styleLabel = (name: StyleName | null) =>
   name ? (STYLE_LABELS[name] ?? name) : 'Plain';
 
-const isStyle = (name: string | undefined): name is StyleName =>
+export const isStyle = (name: string | undefined): name is StyleName =>
   name !== undefined && Object.hasOwn(STYLE_LABELS, name);
 
 /** The style of a block, or null when it is Plain or a class block of no style. */

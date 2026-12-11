@@ -83,6 +83,8 @@ export type PageHooks = {
   adds(at?: { after: string | null; caret?: number }): MenuItem[];
   /** The parts below this one, to list under its text, or null when it has none. */
   parts(): HTMLElement | null;
+  /** The work's look, which a Word export takes its typefaces from (ADR 0553). */
+  look(): Look;
 };
 
 export type MountPart = (
@@ -591,6 +593,7 @@ export async function workPage(
       done: (title, undo, focus) => done(title, undo, focus),
       step: (step) => record(step),
       history: steps,
+      look: () => look,
       renamed: (name) =>
         void (async () => {
           // The new name everywhere it is shown: the crumb, the rail, Home, and "Back to" in a

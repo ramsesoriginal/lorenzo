@@ -99,7 +99,7 @@ export async function compositionScreen(
   const status = node('p');
   status.setAttribute('role', 'status');
   const review = compositionReview(tenant, id);
-  const exporting = exportControls(tenant, id);
+  const exporting = exportControls(tenant, id, false, () => current.look ?? 'plain');
   host.replaceChildren(heading, nav, status, review, exporting);
   if (current.joined) {
     nav.replaceChildren(link('All drafts', `/?${new URLSearchParams({ tenant })}`));

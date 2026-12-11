@@ -5004,7 +5004,7 @@ test('the export downloads Markdown with the headings and the source', async ({ 
   try {
     await page
       .getByRole('textbox', { name: 'Manuscript', exact: true })
-      .fill('The river[^a] remembers.\n\n[^a]: A note.');
+      .fill('The river[^a] remembers.\n\n{{.epigraph\nAll rivers run.\n}}\n\n[^a]: A note.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     await openDetails(page);
     await page.getByRole('button', { name: 'Export', exact: true }).click();
@@ -5019,6 +5019,8 @@ test('the export downloads Markdown with the headings and the source', async ({ 
     const text = readFileSync(path, 'utf8');
     expect(text).toMatch(/^# /);
     expect(text).toContain('The river[^a] remembers.');
+    // A named style goes out as the fenced div Pandoc writes (ADR 0553).
+    expect(text).toContain('::: epigraph\nAll rivers run.\n:::');
   } finally {
     await context.close();
   }
@@ -5032,8 +5034,16 @@ test('the export downloads a Word document that Word-compatible tools can read',
   try {
     await page
       .getByRole('textbox', { name: 'Manuscript', exact: true })
-      .fill('The **river**[^a] remembers.\n\n- one\n- two\n\n[^a]: A note.');
+      .fill(
+        'The **river**[^a] remembers.\n\n- one\n- two\n\n{{.notice\nMind the current.\n}}\n\n[^a]: A note.',
+      );
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    // The file takes the work's look for its typefaces (ADR 0553).
+    await more(page, 'Look…');
+    const sheet = page.getByRole('dialog', { name: 'Look' });
+    await sheet.getByRole('radio', { name: /^Tome/ }).check();
+    await sheet.getByRole('button', { name: 'Use this look', exact: true }).click();
+    await expect(page.locator('.work')).toHaveAttribute('data-look', 'tome');
     await openDetails(page);
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Export' });
@@ -5049,6 +5059,15 @@ test('the export downloads a Word document that Word-compatible tools can read',
     const text = bytes.toString('latin1');
     expect(text).toContain('word/document.xml');
     expect(text).toContain('word/footnotes.xml');
+    const { strFromU8, unzipSync } = await import('fflate');
+    const files = unzipSync(new Uint8Array(bytes));
+    const read = (name: string) => strFromU8(files[name] ?? new Uint8Array());
+    // A named style is a paragraph style of its name, and Tome sets its headings in small capitals.
+    expect(read('word/document.xml')).toContain(
+      '<w:pStyle w:val="NoticeBox"/></w:pPr><w:r><w:t xml:space="preserve">Mind the current.',
+    );
+    expect(read('word/styles.xml')).toContain('<w:name w:val="Notice box"/>');
+    expect(read('word/styles.xml')).toContain('<w:smallCaps/>');
   } finally {
     await context.close();
   }
