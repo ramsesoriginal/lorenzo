@@ -5608,6 +5608,105 @@ test('Print prints Read and nothing else of the screen, and Write comes back aft
   }
 });
 
+test('a Look chosen in its sheet sets how Read and print show the book, and Undo returns it', async ({
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const { page, context, tenant } = await world(browser);
+  try {
+    const text = await bookWith(page, tenant.id, ['North', 'South']);
+    await railRow(page, 'North').click();
+    await text.fill('North road.[^a] North ford.\n\n[^a]: The North road floods.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    const frame = page.locator('.work');
+    await expect(frame).toHaveAttribute('data-look', 'plain');
+    // The sheet: four looks, each said in a sentence, the current one chosen.
+    await more(page, 'Look…');
+    const sheet = page.getByRole('dialog', { name: 'Look' });
+    await expect(sheet).toContainText('How Read and print show “One page book”');
+    const looks = sheet.getByRole('radio');
+    await expect(looks).toHaveCount(4);
+    await expect(sheet.getByRole('radio', { name: /^Plain/ })).toBeChecked();
+    await expect(sheet.getByRole('radio', { name: /^Plain/ })).toBeFocused();
+    expect((await new AxeBuilder({ page }).include('.look-sheet').analyze()).violations).toEqual(
+      [],
+    );
+    // Choosing the same look again changes nothing; Cancel neither.
+    await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    await more(page, 'Look…');
+    await sheet.getByRole('radio', { name: /^Tome/ }).check();
+    await sheet.getByRole('button', { name: 'Use this look', exact: true }).click();
+    await expect(frame).toHaveAttribute('data-look', 'tome');
+    await expect(undoToast(page, 'Look: Tome')).toBeVisible();
+    // The look is the Edition's: kept on reload, and on each of its Chapters.
+    await page.reload();
+    await expect(frame).toHaveAttribute('data-look', 'tome');
+    // In Read, Tome puts each note in the margin beside its words, where there is room.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await railRow(page, 'One page book').click();
+    await page.keyboard.press('ControlOrMeta+e');
+    const article = page.locator('article');
+    await expect(article).toContainText('South words');
+    const margin = article.locator('.read-margin-note');
+    await expect(margin).toHaveCount(1);
+    await expect(margin).toBeVisible();
+    await expect(article.locator('.read-notes').first()).toBeHidden();
+    // Where the column has no room beside the measure, the notes stay at the chapter's end.
+    await page.setViewportSize({ width: 834, height: 900 });
+    await expect(margin).toBeHidden();
+    await expect(article.locator('.read-notes').first()).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Each chapter's first letter is dropped.
+    expect(
+      await article
+        .locator('h2 + section > p')
+        .first()
+        .evaluate((p) => getComputedStyle(p, '::first-letter').float),
+    ).toBe('left');
+    await expect(margin).toContainText('The North road floods.');
+    // The heading carries its ornament and small capitals.
+    const heading = article.locator('h2').first();
+    expect(await heading.evaluate((h) => getComputedStyle(h, '::after').content)).toContain('❦');
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      const audit = await new AxeBuilder({ page }).exclude('.shell-bottom').analyze();
+      expect(audit.violations).toEqual([]);
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+    // Book: a title page, and each chapter's first letter dropped.
+    await more(page, 'Look…');
+    await sheet.getByRole('radio', { name: /^Book/ }).check();
+    await sheet.getByRole('button', { name: 'Use this look', exact: true }).click();
+    await expect(frame).toHaveAttribute('data-look', 'book');
+    await expect(margin).toBeHidden();
+    await expect(article.locator('.read-notes').first()).toBeVisible();
+    const title = page.locator('.work-body > h1');
+    expect(await title.evaluate((h) => getComputedStyle(h).textAlign)).toBe('center');
+    await page.emulateMedia({ media: 'print' });
+    expect(await title.evaluate((h) => getComputedStyle(h).breakAfter)).toBe('page');
+    await page.emulateMedia({ media: 'screen' });
+    // Scroll: one column, no page between chapters in print.
+    await more(page, 'Look…');
+    await sheet.getByRole('radio', { name: /^Scroll/ }).check();
+    await sheet.getByRole('button', { name: 'Use this look', exact: true }).click();
+    await expect(frame).toHaveAttribute('data-look', 'scroll');
+    await page.emulateMedia({ media: 'print' });
+    const breaks = await page
+      .locator('article > h2')
+      .evaluateAll((headings) => headings.map((h) => getComputedStyle(h).breakBefore));
+    expect(breaks.some((value) => value === 'page')).toBe(false);
+    await page.emulateMedia({ media: 'screen' });
+    // Undo returns the look before, here and on the server.
+    await undoToast(page, 'Look: Scroll').click();
+    await expect(frame).toHaveAttribute('data-look', 'book');
+    await page.reload();
+    await expect(frame).toHaveAttribute('data-look', 'book');
+  } finally {
+    await context.close();
+  }
+});
+
 test('a new account sees the mascot and Write a book, which opens Chapter 1 ready to type', async ({
   browser,
 }) => {

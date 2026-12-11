@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { parse, render } from '@lorenzo/lorenzoscript';
 import { expect, test } from 'vitest';
-import { gatherNotes, notesInPlace } from './read-notes';
+import { gatherNotes, marginNotes, notesInPlace } from './read-notes';
 
 /** An article as Read assembles it: a section per text, a heading per part below the work. */
 function article(parts: (string | { heading: string })[]) {
@@ -87,4 +87,19 @@ test('a note number opens the note in place, and closes it again', () => {
   ref.click();
   expect(box.querySelector('.read-note-open')).toBeNull();
   expect(ref.getAttribute('aria-expanded')).toBe('false');
+});
+
+test('a margin copy of each note stands before the block that first cites it', () => {
+  const box = article([
+    { heading: 'One' },
+    'First text.[^a]\n\nAgain the same.[^a] And another.[^b]\n\n[^a]: One a.\n\n[^b]: One b.',
+  ]);
+  gatherNotes(box);
+  marginNotes(box);
+  const margins = [...box.querySelectorAll('.read-margin-note')];
+  expect(margins.map((m) => m.textContent)).toEqual(['1 One a.', '2 One b.']);
+  // Each stands just before the paragraph its reference is in, inside the text's section.
+  expect(margins[0]?.nextElementSibling?.textContent).toContain('First text.');
+  expect(margins[1]?.nextElementSibling?.textContent).toContain('Again the same.');
+  expect(margins[0]?.parentElement?.tagName).toBe('SECTION');
 });

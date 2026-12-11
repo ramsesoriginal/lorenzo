@@ -114,3 +114,28 @@ export function notesInPlace(article: HTMLElement) {
     link.setAttribute('aria-controls', shown.id);
   });
 }
+
+/**
+ * Tome's notes in the margin (ADR 0536, ADR 0553): a copy of each note beside the block its first
+ * reference is in. The stylesheet shows the copies, and hides the chapter's notes, only where Tome
+ * has the room; anywhere else they are not drawn, so no one reads a note twice.
+ */
+export function marginNotes(article: HTMLElement) {
+  const done = new Set<string>();
+  for (const link of article.querySelectorAll<HTMLAnchorElement>(
+    'sup.ls-fnref > a[href^="#note-"]',
+  )) {
+    const id = link.hash.slice(1);
+    if (done.has(id)) continue;
+    done.add(id);
+    const note = article.querySelector(`[id="${CSS.escape(id)}"]`);
+    const block = link.closest('section > *');
+    if (!note || !block) continue;
+    const aside = document.createElement('span');
+    aside.className = 'read-margin-note';
+    const number = document.createElement('b');
+    number.textContent = `${link.textContent} `;
+    aside.append(number, inline(note));
+    block.before(aside);
+  }
+}

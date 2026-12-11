@@ -14,6 +14,7 @@ import { askDelete } from './delete-dialog';
 import type { Hit } from './find-in-work';
 import { findPlace } from './find-place';
 import { describeFocus, type FocusPlace, keepFocus, restore } from './focus-place';
+import { askLook, type Look, lookLabel, setLook } from './look-sheet';
 import { mentionCards } from './mentions';
 import { outlineRail, type Rail } from './outline-rail';
 import { hasOutline, pathToTop } from './outline-tree';
@@ -183,6 +184,9 @@ export async function workPage(
   // A name in the text opens its entry's card, in Write and in Read (ADR 0536).
   mentionCards(tenant, work.id);
   frame.dataset.mode = mode;
+  // How Read and print show the work, and the type and measure Write takes from it (ADR 0553).
+  let look: Look = work.look ?? 'plain';
+  frame.dataset.look = look;
   const railBox = el('div', '', 'work-rail');
   railBox.id = 'work-rail';
   const scrim = el('div', '', 'work-scrim');
@@ -754,6 +758,12 @@ export async function workPage(
         run: toggleFocus,
       },
       {
+        id: 'writing.look',
+        name: 'Look',
+        keywords: ['look', 'style', 'book', 'tome', 'scroll', 'theme', 'appearance'],
+        run: () => void chooseLook(),
+      },
+      {
         id: 'writing.print',
         name: 'Print',
         keys: `${mod()} P`,
@@ -1100,6 +1110,24 @@ export async function workPage(
   };
   document.addEventListener('keydown', turns);
 
+  // The work's look, chosen in the Look sheet (ADR 0553), with Undo.
+  const chooseLook = async () => {
+    const chosen = await askLook(book?.name ?? work.name, look);
+    if (!chosen) return;
+    const was = look;
+    const apply = async (next: Look) => {
+      look = await setLook(tenant, work.id, next);
+      work.look = look;
+      frame.dataset.look = look;
+    };
+    try {
+      await apply(chosen);
+      done(`Look: ${lookLabel(look)}`, () => apply(was));
+    } catch (error) {
+      tell('error', error instanceof Error ? error.message : 'The look could not be changed.');
+    }
+  };
+
   // Print prints Read, and nothing else of the screen (ADR 0536); from Write, the page goes back to
   // Write once the browser has printed.
   const print = async () => {
@@ -1159,6 +1187,7 @@ export async function workPage(
             },
           ]
         : []),
+      { label: 'Look…', icon: 'appearance', run: () => void chooseLook() },
       { label: 'Print…', keys: `${mod()} P`, run: () => void print() },
       {
         label: `Share “${book?.name ?? work.name}”…`,
