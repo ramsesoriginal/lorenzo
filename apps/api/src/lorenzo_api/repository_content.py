@@ -85,6 +85,7 @@ from lorenzo_api.models import (
     Location,
     LocationPart,
     ManuscriptContents,
+    ManuscriptLook,
     ManuscriptNumbering,
     ManuscriptPassage,
     ManuscriptPlacement,
@@ -346,6 +347,8 @@ class Content:
     writing_biographies: set[uuid.UUID] = field(default_factory=set)
     manuscript_contents: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     manuscript_numbering: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
+    # entry -> its look, where it isn't Plain (ADR 0553).
+    manuscript_looks: dict[uuid.UUID, str] = field(default_factory=dict)
     carrier_coverage: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     editions: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
     manuscript_redirects: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
@@ -634,12 +637,13 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
             },
         )
     c.tellings = {
-        e: {"scene": scene, "viewpoint": viewpoint, "shared": shared}
-        for e, scene, viewpoint, shared in await rows(
+        e: {"scene": scene, "viewpoint": viewpoint, "shared": shared, "titled": titled}
+        for e, scene, viewpoint, shared, titled in await rows(
             SceneTelling.entity_id,
             SceneTelling.scene_entity_id,
             SceneTelling.viewpoint_entity_id,
             SceneTelling.uses_scene_manuscript,
+            SceneTelling.shows_title,
             where=SceneTelling.tenant_id == t,
         )
     }
@@ -684,6 +688,11 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
             select(ManuscriptContents).where(ManuscriptContents.tenant_id == tenant_id)
         )
     }
+    c.manuscript_looks = dict(
+        await rows(
+            ManuscriptLook.entity_id, ManuscriptLook.look, where=ManuscriptLook.tenant_id == t
+        )
+    )
     c.manuscript_numbering = dict(
         (row.entity_id, row.settings)
         for row in await session.scalars(

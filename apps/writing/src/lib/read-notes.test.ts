@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { parse, render } from '@lorenzo/lorenzoscript';
 import { expect, test } from 'vitest';
-import { gatherNotes, notesInPlace } from './read-notes';
+import { prose, words } from './manuscript-count';
+import { gatherNotes, marginNotes, notesInPlace } from './read-notes';
 
 /** An article as Read assembles it: a section per text, a heading per part below the work. */
 function article(parts: (string | { heading: string })[]) {
@@ -87,4 +88,56 @@ test('a note number opens the note in place, and closes it again', () => {
   ref.click();
   expect(box.querySelector('.read-note-open')).toBeNull();
   expect(ref.getAttribute('aria-expanded')).toBe('false');
+});
+
+test('a margin copy of each note stands before the block that first cites it', () => {
+  const box = article([
+    { heading: 'One' },
+    'First text.[^a]\n\nAgain the same.[^a] And another.[^b]\n\n[^a]: One a.\n\n[^b]: One b.',
+  ]);
+  gatherNotes(box);
+  marginNotes(box);
+  const margins = [...box.querySelectorAll('.read-margin-note')];
+  expect(margins.map((m) => m.textContent)).toEqual(['1 One a.', '2 One b.']);
+  // Each stands just before the paragraph its reference is in, inside the text's section.
+  expect(margins[0]?.nextElementSibling?.textContent).toContain('First text.');
+  expect(margins[1]?.nextElementSibling?.textContent).toContain('Again the same.');
+  expect(margins[0]?.parentElement?.tagName).toBe('SECTION');
+});
+
+test('an in-world document keeps its notes at its foot, numbered as in the chapter', () => {
+  const box = article([
+    { heading: 'One' },
+    'Before.[^a]\n\n{{.in-world\nDear sir.[^b]\n}}\n\nAfter.[^c]\n\n[^a]: One a.\n\n[^b]: The letter’s note.\n\n[^c]: One c.',
+  ]);
+  gatherNotes(box);
+  marginNotes(box);
+  expect(notesOf(box)).toEqual([{ heading: 'Notes', items: ['One a.', 'One c.'] }]);
+  const held = box.querySelector('.in-world ol.in-world-notes');
+  expect(held?.textContent?.replace('↩', '').trim()).toBe('The letter’s note.');
+  expect(held?.querySelector<HTMLLIElement>('li')?.value).toBe(2);
+  expect(box.querySelector('.in-world a[aria-label="Note 2"]')).not.toBeNull();
+  // No margin copy of a note the document holds.
+  expect([...box.querySelectorAll('.read-margin-note')].map((m) => m.textContent)).toEqual([
+    '1 One a.',
+    '3 One c.',
+  ]);
+});
+
+test('the margin copies of notes are not counted again with the text', () => {
+  const box = article([{ heading: 'One' }, 'Road words here.[^a]\n\n[^a]: Two words.']);
+  const taken = gatherNotes(box);
+  const part = box.querySelector('section') as HTMLElement;
+  const before = words(prose(part));
+  marginNotes(box);
+  expect(words(prose(part))).toBe(before);
+  expect(taken.get(part)?.map((note) => words(prose(note)))).toEqual([2]);
+});
+
+test('an in-world document’s notes are counted once, with its text', () => {
+  const box = article([{ heading: 'One' }, '{{.in-world\nDear sir.[^b]\n}}\n\n[^b]: Two words.']);
+  const taken = gatherNotes(box);
+  const part = box.querySelector('section') as HTMLElement;
+  expect(taken.get(part)).toEqual([]);
+  expect(words(prose(part))).toBe(4);
 });
