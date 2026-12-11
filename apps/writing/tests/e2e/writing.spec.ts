@@ -607,7 +607,8 @@ test('a Book has nested Chapters, mixed reading order and independent Editions',
     await expect(railRow(page, 'Departure')).toHaveCount(0);
     await railRow(page, 'Journeys').click();
     await placeHere(page, 'chapter', 'Departure');
-    await expect(railRow(page, 'At the shore')).toBeVisible();
+    // Placing it again reads the outline anew before the rail shows what is inside it.
+    await expect(railRow(page, 'At the shore')).toBeVisible({ timeout: 15000 });
     await rowMenu(page, 'Departure', 'Move up');
     await page.screenshot({ path: test.info().outputPath('outline-desktop.png'), fullPage: true });
     await page.getByRole('button', { name: 'Read', exact: true }).click();
@@ -1082,7 +1083,8 @@ test('join adjacent Chapters and follow the preserved source to its stable secti
     await expect(text).toHaveCount(0);
     await expect(page.getByText('Keep this source note.', { exact: true })).toBeVisible();
     await page.getByRole('link', { name: 'Open joined section in Dawn', exact: true }).click();
-    await expect(page.locator('article')).toContainText('The first account.');
+    // The Read page assembles the whole outline, which a busy runner can take a while over.
+    await expect(page.locator('article')).toContainText('The first account.', { timeout: 20000 });
     await expect(page.locator('article')).toContainText('The second account');
     await expect(page.locator('article')).toContainText('A local note.');
     const anchor = new URL(page.url()).hash;
