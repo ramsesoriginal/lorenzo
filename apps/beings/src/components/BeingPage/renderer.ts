@@ -12,7 +12,7 @@ import { getEntityDetail } from '../../lib/entities';
 import { renderDescriptionEdit, renderSlugEditor, renderTagEditor } from '../../lib/entityParts';
 import { errorMessage } from '../../lib/errorMessage';
 import { DEFAULT_GM_WORDS, gmWordsOfBeing } from '../../lib/gmTitle';
-import { gmCampaignsIn, isTenantMember, listCampaigns, myBeingIds, viewerId } from '../../lib/me';
+import { gmCampaignsIn, isTenantMember, listCampaigns, myCharacters, viewerId } from '../../lib/me';
 import type { Person } from '../../lib/people';
 import { type Audience, audienceFor, type Who, whoOf, whoText } from '../../lib/seenBy';
 import { loadSeenBy, saveSeenBy } from '../../lib/seenByApi';
@@ -180,6 +180,7 @@ export function renderBeingPage(options: BeingPageOptions): RenderedBeingPage {
     tenantId,
     renderer,
     vocabulary: () => statBand.vocabulary(),
+    characters: () => myCharacters(tenantId).catch(() => []),
   });
   const controls = renderSheetControls({
     root,
@@ -359,7 +360,7 @@ export function renderBeingPage(options: BeingPageOptions): RenderedBeingPage {
       const [gmCampaigns, member, mine, inRepository, campaigns] = await Promise.all([
         gmCampaignsIn(tenantId).catch(() => []),
         isTenantMember(tenantId).catch(() => false),
-        myBeingIds(tenantId).catch(() => new Set<string>()),
+        myCharacters(tenantId).catch(() => []),
         // A repository's beings are opened here too, and their Everyone's notes go with every copy.
         Promise.resolve(tenant?.kind === 'repository'),
         // What the campaigns it is in call their game master (ADR 0294); not knowing says "GM".
@@ -367,7 +368,7 @@ export function renderBeingPage(options: BeingPageOptions): RenderedBeingPage {
       ]);
       const runsTheTable = gmCampaigns.length > 0 || member;
 
-      canEdit = runsTheTable || mine.has(entityId);
+      canEdit = runsTheTable || mine.some((character) => character.entityId === entityId);
       deletion.allow(canEdit);
 
       const notes = renderBeingNotes(required<HTMLElement>(root, '[data-being-notes]'), {
@@ -377,6 +378,7 @@ export function renderBeingPage(options: BeingPageOptions): RenderedBeingPage {
         // A repository's entries belong to no campaign: they say "GM".
         words: inRepository ? DEFAULT_GM_WORDS : gmWordsOfBeing(character, campaigns),
         inRepository,
+        characters: mine,
       });
 
       void notes.load({ canWrite: canEdit, runsTheTable });

@@ -443,6 +443,7 @@ export function renderItemDetail(options: ItemDetailOptions): RenderedItemDetail
       canWrite: options.viewerIsGm || reader !== null,
       reader,
       ownerId: item.owner_entity_id ?? null,
+      mine: options.myCharacters(),
     });
 
     // Bound to its owner (ADR 0129).

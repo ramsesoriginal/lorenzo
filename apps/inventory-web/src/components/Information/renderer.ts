@@ -42,12 +42,26 @@ export type InformationKind = {
   // What a row says about itself: its type, who can read it.
   describe: (info: Information) => string;
   rowHeading: 'h3' | 'h4';
+  // The characters the viewer plays (ADR 0548, addendum of 2026-12-11): each that knows a note
+  // gets its confidence offered. Unset: no section where a note is read.
+  knowers?: Knower[];
   // After a create or an edit is saved. If it throws after a create, the new piece is deleted.
   afterSave?: (
     saved: { id: string; isPublic: boolean },
     before: Information | null,
   ) => Promise<void>;
 };
+
+// A character the viewer plays, as the epistemic section takes it.
+export type Knower = { entityId: string; name: string };
+
+// Where a note is read, its section shows only if there is something to show: a character the
+// viewer plays, whose confidence may be set, or the note's kind.
+export function readsEpistemic(knowers: Knower[] | undefined, info: Information): boolean {
+  if (knowers === undefined) return false;
+
+  return knowers.length > 0 || Boolean(info.epistemic_kind);
+}
 
 export type InformationOptions = {
   tenantId: string;
@@ -140,10 +154,18 @@ export function renderInformation(
 
   const fail = (error: unknown) => say(status, saveError(error), true);
 
-  // Kind and certainty, collapsed after the text (RFC 0029 BL13). Kind only: a note here is not
-  // about one knower, so there is no confidence to edit (ADR 0548).
-  function epistemic(info: Information | null) {
-    return renderEpistemicSection({ client, tenantId, kind: info?.epistemic_kind ?? null });
+  // Kind and certainty, collapsed after the text (RFC 0029 BL13). The confidence offered is that
+  // of the viewer's own characters that know the note, and only once it is saved (ADR 0548,
+  // addendum of 2026-12-11).
+  function epistemic(info: Information | null, knowers?: Knower[], readOnly = false) {
+    return renderEpistemicSection({
+      client,
+      tenantId,
+      kind: info?.epistemic_kind ?? null,
+      readOnly,
+      knowers,
+      ...(info ? { informationId: info.id } : {}),
+    });
   }
 
   const formOptions = (kind: InformationKind, entityId: string) => ({
@@ -198,6 +220,10 @@ export function renderInformation(
         showDescriptions(host, renderer, [{ text, home: shown.entityId }]),
     });
 
+    // Where the note is read: its kind as text, and the viewer's characters' confidence.
+    if (readsEpistemic(kind.knowers, info))
+      required<HTMLElement>(row, '[data-text]').after(epistemic(info, kind.knowers, true).element);
+
     const actions = required<HTMLElement>(row, '[data-actions]');
 
     if (!kind.canWrite) {
@@ -218,7 +244,7 @@ export function renderInformation(
 
     required<HTMLButtonElement>(row, '[data-edit]').addEventListener('click', () => {
       let saved = false;
-      const section = epistemic(info);
+      const section = epistemic(info, kind.knowers);
 
       row.replaceChildren(
         renderInfoForm(root, {
@@ -267,7 +293,7 @@ export function renderInformation(
 
     const { kind, entityId } = shown;
     let saved = false;
-    const section = epistemic(null);
+    const section = epistemic(null, kind.knowers);
 
     add.hidden = true;
     setMount(
