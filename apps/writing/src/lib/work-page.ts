@@ -6,7 +6,7 @@ import type { bindShell, MenuItem, PaletteCommand } from '@lorenzo/app-shell';
 import { openMenu } from '@lorenzo/app-shell';
 import type { DraftPayload } from '@lorenzo/information-editor';
 import { LorenzoApiError } from './api';
-import { askTitle } from './blocks';
+import { askTitle, splitAfterCaret, undoSplit } from './blocks';
 import { deleteWork, namedTogether, renameEntry, whatDeleteTakes } from './book';
 import { CHAPTER_DRAG, compositionScreen, outlineOf, writingAddress } from './composition';
 import { BRANDING_CSS_URL } from './config';
@@ -14,6 +14,7 @@ import { askDelete } from './delete-dialog';
 import type { Hit } from './find-in-work';
 import { findPlace } from './find-place';
 import { describeFocus, type FocusPlace, keepFocus, restore } from './focus-place';
+import { askLook, type Look, lookLabel, setLook } from './look-sheet';
 import { mentionCards } from './mentions';
 import { outlineRail, type Rail } from './outline-rail';
 import { hasOutline, pathToTop } from './outline-tree';
@@ -22,6 +23,7 @@ import { choosePart, composeAs, type PartKind, placePart } from './place-part';
 import { reviewAddress } from './review';
 import { settingsPlace } from './settings-place';
 import { choiceOf, openShare, readWorkShare, restoreReaders, type WorkShare } from './share';
+import { readersInWords } from './share-words';
 import { rememberWork, takeFresh } from './shelf-list';
 import { readWorkTexts, type TextChange, writeTexts } from './work-texts';
 
@@ -73,10 +75,16 @@ export type PageHooks = {
   counted(words: number): void;
   /** The part's number, if the work is numbered (ADR 0380), as "Chapter 2". */
   number(): string | undefined;
-  /** What the part's Add menu offers besides text and pictures: chapters, and Scenes. */
-  adds(): MenuItem[];
+  /**
+   * What the part's Add menu offers besides text and pictures: chapters, and Scenes, which are
+   * placed `at` the Add chosen (after its text block `after`, or at the end when null), or after
+   * the paragraph of `caret` in the block `after` (ADR 0552).
+   */
+  adds(at?: { after: string | null; caret?: number }): MenuItem[];
   /** The parts below this one, to list under its text, or null when it has none. */
   parts(): HTMLElement | null;
+  /** The work's look, which a Word export takes its typefaces from (ADR 0553). */
+  look(): Look;
 };
 
 export type MountPart = (
@@ -179,6 +187,9 @@ export async function workPage(
   // A name in the text opens its entry's card, in Write and in Read (ADR 0536).
   mentionCards(tenant, work.id);
   frame.dataset.mode = mode;
+  // How Read and print show the work, and the type and measure Write takes from it (ADR 0553).
+  let look: Look = work.look ?? 'plain';
+  frame.dataset.look = look;
   const railBox = el('div', '', 'work-rail');
   railBox.id = 'work-rail';
   const scrim = el('div', '', 'work-scrim');
@@ -245,12 +256,16 @@ export async function workPage(
     shareButton.title = `Share: ${words}`;
   };
   drawShare('Share', false);
-  let shareRead: Promise<WorkShare> | null = null;
+  // Only the latest read draws: one begun earlier and answered later never says older readers.
+  let shareDrawn = 0;
+  const drawReaders = (readers: WorkShare['readers'], words: string) =>
+    drawShare(words, readers.is_public || choiceOf(readers) !== 'staff');
   const readShare = () => {
-    shareRead = readWorkShare(tenant, work.id, book?.id ?? null);
+    const turn = ++shareDrawn;
+    const shareRead = readWorkShare(tenant, work.id, book?.id ?? null);
     void shareRead
-      .then((s) => drawShare(s.words, s.readers.is_public || choiceOf(s.readers) !== 'staff'))
-      .catch(() => drawShare('Share', false));
+      .then((s) => turn === shareDrawn && drawReaders(s.readers, s.words))
+      .catch(() => turn === shareDrawn && drawShare('Share', false));
     return shareRead;
   };
   void readShare();
@@ -260,7 +275,11 @@ export async function workPage(
       const current = await readShare();
       const saved = await openShare({ tenant, title: book?.name ?? work.name, share: current });
       if (saved) {
-        const now = await readShare();
+        // The head says the readers just saved at once; the read after it only confirms them.
+        const words = readersInWords(saved.readers, saved.names);
+        shareDrawn++;
+        drawReaders(saved.readers, words);
+        void readShare();
         const choice = choiceOf(saved.readers);
         // One step of the page's history, with Undo (ADR 0540), said as the prototype says it.
         done(
@@ -268,9 +287,12 @@ export async function workPage(
             ? 'Only GMs and Authors can read it'
             : choice === 'everyone'
               ? 'Shared with everyone in this library'
-              : `Shared with ${now.words}`,
+              : `Shared with ${words}`,
           async () => {
             await restoreReaders(tenant, saved.before);
+            // Back to the readers it had when Share opened, said at once, then read again.
+            shareDrawn++;
+            drawReaders(current.readers, current.words);
             await readShare();
           },
         );
@@ -333,7 +355,13 @@ export async function workPage(
     frame.dataset.mode = away ? 'place' : mode;
   };
 
-  const loadRail = async () => {
+  // The rail's first read, which says what each part is: what the ⋯ menu offers waits for it.
+  let railRead: Promise<void> = Promise.resolve();
+  const loadRail = () => {
+    railRead = readRail();
+    return railRead;
+  };
+  const readRail = async () => {
     if (!structured) return;
     const next = await outlineRail(tenant, work, node, {
       open: (id, focus) =>
@@ -380,23 +408,37 @@ export async function workPage(
     Boolean(rail) &&
     ['edition', 'chapter'].includes((node === work.id ? work.kind : rail?.kind(node)) ?? '');
 
-  /** Place what was written elsewhere at the end of the part shown, with Undo. */
-  const placeHere = async (kind: PartKind) => {
+  /**
+   * Place what was written elsewhere in the part shown, with Undo: a Chapter at the end, a Scene
+   * `at` the Add chosen, or after the caret's paragraph, its block split there first (ADR 0552).
+   */
+  const placeHere = async (
+    kind: PartKind,
+    at: { after: string | null; caret?: number } = { after: null },
+  ) => {
     const parent = node;
     const part = await choosePart(tenant, kind, parent);
     if (!part) return;
     try {
       await mounted?.leave();
-      const { before } = await placePart(tenant, parent, kind, part);
-      await refresh();
-      done(`Placed “${part.name}”`, () => composeAs(tenant, parent, before));
+      const split =
+        kind === 'scene' && at.after && at.caret !== undefined
+          ? await splitAfterCaret(tenant, parent, at.after, at.caret)
+          : null;
+      const { placed, before } = await placePart(tenant, parent, kind, part, at.after);
+      await refresh(kind === 'scene' ? { kind: 'key', key: `scene-${placed}` } : undefined);
+      done(`Placed “${part.name}”`, async () => {
+        await composeAs(tenant, parent, before);
+        // The text split for it is one block again.
+        if (split) await undoSplit(tenant, parent, split.operation, null);
+      });
     } catch (error) {
       tell('error', error instanceof Error ? error.message : 'It could not be placed here.');
     }
   };
 
   /** The Add menu's own entries for the part shown (the prototype's "+ Add"). */
-  const addsHere = (): MenuItem[] =>
+  const addsHere = (at?: { after: string | null; caret?: number }): MenuItem[] =>
     holds()
       ? [
           {
@@ -412,17 +454,18 @@ export async function workPage(
           {
             label: 'A Scene from elsewhere…',
             icon: 'kind-scene',
-            run: () => void placeHere('scene'),
+            run: () => void placeHere('scene', at),
           },
         ]
       : [];
 
-  // The parts below the part shown, one row each, as the prototype lists them under its text. One
+  // The Chapters below the part shown, one row each, as the prototype lists them under its text. One
   // list for the page, filled again whenever the rail is read or another part is shown.
   const partsBox = el('ul', '', 'work-parts');
   partsBox.setAttribute('aria-label', 'In this part');
   const fillParts = () => {
-    const ids = rail?.children(node) ?? [];
+    // Scenes stand in the text, where the outline places them (ADR 0552): the rows are Chapters.
+    const ids = (rail?.children(node) ?? []).filter((id) => rail?.kind(id) === 'chapter');
     partsBox.hidden = !ids.length;
     partsBox.replaceChildren(
       ...ids.map((id) => {
@@ -438,17 +481,66 @@ export async function workPage(
           el('span', `${words.toLocaleString()} ${words === 1 ? 'word' : 'words'}`, 'w'),
         );
         row.addEventListener('click', () => void open(id));
-        // Dragged onto a row of the rail, a part moves there, as a row of the rail does.
+        // Read ahead under the pointer or with the focus, as the rail's rows do.
+        row.addEventListener('pointerenter', () => options.warm?.(id));
+        row.addEventListener('focus', () => options.warm?.(id));
+        // Here as in the rail: Alt and the arrows move it among the others, ⋯ has the rail's
+        // menu, and dragged it goes before or after another, or onto a row of the rail.
+        const here: FocusPlace = { kind: 'key', key: `part-${id}` };
+        row.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
+        row.addEventListener('keydown', (event) => {
+          if (!event.altKey || event.ctrlKey || event.metaKey) return;
+          if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+          event.preventDefault();
+          void rail?.reorder(id, event.key === 'ArrowUp' ? -1 : 1, here);
+        });
         row.draggable = true;
         row.addEventListener('dragstart', (event) => {
           event.dataTransfer?.setData(CHAPTER_DRAG, `${node}|${id}`);
           if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+          partDragged = id;
+          setTimeout(() => {
+            if (partDragged === id) row.dataset.dragging = '';
+          });
         });
-        item.append(row);
+        row.addEventListener('dragend', () => {
+          partDragged = null;
+          delete row.dataset.dragging;
+        });
+        const half = (event: DragEvent) => {
+          const box = row.getBoundingClientRect();
+          return event.clientY > box.top + box.height / 2 ? 'after' : 'before';
+        };
+        row.addEventListener('dragover', (event) => {
+          if (!partDragged || partDragged === id || !ids.includes(partDragged)) return;
+          event.preventDefault();
+          if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+          row.dataset.drop = half(event);
+        });
+        row.addEventListener('dragleave', () => {
+          delete row.dataset.drop;
+        });
+        row.addEventListener('drop', (event) => {
+          delete row.dataset.drop;
+          const dragged = partDragged;
+          if (!dragged || dragged === id || !ids.includes(dragged)) return;
+          event.preventDefault();
+          rail?.drop(dragged, id, half(event), { kind: 'key', key: `part-${dragged}` });
+        });
+        const more = el('button', '', 'icon-button work-part-more');
+        more.type = 'button';
+        more.dataset.fk = `part-more-${id}`;
+        more.setAttribute('aria-label', `More for “${rail?.name(id) ?? 'Untitled'}”`);
+        more.setAttribute('aria-haspopup', 'menu');
+        more.append(icon('more'));
+        more.addEventListener('click', () => rail?.menu(more, id));
+        item.append(row, more);
         return item;
       }),
     );
   };
+  /** The part of this page's list being dragged, to drop before or after another of them. */
+  let partDragged: string | null = null;
   const partsHere = () => {
     fillParts();
     return partsBox;
@@ -459,10 +551,16 @@ export async function workPage(
    * so the last one asked for is the one left; the old part is inert until the new one replaces it.
    */
   let drawing: Promise<void> = Promise.resolve();
-  const draw = () => {
-    const next = drawing.then(drawNow, drawNow);
+  let asked = 0;
+  const draw = (): Promise<void> => {
+    const ticket = ++asked;
+    // A draw waiting its turn draws the page as it is when its turn comes: one asked for after it
+    // would draw the same page again over the reader, so only the last one waiting draws, and the
+    // others are done when it is.
+    const run = () => (ticket === asked ? drawNow() : undefined);
+    const next = drawing.then(run, run);
     drawing = next.catch(() => {});
-    return next;
+    return next.then(() => (ticket === asked ? undefined : drawing));
   };
   const drawNow = async () => {
     // Only what is there now goes inert: the new part may show before its draw is done.
@@ -495,6 +593,7 @@ export async function workPage(
       done: (title, undo, focus) => done(title, undo, focus),
       step: (step) => record(step),
       history: steps,
+      look: () => look,
       renamed: (name) =>
         void (async () => {
           // The new name everywhere it is shown: the crumb, the rail, Home, and "Back to" in a
@@ -518,7 +617,7 @@ export async function workPage(
         const kind = rail?.kind(node);
         return kind === 'chapter' ? `Chapter ${n}` : n;
       },
-      adds: () => addsHere(),
+      adds: (at) => addsHere(at),
       parts: () => partsHere(),
     };
     if (place === 'settings') {
@@ -684,6 +783,12 @@ export async function workPage(
         keys: `${mod()} ⇧ F`,
         keywords: ['focus', 'distraction', 'full screen', 'table'],
         run: toggleFocus,
+      },
+      {
+        id: 'writing.look',
+        name: 'Look',
+        keywords: ['look', 'style', 'book', 'tome', 'scroll', 'theme', 'appearance'],
+        run: () => void chooseLook(),
       },
       {
         id: 'writing.print',
@@ -1032,6 +1137,24 @@ export async function workPage(
   };
   document.addEventListener('keydown', turns);
 
+  // The work's look, chosen in the Look sheet (ADR 0553), with Undo.
+  const chooseLook = async () => {
+    const chosen = await askLook(book?.name ?? work.name, look);
+    if (!chosen) return;
+    const was = look;
+    const apply = async (next: Look) => {
+      look = await setLook(tenant, work.id, next);
+      work.look = look;
+      frame.dataset.look = look;
+    };
+    try {
+      await apply(chosen);
+      done(`Look: ${lookLabel(look)}`, () => apply(was));
+    } catch (error) {
+      tell('error', error instanceof Error ? error.message : 'The look could not be changed.');
+    }
+  };
+
   // Print prints Read, and nothing else of the screen (ADR 0536); from Write, the page goes back to
   // Write once the browser has printed.
   const print = async () => {
@@ -1042,7 +1165,10 @@ export async function workPage(
     window.print();
   };
 
-  more.addEventListener('click', () => {
+  more.addEventListener('click', async () => {
+    // A part below the work is known by its row: opened before the rail is read, the menu waits
+    // for it rather than leave out what the part offers.
+    if (structured && !rail) await railRead;
     const part =
       mode === 'write' && !place && mounted ? mounted.menu() : { view: [], work: [], other: [] };
     const shift = mod() === '⌘' ? '⇧' : 'Shift';
@@ -1091,6 +1217,7 @@ export async function workPage(
             },
           ]
         : []),
+      { label: 'Look…', icon: 'appearance', run: () => void chooseLook() },
       { label: 'Print…', keys: `${mod()} P`, run: () => void print() },
       {
         label: `Share “${book?.name ?? work.name}”…`,
