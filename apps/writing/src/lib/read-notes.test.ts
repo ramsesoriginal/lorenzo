@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { parse, render } from '@lorenzo/lorenzoscript';
 import { expect, test } from 'vitest';
+import { prose, words } from './manuscript-count';
 import { gatherNotes, marginNotes, notesInPlace } from './read-notes';
 
 /** An article as Read assembles it: a section per text, a heading per part below the work. */
@@ -121,4 +122,14 @@ test('an in-world document keeps its notes at its foot, numbered as in the chapt
     '1 One a.',
     '3 One c.',
   ]);
+});
+
+test('the margin copies of notes are not counted again with the text', () => {
+  const box = article([{ heading: 'One' }, 'Road words here.[^a]\n\n[^a]: Two words.']);
+  const taken = gatherNotes(box);
+  const part = box.querySelector('section') as HTMLElement;
+  const before = words(prose(part));
+  marginNotes(box);
+  expect(words(prose(part))).toBe(before);
+  expect(taken.get(part)?.map((note) => words(prose(note)))).toEqual([2]);
 });
