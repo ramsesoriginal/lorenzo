@@ -301,3 +301,26 @@ export const entityRead = (tenant: string, id: string) =>
 export function entityOf(tenant: string, id: string) {
   return entityRead(tenant, id).then(({ entity }) => entity);
 }
+
+/** A text as the editor reads it, shared by the reads of one moment (ADR 0536). */
+export const editorOf = (tenant: string, information: string) =>
+  sharedRead(`editor:${tenant}:${information}`, async () =>
+    unwrap(
+      await client.GET('/tenants/{tenant_id}/information/{information_id}/editor', {
+        params: { path: { tenant_id: tenant, information_id: information } },
+      }),
+    ),
+  );
+
+/** Start the reads a Scene told in a part makes to draw itself: its outline, the entry whose
+ * text it reads, and that text, each as soon as the one before names it (ADR 0556). */
+export function warmTelling(tenant: string, id: string) {
+  void outlineOf(tenant, id)
+    .then(async (outline) => {
+      if (!outline.manuscript_source_id) return;
+      const entity = await entityOf(tenant, outline.manuscript_source_id);
+      const text = entity.information.find((i) => i.type === 'manuscript');
+      if (text) await editorOf(tenant, text.id);
+    })
+    .catch(() => {});
+}

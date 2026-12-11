@@ -32,8 +32,10 @@ import {
 import { renameEntry } from './book';
 import {
   compositionScreen,
+  editorOf,
   entityRead as entityOf,
   outlineOf,
+  warmTelling,
   writingAddress,
 } from './composition';
 import { API_BASE_URL, BRANDING_CSS_URL } from './config';
@@ -54,6 +56,7 @@ import { linkReview } from './link-review';
 import { countSources } from './manuscript-count';
 import { exportControls } from './manuscript-export';
 import { renderWithMentions } from './mentions';
+import { pathToTop } from './outline-tree';
 import { Refused, type TextAccess } from './page-history';
 import { dropParagraph } from './paragraph-drop';
 import { type PassageView, passageView } from './passage-view';
@@ -225,6 +228,25 @@ export async function start() {
       return;
     }
 
+    // The part the address names is read alongside who the writer is and their libraries, not
+    // after them: its way up, its outline, its entry and its text (ADR 0556). A read the writer
+    // may not make is refused and forgotten; the page reads it again, and says so, when it opens.
+    const asked = new URLSearchParams(location.search);
+    const askedTenant = asked.get('tenant');
+    const askedEntry = asked.get('entry');
+    if (askedTenant && askedEntry && !asked.get('review')) {
+      void pathToTop(askedTenant, askedEntry).catch(() => {});
+      warmPart(askedTenant, askedEntry);
+    }
+    const librariesRead = fetchAllPages(async (page) =>
+      unwrap(
+        await client.GET('/tenants', {
+          params: { query: { page, size: 100 } },
+        }),
+      ),
+    );
+    librariesRead.catch(() => {});
+
     const me = await unwrap(await client.GET('/me'));
 
     const reviewParams = new URLSearchParams(location.search);
@@ -238,15 +260,9 @@ export async function start() {
       return;
     }
 
-    const libraries = (
-      await fetchAllPages(async (page) =>
-        unwrap(
-          await client.GET('/tenants', {
-            params: { query: { page, size: 100 } },
-          }),
-        ),
-      )
-    ).filter((t) => ['owner', 'orga', 'author'].includes(t.role));
+    const libraries = (await librariesRead).filter((t) =>
+      ['owner', 'orga', 'author'].includes(t.role),
+    );
 
     shell?.account({ state: 'signed-in', label: me.email ?? undefined });
     shell?.reveal();
@@ -303,15 +319,6 @@ export async function start() {
 
 // A part's first reads, shared (ADR 0536): what the rail starts under the pointer, the page then
 // takes up instead of asking again, so a part opens as soon as it is chosen.
-const editorOf = (tenant: string, information: string) =>
-  sharedRead(`editor:${tenant}:${information}`, async () =>
-    unwrap(
-      await client.GET('/tenants/{tenant_id}/information/{information_id}/editor', {
-        params: { path: { tenant_id: tenant, information_id: information } },
-      }),
-    ),
-  );
-
 /** A Scene as its own page checks it: whether this writer may write in it. */
 const sceneOf = (tenant: string, scene: string) =>
   sharedRead(`scene:${tenant}:${scene}`, async () =>
@@ -330,6 +337,9 @@ function warmPart(tenant: string, id: string, telling = false) {
       if (outline.uses_scene_manuscript && outline.scene_id && !telling)
         warmPart(tenant, outline.scene_id, true);
       if (outline.kind === 'scene') void sceneOf(tenant, id).catch(() => {});
+      // The Scenes told in it, each drawn in its place (ADR 0556).
+      for (const element of outline.elements)
+        if (element.kind === 'scene_telling') warmTelling(tenant, element.id);
     })
     .catch(() => {});
   void entityOf(tenant, id)
