@@ -4524,6 +4524,71 @@ async function dragOnto(
 const railNames = (page: Page, level: number) =>
   page.locator(`.rail-item[aria-level="${level}"] > .rail-row .t`);
 
+test('a part opened before shows at once, and as the server has it once read again (ADR 0556)', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { page, context, tenant, api } = await world(browser);
+  try {
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'book', 'Kept book');
+    await addChapter(page, 'One');
+    await page.getByRole('textbox', { name: 'Manuscript', exact: true }).fill('One words.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    const one = new URL(page.url()).searchParams.get('entry') as string;
+    await addChapter(page, 'Two');
+    const title = (name: string) => page.getByRole('heading', { level: 1, name, exact: true });
+    // Read once more after the typing, which forgets what One's text was.
+    await railRow(page, 'One').click();
+    await expect(page.getByText('One words.').first()).toBeVisible({ timeout: 15000 });
+    await railRow(page, 'Two').click();
+    await expect(title('Two')).toBeVisible({ timeout: 15000 });
+
+    // Changed elsewhere meanwhile, and every read of the API held: One shows at once, as it was.
+    const path = { tenant_id: tenant.id };
+    const entity = await ok(
+      api.GET('/tenants/{tenant_id}/entities/{entity_id}', {
+        params: { path: { ...path, entity_id: one } },
+      }),
+    );
+    const info = entity.information.find((i) => i.type === 'manuscript')?.id as string;
+    const editor = await ok(
+      api.GET('/tenants/{tenant_id}/information/{information_id}/editor', {
+        params: { path: { ...path, information_id: info } },
+      }),
+    );
+    const payload = editor.payloads[0] as { id: string; updated_at: string; locale?: string };
+    await ok(
+      api.PATCH('/tenants/{tenant_id}/payloads/{payload_id}', {
+        params: {
+          path: { ...path, payload_id: payload.id },
+          header: { 'if-match': `W/"${payload.updated_at}"` },
+        },
+        body: { content: 'One words, changed.', locale: payload.locale ?? 'en-US' },
+      }),
+    );
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route('**/tenants/**', async (route) => {
+      if (route.request().method() === 'GET') await held;
+      await route.continue();
+    });
+    await railRow(page, 'One').click();
+    await expect(title('One')).toBeVisible({ timeout: 1000 });
+    await expect(page.getByText('One words.', { exact: true }).first()).toBeVisible({
+      timeout: 1000,
+    });
+    // Read again behind it, it is drawn as the server has it.
+    answer();
+    await expect(page.getByText('One words, changed.').first()).toBeVisible({ timeout: 15000 });
+    await page.unroute('**/tenants/**');
+  } finally {
+    await context.close();
+  }
+});
+
 test('the Scenes placed in a Chapter are rearranged in its text, at once: by keys, by their menu and dragged', async ({
   browser,
 }) => {

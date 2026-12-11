@@ -85,7 +85,7 @@ import { reviewAddress, reviewScreen } from './review';
 import { showSceneCard } from './scene-card';
 import { SCENE_DRAG, type SceneView, sceneView } from './scene-view';
 import { selectionBar } from './selection-bar';
-import { sharedRead } from './shared-read';
+import { keep, sharedRead } from './shared-read';
 import { shelf } from './shelf';
 import {
   rememberBar,
@@ -955,6 +955,8 @@ async function manuscript(
           }
           const answer = await unwrap(put);
           outline = { version: answer.version, ids: answer.elements.map((e) => e.id) };
+          // What the server answered is what is kept: the part opened again shows it (ADR 0556).
+          keep(`outline:${tenant}:${entry}`, answer);
           if (!alive) return;
           if (!sameInsets(answer.elements)) show(answer.elements);
           page.outlined();
@@ -2188,6 +2190,16 @@ async function manuscript(
       if (!alive) return;
       clearTimeout(timer);
       await settle();
+    },
+    busy: () => {
+      const at = document.activeElement;
+      return (
+        dirty ||
+        saving ||
+        (at instanceof HTMLElement &&
+          host.contains(at) &&
+          (at.isContentEditable || at.matches('textarea, input')))
+      );
     },
     destroy: () => {
       stop();
