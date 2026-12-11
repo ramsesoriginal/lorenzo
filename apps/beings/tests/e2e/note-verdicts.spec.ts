@@ -34,7 +34,7 @@ test('a GM adds a verdict from a note form and reads it where the note is read',
   await expect(section).toContainText('Outcome: Refuted');
 
   // The read section shows only once there is a kind or a knowing character, so give it a kind.
-  await section.getByLabel('Kind').fill('rumour');
+  await section.getByLabel('Kind', { exact: true }).fill('rumour');
   await form.getByRole('button', { name: 'Save' }).click();
   await expect(form).toHaveCount(0);
 
