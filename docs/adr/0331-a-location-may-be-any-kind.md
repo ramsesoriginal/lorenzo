@@ -1,6 +1,7 @@
 # 0331 - A Location may be any kind
 
 Status: accepted with the maintainer on 2026-10-23; RFC 0048 slice 1.
+Combination rules narrowed by [ADR 0557](0557-any-kind-on-any-entry.md).
 
 ## Decision
 

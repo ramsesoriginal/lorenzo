@@ -1,6 +1,7 @@
 # 0309 - Calendar period entries, minimal Events and date associations
 
 Status: accepted, decided with the maintainer on 2026-10-19. Builds on ADR 0308.
+Combination rules narrowed by [ADR 0557](0557-any-kind-on-any-entry.md).
 
 ## Context
 

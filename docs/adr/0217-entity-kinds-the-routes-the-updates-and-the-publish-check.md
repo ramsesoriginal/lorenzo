@@ -1,6 +1,7 @@
 # 0217 - Entity kinds: the routes, the updates and the publish check
 
 Status: accepted, decided with the maintainer on 2026-10-08. Slice K2 of [RFC 0041](../rfcs/0041-entity-kinds-and-author-freedom.md), tracked in #553. Builds on [ADR 0218](0218-the-copyable-table-registry.md) (the registry of copyable tables), [ADR 0121](0121-repository-updates-and-re-sync.md) (updates) and [ADR 0208](0208-the-release-digest-and-the-breaking-change-detector.md) (the detector, which already lists `kinds_changed`); needed by Bench and Studio to author a being, a sentient sword or a category node.
+Combination rules narrowed by [ADR 0557](0557-any-kind-on-any-entry.md).
 
 ## Context
 
