@@ -125,3 +125,48 @@ describe('Word in, from a file made by Word', () => {
     expect(() => fromDocx('x.docx', zipSync({ 'a.txt': strToU8('a') }))).toThrow(/not a Word/);
   });
 });
+
+describe('Word in, named styles (ADR 0553)', () => {
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+
+  it('turns what this app writes back into the class blocks', () => {
+    const content =
+      '{{.front-page\n## The Crossing\n\nA tale.\n}}\n\n{{.epigraph\nAll rivers run.\n\nThe Ferryman\n}}\n\n' +
+      'It began.\n\n{{.two-columns\nLeft.\n\nRight.\n}}\n\n{{.notice\n- one\n- two\n}}\n\n' +
+      '{{.pull-quote\nThe river remembers.\n}}\n\n{{.in-world\nDear Ash.\n}}\n\nThe end.';
+    const result = fromDocx(
+      'c.docx',
+      toDocx(
+        [
+          { kind: 'heading', depth: 1, text: 'The crossing' },
+          { kind: 'text', content },
+        ],
+        {
+          look: 'book',
+        },
+      ),
+    );
+    expect(result.title).toBe('The crossing');
+    // A heading inside a text sits a level under the part's own, as every heading does.
+    expect(result.content).toBe(content.replace('## The Crossing', '### The Crossing'));
+  });
+
+  it('reads the styles by their names in a file made by Word, one block for a run of them', () => {
+    const doc = zipSync({
+      'word/document.xml': strToU8(
+        `<w:document ${W}><w:body>` +
+          '<w:p><w:pPr><w:pStyle w:val="Style7"/></w:pPr><w:r><w:t>Mind the current.</w:t></w:r></w:p>' +
+          '<w:p><w:pPr><w:pStyle w:val="Style7"/></w:pPr><w:r><w:t>And the rocks.</w:t></w:r></w:p>' +
+          '<w:p><w:r><w:t>Plain.</w:t></w:r></w:p>' +
+          '<w:p><w:pPr><w:pStyle w:val="Pullquote"/></w:pPr><w:r><w:t>Said once.</w:t></w:r></w:p>' +
+          '</w:body></w:document>',
+      ),
+      'word/styles.xml': strToU8(
+        `<w:styles ${W}><w:style w:styleId="Style7"><w:name w:val="notice box"/></w:style></w:styles>`,
+      ),
+    });
+    expect(fromDocx('w.docx', doc).content).toBe(
+      '{{.notice\nMind the current.\n\nAnd the rocks.\n}}\n\nPlain.\n\n{{.pull-quote\nSaid once.\n}}',
+    );
+  });
+});
