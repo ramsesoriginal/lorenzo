@@ -18,14 +18,14 @@ export type EntryDialogContent = {
   count: Promise<number | null>;
 };
 
-const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = '') => {
+export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = '') => {
   const node = document.createElement(tag);
   node.textContent = text;
   if (className) node.className = className;
   return node;
 };
 
-const svg = (name: string) => {
+export const svg = (name: string) => {
   const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
   icon.setAttribute('class', 'icon');
@@ -40,13 +40,16 @@ let open: { box: HTMLElement; anchor: Element; close: (restore: boolean) => void
 /** Whether a card is open, and it is the one of `anchor`. */
 export const cardOpenFor = (anchor: Element) => open?.anchor === anchor;
 
+/** Whether `box` is the card open now. */
+export const isOpenCard = (box: HTMLElement) => open?.box === box;
+
 /** Close the card, if one is open, giving focus back if it took it. */
 export function closeEntryDialog() {
   open?.close(true);
 }
 
 /** Below the line of `anchor`, or above it when there is no room, and inside the window. */
-function place(box: HTMLElement, anchor: Element) {
+export function placeCard(box: HTMLElement, anchor: Element) {
   const at = anchor.getBoundingClientRect();
   const width = box.offsetWidth;
   const height = box.offsetHeight;
@@ -56,9 +59,106 @@ function place(box: HTMLElement, anchor: Element) {
   box.style.top = `${below ? at.bottom + 6 : at.top - height - 6}px`;
 }
 
-/** Open the card of the name `anchor`, drawn from `content`; `takeFocus` when opened by a key. */
-export function showEntryDialog(anchor: Element, content: EntryDialogContent, takeFocus: boolean) {
+/**
+ * Show `box` as the one card open, beside `anchor`, until Escape, Close (any `[data-close]`
+ * button in it), a pointer elsewhere, or another card. Opened from a key, it takes focus, and
+ * gives it back where the writer was, or to `returnTo`, when it closes. Returns its close.
+ */
+export function showCard(
+  anchor: Element,
+  box: HTMLElement,
+  options: { takeFocus: boolean; returnTo?: HTMLElement | null },
+) {
   open?.close(false);
+  const { takeFocus } = options;
+  // Where the writer was, to give back: the field, and the caret in it.
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const back = options.returnTo ?? active;
+  const selection = document.getSelection();
+  const range =
+    !options.returnTo && selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+  const field =
+    !options.returnTo && (back instanceof HTMLTextAreaElement || back instanceof HTMLInputElement)
+      ? { start: back.selectionStart, end: back.selectionEnd }
+      : null;
+
+  document.body.append(box);
+  placeCard(box, anchor);
+
+  const follow = () => {
+    if (!anchor.isConnected) return finish(false);
+    placeCard(box, anchor);
+  };
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    finish(true);
+  };
+  const onPointer = (event: PointerEvent) => {
+    const target = event.target instanceof Node ? event.target : null;
+    if (target && (box.contains(target) || anchor.contains(target))) return;
+    // A menu or dialog the card opened is not elsewhere.
+    if (target instanceof Element && target.closest('[role="menu"], dialog')) return;
+    finish(false);
+  };
+  function finish(restore: boolean) {
+    if (open?.box !== box) return;
+    open = null;
+    box.remove();
+    removeEventListener('scroll', follow, true);
+    removeEventListener('resize', follow);
+    document.removeEventListener('keydown', onKey, true);
+    document.removeEventListener('pointerdown', onPointer, true);
+    if (!restore || !(takeFocus || options.returnTo) || !back?.isConnected) return;
+    back.focus({ preventScroll: true });
+    if (field && (back instanceof HTMLTextAreaElement || back instanceof HTMLInputElement))
+      back.setSelectionRange(field.start, field.end);
+    else if (range) {
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }
+  }
+  addEventListener('scroll', follow, true);
+  addEventListener('resize', follow);
+  document.addEventListener('keydown', onKey, true);
+  document.addEventListener('pointerdown', onPointer, true);
+  for (const close of box.querySelectorAll('[data-close]'))
+    close.addEventListener('click', () => finish(true));
+  // A pointer on the card leaves the caret in the text, unless the card took focus.
+  box.addEventListener('mousedown', (event) => {
+    if (
+      !takeFocus &&
+      !(event.target instanceof Element && event.target.closest('a, input, label'))
+    ) {
+      event.preventDefault();
+    }
+  });
+  open = { box, anchor, close: finish };
+  if (takeFocus)
+    (
+      box.querySelector<HTMLElement>('[data-first]') ??
+      box.querySelector<HTMLElement>('.entry-dialog-actions a, .entry-dialog-actions button')
+    )?.focus();
+  return finish;
+}
+
+/** The Close button of a card, with its key. */
+export function closeButton() {
+  const close = el('button', 'Close ', 'btn btn-text');
+  close.type = 'button';
+  close.dataset.close = '';
+  close.append(el('kbd', 'Esc'));
+  return close;
+}
+
+/** Open the card of the name `anchor`, drawn from `content`; `takeFocus` when opened by a key. */
+export function showEntryDialog(
+  anchor: Element,
+  content: EntryDialogContent,
+  takeFocus: boolean,
+  returnTo?: HTMLElement | null,
+) {
   const { card } = content;
   const box = el('div', '', 'entry-dialog');
   box.setAttribute('role', 'dialog');
@@ -82,74 +182,14 @@ export function showEntryDialog(anchor: Element, content: EntryDialogContent, ta
     go.append(svg('next'), `Open in ${content.page.app}`);
     actions.append(go);
   }
-  const close = el('button', 'Close ', 'btn btn-text');
-  close.type = 'button';
-  close.append(el('kbd', 'Esc'));
-  actions.append(close);
+  actions.append(closeButton());
   box.append(kind, heading, lines, count, actions);
-
-  // Where the writer was, to give back: the field, and the caret in it.
-  const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const selection = document.getSelection();
-  const range = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
-  const field =
-    back instanceof HTMLTextAreaElement || back instanceof HTMLInputElement
-      ? { start: back.selectionStart, end: back.selectionEnd }
-      : null;
-
-  document.body.append(box);
-  place(box, anchor);
-
-  const follow = () => {
-    if (!anchor.isConnected) return finish(false);
-    place(box, anchor);
-  };
-  const onKey = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape') return;
-    event.preventDefault();
-    event.stopPropagation();
-    finish(true);
-  };
-  const onPointer = (event: PointerEvent) => {
-    const target = event.target instanceof Node ? event.target : null;
-    if (target && (box.contains(target) || anchor.contains(target))) return;
-    finish(false);
-  };
-  function finish(restore: boolean) {
-    if (open?.box !== box) return;
-    open = null;
-    box.remove();
-    removeEventListener('scroll', follow, true);
-    removeEventListener('resize', follow);
-    document.removeEventListener('keydown', onKey, true);
-    document.removeEventListener('pointerdown', onPointer, true);
-    if (!restore || !takeFocus || !back?.isConnected) return;
-    back.focus({ preventScroll: true });
-    if (field && (back instanceof HTMLTextAreaElement || back instanceof HTMLInputElement))
-      back.setSelectionRange(field.start, field.end);
-    else if (range) {
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-    }
-  }
-  addEventListener('scroll', follow, true);
-  addEventListener('resize', follow);
-  document.addEventListener('keydown', onKey, true);
-  document.addEventListener('pointerdown', onPointer, true);
-  close.addEventListener('click', () => finish(true));
-  // A pointer on the card leaves the caret in the text, unless the card took focus.
-  box.addEventListener('mousedown', (event) => {
-    if (!takeFocus && !(event.target instanceof Element && event.target.closest('a'))) {
-      event.preventDefault();
-    }
-  });
-  open = { box, anchor, close: finish };
+  showCard(anchor, box, { takeFocus, returnTo });
 
   void content.count.then((n) => {
     if (open?.box !== box || n === null) return;
     count.textContent = namedTimes(n);
     count.hidden = false;
-    place(box, anchor);
+    placeCard(box, anchor);
   });
-  if (takeFocus) (actions.querySelector<HTMLElement>('a, button') ?? close).focus();
 }

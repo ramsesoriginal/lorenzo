@@ -13,6 +13,8 @@ const ICONS: [string, string][] = [
   ['Split', 'split'],
   ['Make a Chapter', 'kind-chapter-add'],
   ['Make a Scene', 'kind-scene'],
+  ['Use a Scene', 'kind-scene'],
+  ['Style', 'quote'],
   ['Select', 'select-item'],
   ['Unselect', 'select-item'],
   ['Copy link', 'link'],
