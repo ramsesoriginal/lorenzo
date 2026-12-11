@@ -45,9 +45,11 @@ Writing shows the result of what the writer does at once and lets the server con
    - The reads a part needs (its outline, its texts, numbering, its Scenes' entries) start together.
    - The rail and the part share them.
 4. **What was read is kept and shown at once.**
-   - Writing's reads go through `@lorenzo/read-cache` (ADR 0325): memory only, in the viewer's and the library's scope, stale-while-revalidate.
-   - A part opened before is drawn from what is kept at once and checked in the background. It is redrawn only where the answer differs, and never under the writer's caret.
-   - A write updates what is kept from the server's answer instead of forgetting everything. A refusal, sign-out, another library or a different viewer forgets it.
+   - Writing keeps what it read for as long as the page is open, under ADR 0325's rules: in memory only, under keys of the library, never authorization.
+   - This is Writing's own shared reads (ADR 0536), kept longer, rather than `@lorenzo/read-cache`. That package serves a library's reads only while they are fresh and forgets them all at every write. Writing writes all the time, a save every few seconds of typing, so a cache cleared at every write would never be used.
+   - A write marks what is kept as stale. It forgets outright what the write names: the keys of its address, the answers that mention it, and the other reads of the entries those answers are.
+   - A part opened before is drawn at once from what is kept, stale or not, and each read is made again behind it. When an answer differs, the part is drawn again, unless the writer is writing in it (unsaved typing, or the caret in a text) or a place is open over it.
+   - A write whose answer is the new state (a composition write's outline) keeps that answer. A refusal (401 or 403), a sign-out or leaving the page forgets everything.
 
 Typing is not part of this: it already shows at once and is saved behind the writer.
 

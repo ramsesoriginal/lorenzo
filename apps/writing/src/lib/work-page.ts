@@ -61,6 +61,8 @@ export type { DraftPayload };
 export type PageHooks = {
   /** Read the outline and the part again, in place, then put focus at `place`. */
   refresh(place?: FocusPlace | null): Promise<void>;
+  /** The part's outline changed and the part shows it already: the rail reads it again. */
+  outlined(): void;
   /** Open another part of the work. */
   open(id: string): void;
   /** Say that a change was made on the server, with Undo when it can be taken back (ADR 0540). */
@@ -589,6 +591,7 @@ export async function workPage(
     rail?.current(node);
     const hooks: PageHooks = {
       refresh: (focus) => refresh(focus),
+      outlined: () => void loadRail().catch(() => {}),
       open: (id) => void open(id),
       done: (title, undo, focus) => done(title, undo, focus),
       step: (step) => record(step),

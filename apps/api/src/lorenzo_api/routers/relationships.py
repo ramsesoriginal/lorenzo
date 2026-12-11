@@ -637,5 +637,10 @@ async def delete_relationship(
         detail=f"kinds={'+'.join(sorted(kinds)) or 'none'}"
         + libraries_note(await count_libraries(session, tenant_id, "entity", relationship_id)),
     )
+    from lorenzo_api.routers.information_links import require_verdicts_visible_for_delete
+
+    await require_verdicts_visible_for_delete(
+        session, tenant_id=tenant_id, user=user, entity_ids={relationship_id}
+    )
     await session.delete(entity)
     await session.commit()

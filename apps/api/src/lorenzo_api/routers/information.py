@@ -1,8 +1,10 @@
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, Header, Request, Response, UploadFile
+from fastapi_problem.error import ForbiddenProblem, NotFoundProblem
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
@@ -20,6 +22,7 @@ from lorenzo_api.exceptions import (
     AudiencePreconditionRequiredError,
     EntityNotFoundError,
     InformationManagementForbiddenError,
+    InformationNotFoundError,
     InvalidAudienceRecipientError,
     InvalidKindRequestError,
     MainPictureThroughEntityError,
@@ -32,7 +35,10 @@ from lorenzo_api.information_bundles import (
     require_bundle_version,
     touch_bundle,
 )
-from lorenzo_api.information_visibility import resolve_information_visibility
+from lorenzo_api.information_visibility import (
+    InformationVisibility,
+    resolve_information_visibility,
+)
 from lorenzo_api.learning import require_no_learning
 from lorenzo_api.models import Entity, Information, Knowledge, Payload, Player, StoryEvent, User
 from lorenzo_api.picture_payloads import add_picture_payload, read_picture_upload
@@ -44,8 +50,12 @@ from lorenzo_api.routers.entities import (
     require_information_order_free,
     require_singleton_type_free,
 )
+from lorenzo_api.routers.information_links import (
+    require_no_verdict_widening,
+    require_verdicts_visible_for_delete,
+)
 from lorenzo_api.schemas.entities import InformationOut, InformationUpdate, KnowerOut
-from lorenzo_api.schemas.knowledge import InformationAudience
+from lorenzo_api.schemas.knowledge import InformationAudience, KnowerBody, KnowledgeOut
 from lorenzo_api.schemas.payloads import (
     PayloadDescriptionOut,
     PayloadOrderRequest,
@@ -175,11 +185,18 @@ async def update_information(
     visibility_changed = (
         update.get("is_public") is not None and update["is_public"] != information.is_public
     )
+    if visibility_changed and update["is_public"]:
+        await require_no_verdict_widening(
+            session, tenant_id=tenant_id, user=user, information=information
+        )
     for field in ("title", "type", "is_public", "order"):
         # An explicit null on a non-nullable field means "leave it" rather
         # than a 500 from the NOT NULL constraint.
         if update.get(field) is not None:
             setattr(information, field, update[field])
+    # ADR 0547: nullable, so an explicit null (or a blank) clears it.
+    if "epistemic_kind" in update:
+        information.epistemic_kind = update["epistemic_kind"]
     if visibility_changed:
         await record_activity(
             session,
@@ -218,6 +235,9 @@ async def delete_information(
     check_if_match(if_match, updated_at=information.updated_at)
 
     await require_no_learning(session, tenant_id, information_id=information.id)
+    await require_verdicts_visible_for_delete(
+        session, tenant_id=tenant_id, user=user, information_id=information.id
+    )
     await session.delete(information)
     await record_activity(
         session,
@@ -350,6 +370,63 @@ async def _get_knowledge_link(
     return (await session.execute(stmt)).scalar_one_or_none()
 
 
+async def _authorize_confidence(
+    session: SessionDep,
+    *,
+    tenant_id: uuid.UUID,
+    user: CurrentUser,
+    information: Information,
+    acts_as: Callable[[InformationVisibility], bool],
+) -> None:
+    """Who may change the confidence on a knower row that exists (ADR 0548): whoever passes the
+    edit gate, whoever may act as that knower, or whoever has GM-tier sight. Otherwise the edit
+    gate's own answer."""
+    try:
+        await authorize_information_edit(
+            session, tenant_id=tenant_id, user=user, information=information
+        )
+    except NotFoundProblem, ForbiddenProblem:
+        visibility = await resolve_information_visibility(
+            session, user_id=user.id, tenant_id=tenant_id
+        )
+        if acts_as(visibility) or visibility.has_gm_sight(information.entity_id):
+            return
+        raise
+
+
+@router.get("/{information_id}/knowers/{knower_entity_id}")
+async def get_information_knower(
+    tenant_id: uuid.UUID,
+    information_id: uuid.UUID,
+    knower_entity_id: uuid.UUID,
+    session: SessionDep,
+    user: CurrentUser,
+) -> KnowledgeOut:
+    """One knower's row with its confidence (ADR 0548), for whoever may act as that knower (their
+    own character, a group they act for) or has GM-tier sight. Anyone else, and a knower that
+    does not know this, gets 404: it says nothing about who else knows."""
+    information = await get_information_or_404(session, information_id, tenant_id)
+    visibility = await resolve_information_visibility(session, user_id=user.id, tenant_id=tenant_id)
+    link = await _get_knowledge_link(
+        session,
+        knower_entity_id=knower_entity_id,
+        information_id=information_id,
+        tenant_id=tenant_id,
+    )
+    if link is None or not (
+        knower_entity_id in visibility.knower_entity_ids
+        or visibility.has_gm_sight(information.entity_id)
+    ):
+        raise InformationNotFoundError(
+            detail=f"No knower {knower_entity_id} of information {information_id}"
+        )
+    return KnowledgeOut(
+        knower_entity_id=knower_entity_id,
+        information_id=information_id,
+        confidence=link.confidence,
+    )
+
+
 @router.put("/{information_id}/knowers/{knower_entity_id}")
 async def add_information_knower(
     tenant_id: uuid.UUID,
@@ -358,6 +435,7 @@ async def add_information_knower(
     request: Request,
     session: SessionDep,
     user: CurrentUser,
+    body: KnowerBody | None = None,
 ) -> InformationOut:
     """Attaches a knower (a character or group entity) to an existing
     Information row - see ADR 0038/RFC 0011. Idempotent, mirroring
@@ -372,25 +450,47 @@ async def add_information_knower(
     routers/entities.authorize_information_edit): standing over an entity
     alone must not let a player grant their own character a GM secret
     about it.
+
+    The optional body sets the knower's confidence (ADR 0548). On a knower
+    row that already exists, whoever may act as that knower, or has GM-tier
+    sight, may change it too; creating the row keeps the gate above. A
+    confidence change is the knower's own and moves neither the row's ETag
+    nor the activity log.
     """
     information = await locked_information(session, information_id, tenant_id)
-    await authorize_information_edit(
-        session, tenant_id=tenant_id, user=user, information=information
-    )
-    await _require_knower_entity_exists(session, knower_entity_id, tenant_id)
-
     existing = await _get_knowledge_link(
         session,
         knower_entity_id=knower_entity_id,
         information_id=information_id,
         tenant_id=tenant_id,
     )
-    if existing is None:
+    confidence_given = body is not None and "confidence" in body.model_fields_set
+    if existing is not None and confidence_given:
+        await _authorize_confidence(
+            session,
+            tenant_id=tenant_id,
+            user=user,
+            information=information,
+            acts_as=lambda vis: knower_entity_id in vis.knower_entity_ids,
+        )
+    else:
+        await authorize_information_edit(
+            session, tenant_id=tenant_id, user=user, information=information
+        )
+        await _require_knower_entity_exists(session, knower_entity_id, tenant_id)
+
+    if existing is not None:
+        if body is not None and confidence_given and existing.confidence != body.confidence:
+            existing.confidence = body.confidence
+            await session.commit()
+            await set_tenant_rls_context(session, tenant_id)
+    else:
         session.add(
             Knowledge(
                 tenant_id=tenant_id,
                 knower_entity_id=knower_entity_id,
                 information_id=information_id,
+                confidence=body.confidence if body is not None else None,
             )
         )
         await record_activity(
@@ -484,26 +584,46 @@ async def add_information_player_knower(
     request: Request,
     session: SessionDep,
     user: CurrentUser,
+    body: KnowerBody | None = None,
 ) -> InformationOut:
     """Tells a player - the person's seat, not one of their characters -
     about an Information row: the write side of player knowledge ADR 0028's
     read side already honours. See ADR 0109. Identical in shape and gate to
     add_information_knower: idempotent, ADR 0101's edit gate, 200 +
-    InformationOut, logged with ids only.
+    InformationOut, logged with ids only. The optional body sets the
+    player's confidence, as on add_information_knower (ADR 0548).
     """
     information = await locked_information(session, information_id, tenant_id)
-    await authorize_information_edit(
-        session, tenant_id=tenant_id, user=user, information=information
-    )
-    await _require_player_exists(session, player_id, tenant_id)
-
     existing = await _get_player_knowledge_link(
         session, player_id=player_id, information_id=information_id, tenant_id=tenant_id
     )
-    if existing is None:
+    confidence_given = body is not None and "confidence" in body.model_fields_set
+    if existing is not None and confidence_given:
+        await _authorize_confidence(
+            session,
+            tenant_id=tenant_id,
+            user=user,
+            information=information,
+            acts_as=lambda vis: player_id in vis.player_ids,
+        )
+    else:
+        await authorize_information_edit(
+            session, tenant_id=tenant_id, user=user, information=information
+        )
+        await _require_player_exists(session, player_id, tenant_id)
+
+    if existing is not None:
+        if body is not None and confidence_given and existing.confidence != body.confidence:
+            existing.confidence = body.confidence
+            await session.commit()
+            await set_tenant_rls_context(session, tenant_id)
+    else:
         session.add(
             Knowledge(
-                tenant_id=tenant_id, knower_player_id=player_id, information_id=information_id
+                tenant_id=tenant_id,
+                knower_player_id=player_id,
+                information_id=information_id,
+                confidence=body.confidence if body is not None else None,
             )
         )
         await record_activity(
@@ -583,6 +703,7 @@ async def list_information_knowers(
             Knowledge.knower_entity_id,
             Knowledge.knower_player_id,
             Knowledge.created_at,
+            Knowledge.confidence,
             Entity.name.label("entity_name"),
             User.display_name,
             User.nickname,
@@ -603,6 +724,7 @@ async def list_information_knowers(
                     player_id=row.knower_player_id,
                     name=row.display_name or row.nickname,
                     granted_at=row.created_at,
+                    confidence=row.confidence,
                 )
             )
         else:
@@ -614,6 +736,7 @@ async def list_information_knowers(
                     if visibility.can_see_entry(row.knower_entity_id)
                     else None,
                     granted_at=row.created_at,
+                    confidence=row.confidence,
                 )
             )
     return knowers
@@ -699,6 +822,10 @@ async def replace_information_audience(
         or set(previous.entity_ids) != entities
         or set(previous.player_ids) != players
     ):
+        if body.is_public and not information.is_public:
+            await require_no_verdict_widening(
+                session, tenant_id=tenant_id, user=user, information=information
+            )
         links = (
             (
                 await session.execute(
