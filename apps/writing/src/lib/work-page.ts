@@ -353,7 +353,13 @@ export async function workPage(
     frame.dataset.mode = away ? 'place' : mode;
   };
 
-  const loadRail = async () => {
+  // The rail's first read, which says what each part is: what the ⋯ menu offers waits for it.
+  let railRead: Promise<void> = Promise.resolve();
+  const loadRail = () => {
+    railRead = readRail();
+    return railRead;
+  };
+  const readRail = async () => {
     if (!structured) return;
     const next = await outlineRail(tenant, work, node, {
       open: (id, focus) =>
@@ -1156,7 +1162,10 @@ export async function workPage(
     window.print();
   };
 
-  more.addEventListener('click', () => {
+  more.addEventListener('click', async () => {
+    // A part below the work is known by its row: opened before the rail is read, the menu waits
+    // for it rather than leave out what the part offers.
+    if (structured && !rail) await railRead;
     const part =
       mode === 'write' && !place && mounted ? mounted.menu() : { view: [], work: [], other: [] };
     const shift = mod() === '⌘' ? '⇧' : 'Shift';
