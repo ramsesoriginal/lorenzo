@@ -52,12 +52,35 @@ export function gatherNotes(article: HTMLElement): Map<HTMLElement, HTMLElement[
         back.href = `#ref-${c}-${n}`;
         back.setAttribute('aria-label', `Back to note ${n} in the text`);
       }
-      list.append(...notes);
+      // An in-world document keeps its own notes, at its foot, as the page the characters hold
+      // would (ADR 0553); the rest go to the chapter's end.
+      for (const note of notes) {
+        const held = part
+          .querySelector(`.in-world sup.ls-fnref > a[href="#${CSS.escape(note.id)}"]`)
+          ?.closest('.in-world');
+        if (!held) {
+          list.append(note);
+          continue;
+        }
+        let own = held.querySelector<HTMLOListElement>(':scope > ol.in-world-notes');
+        if (!own) {
+          own = document.createElement('ol');
+          own.className = 'in-world-notes';
+          held.append(own);
+        }
+        // Numbered as in the chapter, which may have notes before and between them.
+        (note as HTMLLIElement).value = Number(note.id.split('-').at(-1));
+        own.append(note);
+      }
       box.remove();
-      taken.set(part, notes);
+      // The notes an in-world document holds are in the text already, and counted with it.
+      taken.set(
+        part,
+        notes.filter((note) => !note.closest('.in-world')),
+      );
     }
     const last = chapter.at(-1);
-    if (!count || !last) continue;
+    if (!list.children.length || !last) continue;
     const notes = document.createElement('section');
     notes.className = 'read-notes';
     const heading = document.createElement(c === 0 ? 'h2' : 'h3');
@@ -113,4 +136,31 @@ export function notesInPlace(article: HTMLElement) {
     link.setAttribute('aria-expanded', 'true');
     link.setAttribute('aria-controls', shown.id);
   });
+}
+
+/**
+ * Tome's notes in the margin (ADR 0536, ADR 0553): a copy of each note beside the block its first
+ * reference is in. The stylesheet shows the copies, and hides the chapter's notes, only where Tome
+ * has the room; anywhere else they are not drawn, so no one reads a note twice.
+ */
+export function marginNotes(article: HTMLElement) {
+  const done = new Set<string>();
+  for (const link of article.querySelectorAll<HTMLAnchorElement>(
+    'sup.ls-fnref > a[href^="#note-"]',
+  )) {
+    const id = link.hash.slice(1);
+    if (done.has(id)) continue;
+    done.add(id);
+    // An in-world document's notes are at its foot already.
+    if (link.closest('.in-world')) continue;
+    const note = article.querySelector(`[id="${CSS.escape(id)}"]`);
+    const block = link.closest('section > *');
+    if (!note || !block) continue;
+    const aside = document.createElement('span');
+    aside.className = 'read-margin-note';
+    const number = document.createElement('b');
+    number.textContent = `${link.textContent} `;
+    aside.append(number, inline(note));
+    block.before(aside);
+  }
 }
