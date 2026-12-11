@@ -1014,6 +1014,8 @@ test('split saved prose between sections and make its second part a Chapter', as
     await dialog.getByLabel('Title').fill('A new beginning');
     await dialog.getByRole('button', { name: 'Make a Chapter' }).click();
     await expect(railRow(page, 'A new beginning')).toBeVisible();
+    // The rail can show it before the part is drawn again, inert until then.
+    await expect(page.locator('.work-body[aria-busy]')).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
     expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
       [],
