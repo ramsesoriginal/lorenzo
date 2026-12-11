@@ -156,11 +156,18 @@ export function renderInformation(
 
   // Kind and certainty, collapsed after the text (RFC 0029 BL13). The confidence offered is that
   // of the viewer's own characters that know the note, and only once it is saved (ADR 0548,
-  // addendum of 2026-12-11).
-  function epistemic(info: Information | null, knowers?: Knower[], readOnly = false) {
+  // addendum of 2026-12-11). `entityId`, the entry the note sits on, has its notes offered first
+  // when choosing a verdict's evidence or a retelling's source (ADR 0549, addendum).
+  function epistemic(
+    info: Information | null,
+    entityId: string,
+    knowers?: Knower[],
+    readOnly = false,
+  ) {
     return renderEpistemicSection({
       client,
       tenantId,
+      entityId,
       kind: info?.epistemic_kind ?? null,
       readOnly,
       knowers,
@@ -222,7 +229,9 @@ export function renderInformation(
 
     // Where the note is read: its kind as text, and the viewer's characters' confidence.
     if (readsEpistemic(kind.knowers, info))
-      required<HTMLElement>(row, '[data-text]').after(epistemic(info, kind.knowers, true).element);
+      required<HTMLElement>(row, '[data-text]').after(
+        epistemic(info, shown.entityId, kind.knowers, true).element,
+      );
 
     const actions = required<HTMLElement>(row, '[data-actions]');
 
@@ -244,7 +253,7 @@ export function renderInformation(
 
     required<HTMLButtonElement>(row, '[data-edit]').addEventListener('click', () => {
       let saved = false;
-      const section = epistemic(info, kind.knowers);
+      const section = epistemic(info, shown.entityId, kind.knowers);
 
       row.replaceChildren(
         renderInfoForm(root, {
@@ -293,7 +302,7 @@ export function renderInformation(
 
     const { kind, entityId } = shown;
     let saved = false;
-    const section = epistemic(null, kind.knowers);
+    const section = epistemic(null, entityId, kind.knowers);
 
     add.hidden = true;
     setMount(

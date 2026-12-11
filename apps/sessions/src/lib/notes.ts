@@ -112,6 +112,7 @@ function noteForm(
     tenantId: tenant,
     kind: original?.epistemic_kind,
     knowers,
+    entityId: entry,
     ...(original ? { informationId: original.id } : {}),
   });
   const receipt: BundleReceipt = { id: original?.id ?? crypto.randomUUID() };
@@ -262,6 +263,7 @@ export async function notes(
           kind: note.epistemic_kind,
           knowers,
           informationId: note.id,
+          entityId: entry,
         }).element,
       );
     if (access.editable_information_ids.includes(note.id))
