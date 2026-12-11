@@ -1,4 +1,5 @@
 import { LorenzoApiError, type LorenzoClient, unwrap } from '@lorenzo/api-client';
+import { renderLinks } from './links';
 
 /** The longest kind the API accepts (ADR 0547). */
 export const KIND_MAX = 64;
@@ -42,6 +43,8 @@ export type EpistemicOptions = {
   knowers?: { entityId: string; name: string }[];
   /** The note, once it exists; a confidence can only be said about a saved note. */
   informationId?: string | (() => Promise<string | null>);
+  /** The note's entry: its other notes are offered first when choosing a linked note. */
+  entityId?: string;
 };
 
 export type EpistemicSection = {
@@ -96,8 +99,34 @@ export function renderEpistemicSection(options: EpistemicOptions): EpistemicSect
     if (!details.open || loaded) return;
     loaded = true;
     const suggestions = options.readOnly ? Promise.resolve() : loadSuggestions(options, kinds);
-    const [, confidence] = await Promise.all([suggestions, renderConfidence(options, id)]);
+    let resolving: Promise<string | null> | null = null;
+    const informationId = () =>
+      (resolving ??= Promise.resolve(
+        typeof options.informationId === 'function'
+          ? options.informationId()
+          : (options.informationId ?? null),
+      ));
+    const resolved = { ...options, informationId };
+    const links = options.informationId
+      ? informationId().then((note) =>
+          note
+            ? renderLinks({
+                client: options.client,
+                tenantId: options.tenantId,
+                informationId: note,
+                ...(options.entityId ? { entityId: options.entityId } : {}),
+                ...(options.readOnly ? { readOnly: true } : {}),
+              })
+            : null,
+        )
+      : Promise.resolve(null);
+    const [, confidence, linked] = await Promise.all([
+      suggestions,
+      renderConfidence(resolved, id),
+      links,
+    ]);
     if (confidence) body.append(confidence);
+    if (linked) body.append(linked);
   });
 
   return {

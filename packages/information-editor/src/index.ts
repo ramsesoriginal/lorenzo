@@ -276,6 +276,15 @@ export {
   renderEpistemicSection,
 } from './epistemic';
 export {
+  type LinksOptions,
+  OUTCOME_LABELS,
+  type Outcome,
+  renderLinks,
+  VERDICT_LABELS,
+  type VerdictValue,
+  verdictHeads,
+} from './links';
+export {
   type BlockItem,
   type BlockOptions,
   renderBundleEditor,

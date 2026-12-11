@@ -24,5 +24,13 @@ The API remains the authority for editing and reading. See
   (ADR 0548, addendum of 2026-12-11). Its `kind()` goes into `saveInformationBundle` as
   `epistemicKind`; `undefined` (unchanged) sends nothing, so a plain note costs what it did.
   `normalizeKind`, `parseConfidence` and `confidenceWords` are the rules it applies.
+  Given a saved `informationId`, opening it also reads the note's verdicts and retellings once
+  (`renderLinks`, [ADR 0549](../../docs/adr/0549-verdicts-and-derivations.md), addendum of
+  2026-12-11): the reader's outcome ("Outcome: Refuted", words in `OUTCOME_LABELS`), then "Verdicts
+  on this note", "Used as evidence for", "Retells" and "Retold by", each naming the other note, the
+  heads marked "(current)". Unless `readOnly`, it offers "Add verdict" (or "Replace verdict", which
+  supersedes the newest visible head), "Add retelling source" and a "Remove" per link; a refusal is
+  shown and changes nothing. Its note picker offers the notes on `entityId`'s entry first, then the
+  library newest first, narrowed by kind, with "More notes"; never the note itself.
 
 Run `mise run //packages/information-editor:test` and `:lint`.
