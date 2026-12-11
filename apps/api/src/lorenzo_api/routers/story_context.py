@@ -348,6 +348,11 @@ async def delete_scene_appearance(
     from lorenzo_api.learning import require_no_learning
 
     await require_no_learning(session, tenant_id, entity_id=appearance_id)
+    from lorenzo_api.routers.information_links import require_verdicts_visible_for_delete
+
+    await require_verdicts_visible_for_delete(
+        session, tenant_id=tenant_id, user=user, entity_ids={appearance_id}
+    )
     await session.execute(
         delete(Entity).where(Entity.id == appearance_id, Entity.tenant_id == tenant_id)
     )

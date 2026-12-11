@@ -3,6 +3,7 @@ import {
   type BundleReceipt,
   renderAudienceControl,
   renderBundleEditor,
+  renderEpistemicSection,
   renderInformationPayloads,
   saveInformationBundle,
 } from '@lorenzo/information-editor';
@@ -26,6 +27,8 @@ import {
   statusLine,
   submit,
 } from './dom';
+import { type Knower, myCharacters, showsEpistemic } from './my-characters';
+import { withKind } from './note-kind';
 
 type Note = Schema<'InformationOut'>;
 
@@ -81,7 +84,13 @@ async function renderText(tenant: string, source: string) {
 }
 
 /** The form that writes or changes one note; a new note starts restricted (see the audience after saving). */
-function noteForm(tenant: string, entry: string, done: (saved: boolean) => void, original?: Note) {
+function noteForm(
+  tenant: string,
+  entry: string,
+  done: (saved: boolean) => void,
+  original?: Note,
+  knowers: Knower[] = [],
+) {
   const form = el('form', '', 'stack');
   const title = field('Note title', original?.title ?? '');
   title.input.required = true;
@@ -110,6 +119,16 @@ function noteForm(tenant: string, entry: string, done: (saved: boolean) => void,
       };
     },
   });
+  // The kind, and once the note is saved the confidence of the characters the writer plays that
+  // know it (ADR 0548 and its addendum).
+  const epistemic = renderEpistemicSection({
+    client,
+    tenantId: tenant,
+    kind: original?.epistemic_kind,
+    knowers,
+    entityId: entry,
+    ...(original ? { informationId: original.id } : {}),
+  });
   const receipt: BundleReceipt = { id: original?.id ?? crypto.randomUUID() };
   const status = statusLine();
   const save = submit('Save note');
@@ -123,6 +142,7 @@ function noteForm(tenant: string, entry: string, done: (saved: boolean) => void,
       'status-text',
     ),
     editor.element,
+    epistemic.element,
     actions(
       save,
       button('Cancel', () => {
@@ -145,13 +165,16 @@ function noteForm(tenant: string, entry: string, done: (saved: boolean) => void,
           tenantId: tenant,
           entityId: entry,
           original,
-          draft: {
-            title: title.input.value,
-            type: original?.type ?? 'note',
-            isPublic: original?.is_public ?? false,
-            payloads: editor.read(),
-            receipt,
-          },
+          draft: withKind(
+            {
+              title: title.input.value,
+              type: original?.type ?? 'note',
+              isPublic: original?.is_public ?? false,
+              payloads: editor.read(),
+              receipt,
+            },
+            epistemic.kind(),
+          ),
         });
         editor.destroy();
         done(true);
@@ -188,6 +211,8 @@ export function notes(tenant: string, entry: string): HTMLElement {
           }),
         ),
       ]);
+      // Who the reader plays, from the /me the sign-in read; only when there is a note to show it on.
+      const knowers = data.information.length ? await myCharacters(tenant) : [];
       const redraw = () => void draw();
       const add = access.can_add_notes
         ? button(
@@ -242,12 +267,26 @@ export function notes(tenant: string, entry: string): HTMLElement {
           },
         });
         bodyOf.append(content);
+        // Where the note is read: its kind as text, and how sure the reader's own character is.
+        if (showsEpistemic(note.epistemic_kind, knowers))
+          bodyOf.append(
+            renderEpistemicSection({
+              client,
+              tenantId: tenant,
+              readOnly: true,
+              kind: note.epistemic_kind,
+              knowers,
+              entityId: entry,
+              informationId: note.id,
+            }).element,
+          );
         if (access.editable_information_ids.includes(note.id)) {
           bodyOf.append(
             actions(
               button(
                 'Edit note',
-                () => bodyOf.replaceChildren(noteForm(tenant, entry, () => redraw(), note)),
+                () =>
+                  bodyOf.replaceChildren(noteForm(tenant, entry, () => redraw(), note, knowers)),
                 { icon: 'edit' },
               ),
             ),

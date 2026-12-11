@@ -32,16 +32,19 @@ if TYPE_CHECKING:
         ContentsFormulaBodyInput,
         CopyOut,
         CopyPlanOut,
+        DerivationOut,
         DiceFormulaBody,
         DiceValueFormulaBody,
         EntityDetailOut,
         EntityExportPage,
         EntityStatWriteOut,
+        EpistemicKindOut,
         FeatureColumnsOut,
         GrantRuleOut,
         GrantsOut,
         HeldFeatureOut,
         HeldFeaturesOut,
+        InformationLinks,
         InformationOut,
         ItemInstanceOut,
         ItemOut,
@@ -88,6 +91,7 @@ if TYPE_CHECKING:
         TemplateViewOut,
         TenantOut,
         UpdatesOut,
+        VerdictOut,
     )
 
     # What PUT .../computed-stats/{id} accepts: the formula itself, of any kind.
@@ -309,7 +313,43 @@ ADD_INFORMATION_KNOWER: Op[InformationOut] = Op(
     "add_information_knower",
     "PUT",
     f"{_TENANT}/information/{{information_id}}/knowers/{{knower_entity_id}}",
+    request_type="KnowerBody",
     response_type="InformationOut",
+)
+LIST_INFORMATION: Op[PageInformationOut] = Op(
+    "list_information", "GET", f"{_TENANT}/information", response_type="PageInformationOut"
+)
+LIST_EPISTEMIC_KINDS: Op[list[EpistemicKindOut]] = Op(
+    "list_epistemic_kinds",
+    "GET",
+    f"{_TENANT}/information/epistemic-kinds",
+    response_type="list[EpistemicKindOut]",
+)
+GET_INFORMATION_LINKS: Op[InformationLinks] = Op(
+    "get_information_links",
+    "GET",
+    f"{_TENANT}/information/{{information_id}}/links",
+    response_type="InformationLinks",
+)
+CREATE_VERDICT: Op[VerdictOut] = Op(
+    "create_verdict",
+    "POST",
+    f"{_TENANT}/information/{{information_id}}/verdicts",
+    request_type="VerdictCreate",
+    response_type="VerdictOut",
+)
+DELETE_VERDICT: Op[None] = Op(
+    "delete_verdict", "DELETE", f"{_TENANT}/information-verdicts/{{verdict_id}}"
+)
+CREATE_DERIVATION: Op[DerivationOut] = Op(
+    "create_derivation",
+    "POST",
+    f"{_TENANT}/information/{{information_id}}/derivations",
+    request_type="DerivationCreate",
+    response_type="DerivationOut",
+)
+DELETE_DERIVATION: Op[None] = Op(
+    "delete_derivation", "DELETE", f"{_TENANT}/information-derivations/{{derivation_id}}"
 )
 LIST_ITEM_INSTANCES: Op[PageItemInstanceOut] = Op(
     "list_item_instances", "GET", f"{_TENANT}/item-instances", response_type="PageItemInstanceOut"
@@ -837,6 +877,13 @@ ALL_OPS: tuple[Op[Any], ...] = (
     CREATE_ITEM_INSTANCE,
     LIST_ENTITY_INFORMATION,
     ADD_INFORMATION_KNOWER,
+    LIST_INFORMATION,
+    LIST_EPISTEMIC_KINDS,
+    GET_INFORMATION_LINKS,
+    CREATE_VERDICT,
+    DELETE_VERDICT,
+    CREATE_DERIVATION,
+    DELETE_DERIVATION,
     LIST_ITEM_INSTANCES,
     LIST_ITEM_INSTANCES_OWNED_BY,
     DELETE_ITEM_INSTANCE,

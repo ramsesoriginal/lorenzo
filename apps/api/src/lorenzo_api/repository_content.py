@@ -78,6 +78,8 @@ from lorenzo_api.models import (
     GrantRuleOption,
     GroupMember,
     Information,
+    InformationDerivation,
+    InformationVerdict,
     Item,
     ItemInstance,
     Knowledge,
@@ -252,12 +254,44 @@ class PayloadData:
 
 
 @dataclass
+class VerdictData:
+    """One verdict between two information rows (ADR 0549, ADR 0550)."""
+
+    claim_information_id: uuid.UUID
+    evidence_information_id: uuid.UUID
+    verdict: str
+    supersedes_verdict_id: uuid.UUID | None = None
+
+
+def verdicts_without(
+    verdicts: dict[uuid.UUID, VerdictData], information: set[uuid.UUID]
+) -> dict[uuid.UUID, VerdictData]:
+    """The verdicts left when these information rows are gone: a verdict on or by one of them
+    goes, and so does every verdict that supersedes one that went (the keys cascade)."""
+    gone = {
+        v
+        for v, d in verdicts.items()
+        if d.claim_information_id in information or d.evidence_information_id in information
+    }
+    changed = True
+    while changed:
+        changed = False
+        for v, d in verdicts.items():
+            if v not in gone and d.supersedes_verdict_id in gone:
+                gone.add(v)
+                changed = True
+    return {v: d for v, d in verdicts.items() if v not in gone}
+
+
+@dataclass
 class InformationData:
     entity_id: uuid.UUID
     title: str
     type: str
     is_public: bool
     order: int
+    # ADR 0547: what kind of claim it is; none in documents before format 51.
+    epistemic_kind: str | None = None
 
 
 @dataclass
@@ -330,6 +364,11 @@ class Content:
     information: dict[uuid.UUID, InformationData] = field(default_factory=dict)
     payloads: dict[uuid.UUID, PayloadData] = field(default_factory=dict)
     knowledge: list[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=list)
+    # ADR 0548: (information, knower) -> how sure that knower is; only stated confidences.
+    knowledge_confidence: dict[tuple[uuid.UUID, uuid.UUID], int] = field(default_factory=dict)
+    # ADR 0549/0550: verdicts by their id, and derivations as (retelling, source).
+    information_verdicts: dict[uuid.UUID, VerdictData] = field(default_factory=dict)
+    information_derivations: list[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=list)
     calendar_periods: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     entry_dates: list[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=list)
     event_relationships: list[tuple[uuid.UUID, uuid.UUID, str]] = field(default_factory=list)
@@ -1130,16 +1169,19 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
             where=GroupMember.tenant_id == t,
         )
     ]
-    for info_id, entity_id, title, type_, is_public, order in await rows(
+    for info_id, entity_id, title, type_, is_public, order, epistemic_kind in await rows(
         Information.id,
         Information.entity_id,
         Information.title,
         Information.type,
         Information.is_public,
         Information.order,
+        Information.epistemic_kind,
         where=Information.tenant_id == t,
     ):
-        c.information[info_id] = InformationData(entity_id, title, type_, is_public, order)
+        c.information[info_id] = InformationData(
+            entity_id, title, type_, is_public, order, epistemic_kind
+        )
     payload_rows = await rows(
         Payload.id, Payload.information_id, Payload.order, where=Payload.tenant_id == t
     )
@@ -1457,12 +1499,37 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
             FactAbout.fact_entity_id, FactAbout.subject_entity_id, where=FactAbout.tenant_id == t
         )
     ]
-    c.knowledge = [
-        (info_id, knower)
-        for info_id, knower in await rows(
-            Knowledge.information_id,
-            Knowledge.knower_entity_id,
-            where=(Knowledge.tenant_id == t) & Knowledge.knower_entity_id.is_not(None),
+    knowledge_rows = await rows(
+        Knowledge.information_id,
+        Knowledge.knower_entity_id,
+        Knowledge.confidence,
+        where=(Knowledge.tenant_id == t) & Knowledge.knower_entity_id.is_not(None),
+    )
+    c.knowledge = [(info_id, knower) for info_id, knower, _ in knowledge_rows]
+    c.knowledge_confidence = {
+        (info_id, knower): confidence
+        for info_id, knower, confidence in knowledge_rows
+        if confidence is not None
+    }
+    c.information_verdicts = {
+        v: VerdictData(claim, evidence, verdict, supersedes)
+        for v, claim, evidence, verdict, supersedes in await rows(
+            InformationVerdict.id,
+            InformationVerdict.claim_information_id,
+            InformationVerdict.evidence_information_id,
+            InformationVerdict.verdict,
+            InformationVerdict.supersedes_verdict_id,
+            where=InformationVerdict.tenant_id == t,
+            order_by=(InformationVerdict.id,),
+        )
+    }
+    c.information_derivations = [
+        (a, b)
+        for a, b in await rows(
+            InformationDerivation.from_information_id,
+            InformationDerivation.to_information_id,
+            where=InformationDerivation.tenant_id == t,
+            order_by=(InformationDerivation.id,),
         )
     ]
     c.links = await load_links(session, t)
@@ -1474,6 +1541,17 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
     }
     c.knowledge = [
         (i, k) for i, k in c.knowledge if i not in excluded_information and k not in excluded
+    ]
+    c.knowledge_confidence = {
+        (i, k): v
+        for (i, k), v in c.knowledge_confidence.items()
+        if i not in excluded_information and k not in excluded
+    }
+    c.information_verdicts = verdicts_without(c.information_verdicts, excluded_information)
+    c.information_derivations = [
+        (a, b)
+        for a, b in c.information_derivations
+        if a not in excluded_information and b not in excluded_information
     ]
     c.slugs = {e: slug for e, slug in c.slugs.items() if e not in excluded}
     c.entry_audiences = {e: public for e, public in c.entry_audiences.items() if e not in excluded}
