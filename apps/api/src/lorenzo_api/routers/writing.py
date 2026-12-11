@@ -43,6 +43,7 @@ from lorenzo_api.models import (
     Entity,
     Information,
     ManuscriptContents,
+    ManuscriptLook,
     ManuscriptNumbering,
     ManuscriptPassage,
     ManuscriptPlacement,
@@ -111,6 +112,12 @@ class WritingEntry(BaseModel):
     viewpoint_id: uuid.UUID | None = None
     manuscript_source_id: uuid.UUID | None = None
     uses_scene_manuscript: bool = False
+    # Whether a telling's name is printed above its text where it is told; true for every other
+    # kind (ADR 0552).
+    shows_title: bool = True
+    # How Read and print show the work: an Edition's, or a Chapter's or Scene's that stands alone
+    # (ADR 0553). A part inside a work is shown in its work's look, and says Plain here.
+    look: Literal["plain", "book", "tome", "scroll"] = "plain"
     joined: bool = False
     joined_destination: JoinedDestination | None = None
     editions: list[ManuscriptSummary] = []
@@ -253,6 +260,8 @@ async def result(
         )
     )
     telling = await session.get(SceneTelling, id)
+    look_row = await session.get(ManuscriptLook, id)
+    look = look_row.look if look_row else "plain"
     source_id = telling.scene_entity_id if telling and telling.uses_scene_manuscript else id
     if source_id in visible:
         info, payloads = await manuscript_payloads(session, tenant_id, source_id)
@@ -267,7 +276,9 @@ async def result(
         repr(
             (
                 row.updated_at,
-                (telling.uses_scene_manuscript, telling.viewpoint_entity_id) if telling else None,
+                (telling.uses_scene_manuscript, telling.viewpoint_entity_id, telling.shows_title)
+                if telling
+                else None,
                 [(p.id, p.updated_at, p.order) for p in payloads if info and vis.can_see(info)],
                 [
                     (p.child_entity_id, p.before_payload_id, p.position)
@@ -376,6 +387,8 @@ async def result(
         else None,
         manuscript_source_id=source_id if source_id in visible else None,
         uses_scene_manuscript=bool(telling and telling.uses_scene_manuscript),
+        shows_title=telling.shows_title if telling else True,
+        look=look,
         parent_id=placement.parent_entity_id
         if placement and placement.parent_entity_id in visible
         else None,
@@ -660,6 +673,7 @@ async def duplicate_edition(
                 scene_entity_id=source_telling.scene_entity_id,
                 viewpoint_entity_id=source_telling.viewpoint_entity_id,
                 uses_scene_manuscript=source_telling.uses_scene_manuscript,
+                shows_title=source_telling.shows_title,
             )
             if source_telling
             else Chapter(entity_id=target, tenant_id=tenant_id)
@@ -671,6 +685,10 @@ async def duplicate_edition(
                     entity_id=target, tenant_id=tenant_id, settings=presentation.settings.copy()
                 )
             )
+        look = await session.get(ManuscriptLook, source_id)
+        if look:
+            # A duplicated Edition keeps its look (ADR 0553).
+            session.add(ManuscriptLook(entity_id=target, tenant_id=tenant_id, look=look.look))
         numbering = await session.get(ManuscriptNumbering, source_id)
         if numbering:
             session.add(
@@ -708,6 +726,8 @@ class NewTelling(NewManuscript):
     scene_id: uuid.UUID
     viewpoint_id: uuid.UUID | None = None
     uses_scene_manuscript: bool = True
+    # Whether its name is printed above its text where it is told (ADR 0552).
+    shows_title: bool = True
 
 
 async def require_viewpoint(
@@ -741,6 +761,7 @@ async def create_telling(
             or old.name != body.name
             or marker.scene_entity_id != body.scene_id
             or marker.viewpoint_entity_id != body.viewpoint_id
+            or marker.shows_title != body.shows_title
         ):
             raise ClientIdUnavailableError(detail="That creation id is already in use.")
         response.status_code = 200
@@ -753,6 +774,7 @@ async def create_telling(
                 scene_entity_id=body.scene_id,
                 viewpoint_entity_id=body.viewpoint_id,
                 uses_scene_manuscript=body.uses_scene_manuscript,
+                shows_title=body.shows_title,
             )
         )
         await session.commit()
@@ -827,6 +849,90 @@ async def change_viewpoint(
         raise PreconditionFailedError(detail="This telling changed. Read it again.")
     await require_viewpoint(session, tenant_id, body.viewpoint_id, user)
     telling.viewpoint_entity_id = body.viewpoint_id
+    row.updated_at = datetime.now(UTC)
+    row.updated_by = user.id
+    await session.commit()
+    await set_tenant_rls_context(session, tenant_id)
+    return await result(session, tenant_id, id, user, response)
+
+
+class Title(BaseModel):
+    shows_title: bool
+
+
+@router.put("/tellings/{id}/title")
+async def change_title(
+    tenant_id: uuid.UUID,
+    id: uuid.UUID,
+    body: Title,
+    response: Response,
+    session: SessionDep,
+    user: CurrentUser,
+    if_match: Annotated[str | None, Header()] = None,
+) -> WritingEntry:
+    """Whether the telling's name is printed above its text where it is told (ADR 0552)."""
+    await author(session, tenant_id, user)
+    row = await entry(session, tenant_id, id, user, lock=True)
+    telling = await session.get(SceneTelling, id)
+    if not telling:
+        raise EntityNotFoundError(detail="No such telling.")
+    current = await result(session, tenant_id, id, user, response)
+    if if_match is None:
+        raise EventOrderPreconditionRequiredError(
+            detail="Read the telling before changing whether its title is shown."
+        )
+    if if_match != current.version:
+        raise PreconditionFailedError(detail="This telling changed. Read it again.")
+    if telling.shows_title == body.shows_title:
+        return current
+    telling.shows_title = body.shows_title
+    row.updated_at = datetime.now(UTC)
+    row.updated_by = user.id
+    await session.commit()
+    await set_tenant_rls_context(session, tenant_id)
+    return await result(session, tenant_id, id, user, response)
+
+
+class Look(BaseModel):
+    look: Literal["plain", "book", "tome", "scroll"]
+
+
+@router.put("/entries/{id}/look")
+async def change_look(
+    tenant_id: uuid.UUID,
+    id: uuid.UUID,
+    body: Look,
+    response: Response,
+    session: SessionDep,
+    user: CurrentUser,
+    if_match: Annotated[str | None, Header()] = None,
+) -> WritingEntry:
+    """How Read and print show an Edition, or a Chapter or Scene that stands alone (ADR 0553).
+    Plain removes the setting."""
+    await author(session, tenant_id, user)
+    row = await entry(session, tenant_id, id, user, lock=True)
+    kind = await writing_kind(session, id)
+    placed = await session.get(ManuscriptPlacement, id)
+    if kind not in ("edition", "chapter", "scene", "scene_telling") or (
+        kind != "edition" and placed is not None
+    ):
+        raise InvalidKindRequestError(
+            detail="Choose the look of an Edition, or of a Chapter or Scene that stands alone."
+        )
+    current = await result(session, tenant_id, id, user, response)
+    if if_match is None:
+        raise EventOrderPreconditionRequiredError(detail="Read the work before changing its look.")
+    if if_match != current.version:
+        raise PreconditionFailedError(detail="This work changed. Read it again.")
+    if current.look == body.look:
+        return current
+    await session.execute(
+        delete(ManuscriptLook).where(
+            ManuscriptLook.tenant_id == tenant_id, ManuscriptLook.entity_id == id
+        )
+    )
+    if body.look != "plain":
+        session.add(ManuscriptLook(entity_id=id, tenant_id=tenant_id, look=body.look))
     row.updated_at = datetime.now(UTC)
     row.updated_by = user.id
     await session.commit()
