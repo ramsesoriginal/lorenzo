@@ -92,6 +92,11 @@ def snapshots(
                 "coverage": coverage,
                 "numbering": content.manuscript_numbering.get(id),
                 "contents": content.manuscript_contents.get(id),
+                # Only when it isn't Plain, so that what was compared before ADR 0553 compares
+                # the same.
+                **(
+                    {"look": content.manuscript_looks[id]} if id in content.manuscript_looks else {}
+                ),
             },
         }
     return result

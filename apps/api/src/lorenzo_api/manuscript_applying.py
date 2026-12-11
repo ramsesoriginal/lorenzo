@@ -27,6 +27,7 @@ from lorenzo_api.models import (
     Entity,
     Information,
     ManuscriptContents,
+    ManuscriptLook,
     ManuscriptNumbering,
     ManuscriptPlacement,
     ManuscriptRedirect,
@@ -182,6 +183,7 @@ async def apply(
         content.carrier_coverage.clear()
         content.manuscript_numbering.clear()
         content.manuscript_contents.clear()
+        content.manuscript_looks.clear()
         manuscript_infos = {
             key for key, value in content.information.items() if value.type == "manuscript"
         }
@@ -289,6 +291,7 @@ async def apply(
             (CarrierCoverage, CarrierCoverage.carrier_id),
             (ManuscriptNumbering, ManuscriptNumbering.entity_id),
             (ManuscriptContents, ManuscriptContents.entity_id),
+            (ManuscriptLook, ManuscriptLook.entity_id),
         ):
             await session.execute(
                 delete(edge_model).where(edge_model.tenant_id == tenant, column == entity_id)
@@ -506,6 +509,10 @@ async def apply(
                 session.add(
                     settings_model(entity_id=entity_id, tenant_id=tenant, settings=structure[field])
                 )
+        if structure.get("look"):
+            session.add(
+                ManuscriptLook(entity_id=entity_id, tenant_id=tenant, look=structure["look"])
+            )
     for key in choices:
         id, field = key.rsplit(":", 1)
         link = reviewed.links.get(id)

@@ -48,7 +48,7 @@ from lorenzo_api.repository_content import (
 )
 from lorenzo_api.roles import DEFINITION_ROLES, GROUP_ROLES
 
-FORMAT = 51
+FORMAT = 52
 _DEFINITION_ROLES = frozenset(DEFINITION_ROLES)
 _GROUP_ROLES = frozenset(GROUP_ROLES)
 
@@ -661,6 +661,7 @@ _CONTENT = _dataclass(
         ),
         "manuscript_contents": _id_map(_PLAIN),
         "manuscript_numbering": _id_map(_PLAIN),
+        "manuscript_looks": _id_map(_PLAIN),
         "carrier_coverage": _id_map(
             _record(
                 {
@@ -1029,6 +1030,11 @@ def _read_v50(document: Document, files: Mapping[str, bytes]) -> Content:
 
 
 def _read_v51(document: Document, files: Mapping[str, bytes]) -> Content:
+    # Before format 52 every work was Plain (ADR 0553).
+    return _read_v52({**document, "manuscript_looks": {}}, files)
+
+
+def _read_v52(document: Document, files: Mapping[str, bytes]) -> Content:
     content: Content = _CONTENT.decode(document, dict(files))
     return content
 
@@ -1087,6 +1093,7 @@ READERS: dict[int, Callable[[Document, Mapping[str, bytes]], Content]] = {
     49: _read_v49,
     50: _read_v50,
     51: _read_v51,
+    52: _read_v52,
 }
 
 

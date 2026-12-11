@@ -2044,6 +2044,17 @@ class LocationStub(BaseModel):
     map_count: int | None = Field(None, title="Map Count")
 
 
+class Look1(StrEnum):
+    plain = "plain"
+    book = "book"
+    tome = "tome"
+    scroll = "scroll"
+
+
+class Look(BaseModel):
+    look: Look1 = Field(..., title="Look")
+
+
 class MadePrivateOut(BaseModel):
     revoked: int = Field(..., title="Revoked")
 
@@ -4677,6 +4688,13 @@ class Kind52(StrEnum):
     carrier = "carrier"
 
 
+class Look2(StrEnum):
+    plain = "plain"
+    book = "book"
+    tome = "tome"
+    scroll = "scroll"
+
+
 class WritingEntry(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
@@ -4688,6 +4706,7 @@ class WritingEntry(BaseModel):
     manuscript_source_id: UUID | None = Field(None, title="Manuscript Source Id")
     uses_scene_manuscript: bool | None = Field(False, title="Uses Scene Manuscript")
     shows_title: bool | None = Field(True, title="Shows Title")
+    look: Look2 | None = Field("plain", title="Look")
     joined: bool | None = Field(False, title="Joined")
     joined_destination: JoinedDestination | None = None
     editions: list[ManuscriptSummary] | None = Field([], title="Editions", validate_default=True)
