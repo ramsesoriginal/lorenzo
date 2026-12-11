@@ -23,6 +23,7 @@ import { choosePart, composeAs, type PartKind, placePart } from './place-part';
 import { reviewAddress } from './review';
 import { settingsPlace } from './settings-place';
 import { choiceOf, openShare, readWorkShare, restoreReaders, type WorkShare } from './share';
+import { readersInWords } from './share-words';
 import { rememberWork, takeFresh } from './shelf-list';
 import { readWorkTexts, type TextChange, writeTexts } from './work-texts';
 
@@ -253,12 +254,16 @@ export async function workPage(
     shareButton.title = `Share: ${words}`;
   };
   drawShare('Share', false);
-  let shareRead: Promise<WorkShare> | null = null;
+  // Only the latest read draws: one begun earlier and answered later never says older readers.
+  let shareDrawn = 0;
+  const drawReaders = (readers: WorkShare['readers'], words: string) =>
+    drawShare(words, readers.is_public || choiceOf(readers) !== 'staff');
   const readShare = () => {
-    shareRead = readWorkShare(tenant, work.id, book?.id ?? null);
+    const turn = ++shareDrawn;
+    const shareRead = readWorkShare(tenant, work.id, book?.id ?? null);
     void shareRead
-      .then((s) => drawShare(s.words, s.readers.is_public || choiceOf(s.readers) !== 'staff'))
-      .catch(() => drawShare('Share', false));
+      .then((s) => turn === shareDrawn && drawReaders(s.readers, s.words))
+      .catch(() => turn === shareDrawn && drawShare('Share', false));
     return shareRead;
   };
   void readShare();
@@ -268,7 +273,11 @@ export async function workPage(
       const current = await readShare();
       const saved = await openShare({ tenant, title: book?.name ?? work.name, share: current });
       if (saved) {
-        const now = await readShare();
+        // The head says the readers just saved at once; the read after it only confirms them.
+        const words = readersInWords(saved.readers, saved.names);
+        shareDrawn++;
+        drawReaders(saved.readers, words);
+        void readShare();
         const choice = choiceOf(saved.readers);
         // One step of the page's history, with Undo (ADR 0540), said as the prototype says it.
         done(
@@ -276,9 +285,12 @@ export async function workPage(
             ? 'Only GMs and Authors can read it'
             : choice === 'everyone'
               ? 'Shared with everyone in this library'
-              : `Shared with ${now.words}`,
+              : `Shared with ${words}`,
           async () => {
             await restoreReaders(tenant, saved.before);
+            // Back to the readers it had when Share opened, said at once, then read again.
+            shareDrawn++;
+            drawReaders(current.readers, current.words);
             await readShare();
           },
         );
