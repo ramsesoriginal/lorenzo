@@ -2,8 +2,15 @@
 // Markdown export. The text is read from its LorenzoScript syntax tree, not from rendered HTML, so
 // nothing depends on a page: headings, paragraphs, bold, italic, links, lists, quotes, code,
 // tables, footnotes and pictures become what Word calls the same things.
+//
+// A styled block (ADR 0553) gives each paragraph inside it a paragraph style of the style's name,
+// defined in `styles.xml` from Normal; Two columns becomes a two-column section where it stands in
+// the text itself, and a Front page starts and ends a page. The work's look gives Normal and the
+// headings their typefaces.
 import { type Block, type Document, type Inline, parse } from '@lorenzo/lorenzoscript';
 import { strToU8, zipSync } from 'fflate';
+import type { Look } from '../look-sheet';
+import { isStyle, STYLES as NAMED, type StyleName, wordStyleId } from '../styles';
 import type { Part } from './export-parts';
 
 const escapeXml = (text: string) =>
@@ -31,6 +38,8 @@ type Format = {
   sup?: boolean;
   code?: boolean;
   link?: boolean;
+  /** A size in half points, for a heading that keeps the paragraph style of its block. */
+  size?: number;
 };
 
 function runProps(format: Format): string {
@@ -41,6 +50,7 @@ function runProps(format: Format): string {
   if (format.bold) props += '<w:b/>';
   if (format.italic) props += '<w:i/>';
   if (format.strike) props += '<w:strike/>';
+  if (format.size) props += `<w:sz w:val="${format.size}"/><w:szCs w:val="${format.size}"/>`;
   if (format.sup) props += '<w:vertAlign w:val="superscript"/>';
   if (format.sub) props += '<w:vertAlign w:val="subscript"/>';
   return props ? `<w:rPr>${props}</w:rPr>` : '';
@@ -88,16 +98,64 @@ function base64Bytes(data: string): Uint8Array {
   return bytes;
 }
 
+const STYLE_IDS = Object.fromEntries(NAMED.map((s) => [s.name, wordStyleId(s.label)])) as Record<
+  StyleName,
+  string
+>;
+
+/** The page and margins every section of the document has: A4, 2.5cm all round. */
+const PAGE =
+  '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/>';
+
+/** A section's properties; `continuous` when it runs on from the one before on the same page. */
+const section = (columns: number, continuous: boolean) =>
+  `<w:sectPr>${continuous ? '<w:type w:val="continuous"/>' : ''}${PAGE}${
+    columns > 1 ? `<w:cols w:num="${columns}" w:space="720"/>` : ''
+  }</w:sectPr>`;
+
 class Builder {
   body: string[] = [];
   footnotes: string[] = [];
   links: { id: string; url: string }[] = [];
   images: Image[] = [];
   numbers: { ordered: boolean; start: number }[] = [];
+  /** Whether the text was cut into sections, so the last one runs on from the one before. */
+  sections = false;
   private listLevel = 0;
   private quoted = 0;
   private footnoteId = 1;
   private drawingId = 0;
+  /** The named styles of the class blocks around the block being written, innermost last. */
+  private styled: StyleName[] = [];
+  /** Whether the next thing written starts a new page: what follows a Front page. */
+  private pageBreak = false;
+
+  /** One paragraph of the body, in the style of the styled block around it, if there is one. */
+  para(content: string, options: ParagraphOptions = {}) {
+    const named = this.styled.at(-1);
+    const style = named ? STYLE_IDS[named] : options.style;
+    this.body.push(paragraph(content, { ...options, style, pageBreak: this.takeBreak() }));
+  }
+
+  /** Something that is not a paragraph, after a paragraph that breaks the page if it must. */
+  push(xml: string) {
+    if (this.takeBreak()) this.body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
+    this.body.push(xml);
+  }
+
+  private takeBreak() {
+    const pageBreak = this.pageBreak && this.body.length > 0;
+    this.pageBreak = false;
+    return pageBreak;
+  }
+
+  /** An empty paragraph that ends a section of the text with these columns. */
+  private endSection(columns: number) {
+    this.sections = true;
+    this.body.push(
+      `<w:p><w:pPr><w:spacing w:after="0"/>${section(columns, this.body.length > 0)}</w:pPr></w:p>`,
+    );
+  }
 
   /** The inlines of one text, with its own footnote labels resolved against its document. */
   inlines(list: Inline[], doc: Document, labels: Map<string, number>, format: Format = {}): string {
@@ -204,22 +262,25 @@ class Builder {
   ) {
     switch (block.type) {
       case 'paragraph':
-        this.body.push(
-          paragraph(
-            this.inlines(block.children, doc, labels),
-            this.quoted > 0 ? 'Quote' : undefined,
-            indent,
-          ),
-        );
+        this.para(this.inlines(block.children, doc, labels), {
+          style: this.quoted > 0 ? 'Quote' : undefined,
+          left: indent,
+        });
         return;
-      case 'heading':
-        this.body.push(
-          paragraph(
-            this.inlines(block.children, doc, labels),
-            `Heading${Math.min(Math.max(block.level + base, 1), 6)}`,
-          ),
-        );
+      case 'heading': {
+        const level = Math.min(Math.max(block.level + base, 1), 6);
+        // Inside a styled block a heading keeps the block's style, and its level as an outline
+        // level, so it is still a heading in Word's navigation and comes back as one.
+        if (this.styled.length > 0)
+          this.para(
+            this.inlines(block.children, doc, labels, { bold: true, size: SIZES[level - 1] }),
+            {
+              outline: level - 1,
+            },
+          );
+        else this.para(this.inlines(block.children, doc, labels), { style: `Heading${level}` });
         return;
+      }
       case 'blockquote':
         this.quoted += 1;
         this.blocks(block.children, doc, labels, base, indent + 720);
@@ -233,7 +294,7 @@ class Builder {
           const [first, ...rest] = item.children;
           const mark = item.checked === null ? '' : item.checked ? '☒ ' : '☐ ';
           const text = first?.type === 'paragraph' ? this.inlines(first.children, doc, labels) : '';
-          this.body.push(paragraph(`${run(mark)}${text}`, undefined, 0, { id, level }));
+          this.para(`${run(mark)}${text}`, { numbering: { id, level } });
           this.listLevel += 1;
           if (first && first.type !== 'paragraph') this.block(first, doc, labels, base, indent);
           this.blocks(rest, doc, labels, base, indent + 720 * (level + 1));
@@ -242,20 +303,17 @@ class Builder {
         return;
       }
       case 'code':
-        this.body.push(
-          paragraph(
-            block.text
-              .replace(/\n$/, '')
-              .split('\n')
-              .map((line, i) => `${i > 0 ? '<w:r><w:br/></w:r>' : ''}${run(line, { code: true })}`)
-              .join(''),
-            'Code',
-            indent,
-          ),
+        this.para(
+          block.text
+            .replace(/\n$/, '')
+            .split('\n')
+            .map((line, i) => `${i > 0 ? '<w:r><w:br/></w:r>' : ''}${run(line, { code: true })}`)
+            .join(''),
+          { style: 'Code', left: indent },
         );
         return;
       case 'rule':
-        this.body.push(
+        this.push(
           '<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="808080"/></w:pBdr></w:pPr></w:p>',
         );
         return;
@@ -263,12 +321,16 @@ class Builder {
         const cell = (inlines: Inline[], header: boolean) =>
           `<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/></w:tcPr>${paragraph(
             this.inlines(inlines, doc, labels, header ? { bold: true } : {}),
+            {
+              style:
+                this.styled.length > 0 ? STYLE_IDS[this.styled.at(-1) as StyleName] : undefined,
+            },
           )}</w:tc>`;
         const rows = [block.head, ...block.rows].map(
           (cells, index) =>
             `<w:tr>${cells.map((inlines) => cell(inlines, index === 0)).join('')}</w:tr>`,
         );
-        this.body.push(
+        this.push(
           `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders>${[
             'top',
             'left',
@@ -279,25 +341,56 @@ class Builder {
           ]
             .map((side) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="999999"/>`)
             .join('')}</w:tblBorders></w:tblPr>${rows.join('')}</w:tbl>`,
-          '<w:p/>',
         );
+        this.body.push('<w:p/>');
         return;
       }
       case 'div':
-        this.blocks(block.children, doc, labels, base, indent);
+        this.div(block, doc, labels, base, indent);
         return;
       case 'math':
-        this.body.push(paragraph(run(block.tex, { italic: true }), undefined, indent));
+        this.para(run(block.tex, { italic: true }), { left: indent });
         return;
       case 'toc':
         return;
     }
   }
 
+  /**
+   * A class block. A named style reaches every paragraph inside it; the innermost one wins. Two
+   * columns standing in the text itself becomes a section of two columns, and a Front page has a
+   * page of its own.
+   */
+  private div(
+    block: Extract<Block, { type: 'div' }>,
+    doc: Document,
+    labels: Map<string, number>,
+    base: number,
+    indent: number,
+  ) {
+    const name = block.attrs.classes.findLast(isStyle);
+    if (!name) {
+      this.blocks(block.children, doc, labels, base, indent);
+      return;
+    }
+    const columns =
+      name === 'two-columns' &&
+      this.listLevel === 0 &&
+      this.quoted === 0 &&
+      !this.styled.includes('two-columns');
+    if (name === 'front-page') this.pageBreak = true;
+    if (columns && this.body.length > 0) this.endSection(1);
+    this.styled.push(name);
+    this.blocks(block.children, doc, labels, base, indent);
+    this.styled.pop();
+    if (columns) this.endSection(2);
+    if (name === 'front-page') this.pageBreak = true;
+  }
+
   picture(mediaType: string, data: string) {
     const extension = EXTENSIONS[mediaType.toLowerCase()];
     if (!extension) {
-      this.body.push(paragraph(run('[picture not shown: its format is not one Word reads]')));
+      this.para(run('[picture not shown: its format is not one Word reads]'));
       return;
     }
     const bytes = base64Bytes(data);
@@ -310,7 +403,7 @@ class Builder {
     this.images.push({ name: `image${number}.${extension}`, bytes, extension });
     this.drawingId += 1;
     const id = this.drawingId;
-    this.body.push(
+    this.push(
       `<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="Picture ${id}" descr="Manuscript illustration"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="image${number}.${extension}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdImage${number}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`,
     );
   }
@@ -328,28 +421,94 @@ const footnoteReference = (id: number) =>
 
 type Numbering = { id: number; level: number };
 
-function paragraph(content: string, style?: string, left = 0, numbering?: Numbering): string {
+type ParagraphOptions = {
+  style?: string | undefined;
+  left?: number;
+  numbering?: Numbering;
+  /** The outline level (0 for a heading 1) of a heading that keeps another paragraph style. */
+  outline?: number;
+  pageBreak?: boolean;
+};
+
+/** A paragraph, its properties in the order Word's schema asks for them. */
+function paragraph(content: string, options: ParagraphOptions | string = {}): string {
+  const { style, left, numbering, outline, pageBreak } =
+    typeof options === 'string' ? { style: options } : (options as ParagraphOptions);
   const props =
     (style ? `<w:pStyle w:val="${style}"/>` : '') +
+    (outline !== undefined ? '<w:keepNext/>' : '') +
+    (pageBreak ? '<w:pageBreakBefore/>' : '') +
     (numbering
       ? `<w:numPr><w:ilvl w:val="${numbering.level}"/><w:numId w:val="${numbering.id}"/></w:numPr>`
       : '') +
-    (left ? `<w:ind w:left="${left}"/>` : '');
+    (left ? `<w:ind w:left="${left}"/>` : '') +
+    (outline !== undefined ? `<w:outlineLvl w:val="${outline}"/>` : '');
   return `<w:p>${props ? `<w:pPr>${props}</w:pPr>` : ''}${content}</w:p>`;
 }
 
-const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+const fonts = (name: string) => `<w:rFonts w:ascii="${name}" w:hAnsi="${name}" w:cs="${name}"/>`;
+
+/** The typefaces a look gives Word: its headings', and an in-world document's. The body is set in
+ * Georgia in every look, as Read sets it in the reading type. */
+const LOOK_FONTS: Record<Look, { headings: string; document: string }> = {
+  plain: { headings: 'Arial', document: 'Arial' },
+  book: { headings: 'Georgia', document: 'Georgia' },
+  tome: { headings: 'Georgia', document: 'Georgia' },
+  scroll: { headings: 'Georgia', document: 'Courier New' },
+};
+
+const BORDER = (sides: string[]) =>
+  `<w:pBdr>${sides.map((side) => `<w:${side} w:val="single" w:sz="4" w:space="4" w:color="808080"/>`).join('')}</w:pBdr>`;
+
+/** The named styles of ADR 0553, each a paragraph style from Normal under its own name. */
+const namedStyles = (look: Look) => {
+  const box = BORDER(['top', 'left', 'bottom', 'right', 'between']);
+  const props: Record<StyleName, { p: string; r: string }> = {
+    epigraph: { p: '<w:spacing w:before="240" w:after="120"/><w:ind w:left="3600"/>', r: '<w:i/>' },
+    'pull-quote': {
+      p: `${BORDER(['top', 'bottom'])}<w:spacing w:before="240" w:after="240" w:line="276" w:lineRule="auto"/><w:jc w:val="center"/>`,
+      r: '<w:sz w:val="31"/><w:szCs w:val="31"/>',
+    },
+    notice: {
+      p: `${box}<w:spacing w:after="80"/><w:ind w:left="144" w:right="144"/>`,
+      r: '<w:sz w:val="21"/><w:szCs w:val="21"/>',
+    },
+    'two-columns': { p: '', r: '' },
+    'front-page': { p: '<w:spacing w:before="480" w:after="240"/><w:jc w:val="center"/>', r: '' },
+    'in-world': {
+      p: `${box}<w:ind w:left="720" w:right="720"/>`,
+      r: fonts(LOOK_FONTS[look].document),
+    },
+  };
+  return NAMED.map(
+    ({ name, label }) =>
+      `<w:style w:type="paragraph" w:customStyle="1" w:styleId="${wordStyleId(label)}"><w:name w:val="${label}"/><w:basedOn w:val="Normal"/><w:qFormat/>${
+        props[name].p ? `<w:pPr>${props[name].p}</w:pPr>` : ''
+      }${props[name].r ? `<w:rPr>${props[name].r}</w:rPr>` : ''}</w:style>`,
+  ).join('\n');
+};
+
+/** The headings a look draws: Plain's in a sans, Book's centred, Tome's in small capitals. */
+/** The size of each level of heading, in half points. */
+const SIZES = [40, 32, 28, 26, 24, 24];
+
+const headingStyle = (look: Look, level: number) => {
+  const sizes = look === 'plain' ? SIZES : [44, 34, 30, 26, 24, 24];
+  const centred =
+    (look === 'book' || look === 'tome') && level <= 2 ? '<w:jc w:val="center"/>' : '';
+  const weight = look === 'plain' || level > 2 ? '<w:b/>' : '';
+  const caps = look === 'tome' ? '<w:smallCaps/>' : '';
+  return `<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="${level === 1 ? 480 : 280}" w:after="120"/>${centred}<w:outlineLvl w:val="${level - 1}"/></w:pPr><w:rPr>${fonts(LOOK_FONTS[look].headings)}${weight}${caps}<w:sz w:val="${sizes[level - 1]}"/></w:rPr></w:style>`;
+};
+
+const stylesXml = (look: Look) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Georgia" w:hAnsi="Georgia" w:cs="Georgia"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="en-US"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="300" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
-<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>
-${[1, 2, 3, 4, 5, 6]
-  .map(
-    (level) =>
-      `<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="${level === 1 ? 480 : 280}" w:after="120"/><w:outlineLvl w:val="${level - 1}"/></w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:b/><w:sz w:val="${[40, 32, 28, 26, 24, 24][level - 1]}"/></w:rPr></w:style>`,
-  )
-  .join('\n')}
-<w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="120" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/><w:sz w:val="20"/></w:rPr></w:style>
+<w:docDefaults><w:rPrDefault><w:rPr>${fonts('Georgia')}<w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="en-US"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="300" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
+<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:rPr>${fonts('Georgia')}</w:rPr></w:style>
+${[1, 2, 3, 4, 5, 6].map((level) => headingStyle(look, level)).join('\n')}
+<w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="120" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr>${fonts('Courier New')}<w:sz w:val="20"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:i/></w:rPr></w:style>
+${namedStyles(look)}
 <w:style w:type="paragraph" w:styleId="FootnoteText"><w:name w:val="footnote text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="20"/></w:rPr></w:style>
 <w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>
 <w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style>
@@ -373,16 +532,15 @@ function numberingXml(lists: { ordered: boolean; start: number }[]): string {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/>${levels(false)}</w:abstractNum><w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="hybridMultilevel"/>${levels(true)}</w:abstractNum>${instances}</w:numbering>`;
 }
 
-/** The parts as the bytes of a .docx file. */
-export function toDocx(parts: Part[]): Uint8Array {
+/** The parts as the bytes of a .docx file, in the work's look (ADR 0553). */
+export function toDocx(parts: Part[], options: { look?: Look } = {}): Uint8Array {
+  const look = options.look ?? 'plain';
   const builder = new Builder();
   let base = 0;
   for (const part of parts) {
     if (part.kind === 'heading') {
       base = part.depth;
-      builder.body.push(
-        paragraph(run(part.text), `Heading${Math.min(Math.max(part.depth, 1), 6)}`),
-      );
+      builder.para(run(part.text), { style: `Heading${Math.min(Math.max(part.depth, 1), 6)}` });
     } else if (part.kind === 'picture') {
       builder.picture(part.mediaType, part.data);
     } else {
@@ -398,9 +556,9 @@ export function toDocx(parts: Part[]): Uint8Array {
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
     ),
     'word/document.xml': strToU8(
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${NS}><w:body>${builder.body.join('')}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`,
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${NS}><w:body>${builder.body.join('')}${section(1, builder.sections)}</w:body></w:document>`,
     ),
-    'word/styles.xml': strToU8(STYLES),
+    'word/styles.xml': strToU8(stylesXml(look)),
     'word/numbering.xml': strToU8(numberingXml(builder.numbers)),
     'word/footnotes.xml': strToU8(
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:footnotes ${NS}><w:footnote w:type="separator" w:id="0"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="1"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>${builder.footnotes.join('')}</w:footnotes>`,

@@ -188,7 +188,7 @@ def test_a_format_49_document_reads_as_unclassified() -> None:
             for key, record in document["information"].items()
         },
     }
-    read = rd.decode(older, files, format=50)
+    read = rd.decode(older, files, format=52)
     assert all(i.epistemic_kind is None for i in read.information.values())
 
 

@@ -6,7 +6,7 @@ import { exportControls } from './manuscript-export';
 import { moveControls } from './manuscript-move';
 import { renderWithMentions } from './mentions';
 import { numberedTitle, numberingOf } from './numbering';
-import { gatherNotes, notesInPlace } from './read-notes';
+import { gatherNotes, marginNotes, notesInPlace } from './read-notes';
 import { reviewAddress } from './review';
 import { sharedRead } from './shared-read';
 import { readingCount } from './word-count';
@@ -99,7 +99,7 @@ export async function compositionScreen(
   const status = node('p');
   status.setAttribute('role', 'status');
   const review = compositionReview(tenant, id);
-  const exporting = exportControls(tenant, id);
+  const exporting = exportControls(tenant, id, false, () => current.look ?? 'plain');
   host.replaceChildren(heading, nav, status, review, exporting);
   if (current.joined) {
     nav.replaceChildren(link('All drafts', `/?${new URLSearchParams({ tenant })}`));
@@ -176,7 +176,12 @@ export async function compositionScreen(
             (['edition', 'chapter'].includes(outline.kind) && !outline.joined
               ? await numberingOf(tenant, task.id)
               : null);
-          const heading = node('h2', numberedTitle(outline.name, numbers?.labels[task.id]));
+          // A Scene whose title isn't shown reads as part of the text around it; an empty mark
+          // keeps the place links and Contents land on (ADR 0552).
+          const heading =
+            outline.shows_title === false
+              ? node('span')
+              : node('h2', numberedTitle(outline.name, numbers?.labels[task.id]));
           heading.id = `element-${task.id}`;
           // How deep the part is below the work: a part below a part is set smaller.
           if (task.depth) heading.dataset.depth = String(task.depth);
@@ -268,6 +273,7 @@ export async function compositionScreen(
   const notes = gatherNotes(article);
   notesInPlace(article);
   const count = readingCount(article, passages, { tenant, id, scope: 'assembled' }, notes);
+  marginNotes(article);
   if (options.embedded) {
     // On a work's page Read starts with the text, as a book does; what else a reading offers
     // waits under it, quietly (RFC 0058's prototype).

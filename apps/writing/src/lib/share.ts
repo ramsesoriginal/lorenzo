@@ -35,31 +35,38 @@ export async function readWorkShare(
   root: string,
   book: string | null,
 ): Promise<WorkShare> {
-  const items = await readOutlineTexts(tenant, root);
+  // What the work holds and which manuscript speaks for it are read together, then its readers
+  // and who they are: each step waits only on what it needs.
+  const [items, info] = await Promise.all([
+    readOutlineTexts(tenant, root),
+    manuscriptOf(tenant, root),
+  ]);
   const passages = new Set(items.flatMap((i) => i.texts.flatMap((t) => t.passage_id ?? [])));
-  const info = await manuscriptOf(tenant, root);
-  const readers = info
-    ? await unwrap(
-        await client.GET('/tenants/{tenant_id}/information/{information_id}/audience', {
-          params: { path: { ...path(tenant), information_id: info } },
-        }),
-      )
-    : await unwrap(
-        await client.GET('/tenants/{tenant_id}/entities/{entity_id}/audience', {
-          params: { path: { ...path(tenant), entity_id: root } },
-        }),
-      );
-  const knowers = info
-    ? await unwrap(
-        await client.GET('/tenants/{tenant_id}/information/{information_id}/knowers', {
-          params: { path: { ...path(tenant), information_id: info } },
-        }),
-      )
-    : await unwrap(
-        await client.GET('/tenants/{tenant_id}/entities/{entity_id}/knowers', {
-          params: { path: { ...path(tenant), entity_id: root } },
-        }),
-      );
+  const [readers, knowers] = info
+    ? await Promise.all([
+        client
+          .GET('/tenants/{tenant_id}/information/{information_id}/audience', {
+            params: { path: { ...path(tenant), information_id: info } },
+          })
+          .then(unwrap),
+        client
+          .GET('/tenants/{tenant_id}/information/{information_id}/knowers', {
+            params: { path: { ...path(tenant), information_id: info } },
+          })
+          .then(unwrap),
+      ])
+    : await Promise.all([
+        client
+          .GET('/tenants/{tenant_id}/entities/{entity_id}/audience', {
+            params: { path: { ...path(tenant), entity_id: root } },
+          })
+          .then(unwrap),
+        client
+          .GET('/tenants/{tenant_id}/entities/{entity_id}/knowers', {
+            params: { path: { ...path(tenant), entity_id: root } },
+          })
+          .then(unwrap),
+      ]);
   const names = new Map<string, string>();
   for (const k of knowers) {
     const id = k.knower_entity_id ?? k.player_id;
@@ -265,12 +272,12 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className 
 };
 
 /** Share “title”: who reads the work. Resolves the readers chosen and saved, with who read each
- * part before, for Undo; or null. */
+ * part before, for Undo, and the names of everyone it offered; or null. */
 export function openShare(options: {
   tenant: string;
   title: string;
   share: WorkShare;
-}): Promise<{ readers: Readers; before: ReadersBefore } | null> {
+}): Promise<{ readers: Readers; before: ReadersBefore; names: Map<string, string> } | null> {
   const { tenant, share } = options;
   return new Promise((resolve) => {
     const dialog = el('dialog', '', 'share-dialog');
@@ -282,6 +289,7 @@ export function openShare(options: {
     who.append(el('legend', 'Who can read it'));
     let choice = choiceOf(share.readers);
     const chosen = new Set([...share.readers.entity_ids, ...share.readers.player_ids]);
+    const names = new Map(share.names);
     const kinds = new Map<string, 'entity' | 'player'>([
       ...share.readers.entity_ids.map((id) => [id, 'entity'] as const),
       ...share.readers.player_ids.map((id) => [id, 'player'] as const),
@@ -352,6 +360,7 @@ export function openShare(options: {
         list.replaceChildren();
         for (const person of [...kept, ...all]) {
           kinds.set(person.id, person.kind);
+          names.set(person.id, person.name);
           list.append(
             candidateRow(person, chosen.has(person.id), (on) =>
               on ? chosen.add(person.id) : chosen.delete(person.id),
@@ -370,7 +379,8 @@ export function openShare(options: {
         label.hidden = !label.textContent?.toLowerCase().includes(term);
     });
 
-    let answer: { readers: Readers; before: ReadersBefore } | null = null;
+    let answer: { readers: Readers; before: ReadersBefore; names: Map<string, string> } | null =
+      null;
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       const next: Readers =
@@ -389,7 +399,7 @@ export function openShare(options: {
       status.textContent = 'Saving…';
       void applyReaders(tenant, share.entries, next)
         .then((before) => {
-          answer = { readers: next, before };
+          answer = { readers: next, before, names };
           closeDialog(dialog);
         })
         .catch((error) => {
