@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { caretInSource, segmentsOf } from '../src/segments';
+import { caretInSource, placeInSource, segmentsOf } from '../src/segments';
 
 it('gives each top-level block its characters, blank lines left out', () => {
   const source = 'One\nline.\n\n- a\n- b\n\n[^1]: Note.';
@@ -33,4 +33,19 @@ it('finds the inside of a class block of one class', () => {
   // Two classes are not a style.
   expect(both?.wrap).toBeUndefined();
   expect(segs[0]?.wrap).toBeUndefined();
+});
+
+it('finds a place in the rendered text in the source, stepping over markup', () => {
+  const source = 'A **bold** word, [a link](https://x.y/z) and `code`.';
+  // Up to "bold": before its closing markup.
+  expect(source.slice(0, placeInSource(source, 'A bold'))).toBe('A **bold');
+  expect(source.slice(0, placeInSource(source, 'A bold w'))).toBe('A **bold** w');
+  expect(source.slice(0, placeInSource(source, 'A bold word, a link and'))).toBe(
+    'A **bold** word, [a link](https://x.y/z) and',
+  );
+  // A list's markers and line breaks.
+  const list = '- one\n- two *it*';
+  expect(list.slice(0, placeInSource(list, '\none\ntwo i'))).toBe('- one\n- two *i');
+  // Text the source does not have leaves the place where it was.
+  expect(placeInSource('Plain.', 'Pl§')).toBe(2);
 });
