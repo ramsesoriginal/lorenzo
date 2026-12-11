@@ -5,6 +5,7 @@ import { client, fetchAllPages, unwrap } from './api';
 import { isAuthConfigured, isAuthenticated, login, logout } from './auth';
 import { message } from './dom';
 import { currentTenant, rememberTenant } from './lastTenant';
+import { type PlayedCharacter, playedCharacters } from './played-characters';
 import { calendarReads, readScope } from './read-cache';
 import { appRegistry } from './registry';
 
@@ -42,6 +43,8 @@ export type Session = {
   canCreateEntries: boolean;
   canOrderEvents: boolean;
   canReadEventOrder: boolean;
+  /** The characters the viewer plays here, from the `/me` already read (ADR 0548). */
+  characters: PlayedCharacter[];
 };
 type Shell = NonNullable<ReturnType<typeof bindShell>>;
 
@@ -169,6 +172,7 @@ export async function start(): Promise<Session | null> {
       canCreateEntries: true,
       canOrderEvents,
       canReadEventOrder,
+      characters: playedCharacters(viewer.players, tenant.id),
     };
   } catch (e) {
     calendarReads.clear();
