@@ -45,10 +45,11 @@ from lorenzo_api.repository_content import (
     SelectResultData,
     SelectStepData,
     StatValue,
+    VerdictData,
 )
 from lorenzo_api.roles import DEFINITION_ROLES, GROUP_ROLES
 
-FORMAT = 52
+FORMAT = 55
 _DEFINITION_ROLES = frozenset(DEFINITION_ROLES)
 _GROUP_ROLES = frozenset(GROUP_ROLES)
 
@@ -373,6 +374,7 @@ _INFORMATION = _dataclass(
         "type": _PLAIN,
         "is_public": _PLAIN,
         "order": _PLAIN,
+        "epistemic_kind": _PLAIN,
     },
 )
 
@@ -543,6 +545,19 @@ _CONTENT = _dataclass(
         "information": _id_map(_INFORMATION),
         "payloads": _id_map(_PAYLOAD),
         "knowledge": _pairs(_ID, _ID),
+        "knowledge_confidence": _keyed(_PLAIN),
+        "information_verdicts": _id_map(
+            _dataclass(
+                VerdictData,
+                {
+                    "claim_information_id": _ID,
+                    "evidence_information_id": _ID,
+                    "verdict": _PLAIN,
+                    "supersedes_verdict_id": _optional(_ID),
+                },
+            )
+        ),
+        "information_derivations": _pairs(_ID, _ID),
         "calendar_periods": _id_map(
             _record(
                 {
@@ -1035,6 +1050,24 @@ def _read_v51(document: Document, files: Mapping[str, bytes]) -> Content:
 
 
 def _read_v52(document: Document, files: Mapping[str, bytes]) -> Content:
+    # Before format 53 information had no kind (ADR 0547): every row is unclassified.
+    information = {
+        key: {"epistemic_kind": None, **record} for key, record in document["information"].items()
+    }
+    return _read_v53({**document, "information": information}, files)
+
+
+def _read_v53(document: Document, files: Mapping[str, bytes]) -> Content:
+    # Before format 54 no knower stated a confidence (ADR 0548).
+    return _read_v54({**document, "knowledge_confidence": []}, files)
+
+
+def _read_v54(document: Document, files: Mapping[str, bytes]) -> Content:
+    # Before format 55 there were no verdicts or derivations (ADR 0549).
+    return _read_v55({**document, "information_verdicts": {}, "information_derivations": []}, files)
+
+
+def _read_v55(document: Document, files: Mapping[str, bytes]) -> Content:
     content: Content = _CONTENT.decode(document, dict(files))
     return content
 
@@ -1094,6 +1127,9 @@ READERS: dict[int, Callable[[Document, Mapping[str, bytes]], Content]] = {
     50: _read_v50,
     51: _read_v51,
     52: _read_v52,
+    53: _read_v53,
+    54: _read_v54,
+    55: _read_v55,
 }
 
 
