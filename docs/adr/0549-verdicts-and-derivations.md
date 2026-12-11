@@ -73,7 +73,7 @@ Further rules:
 
 The apps show and edit these links in the same collapsed "Kind and certainty" section as the kind and confidence ([ADR 0548](0548-a-knowers-confidence.md), addendum of 2026-12-11).
 
-- **Reading.** When the section is opened, one `GET …/links` gives the outcome for this reader ("Unresolved", "Confirmed", "Refuted", "Partly true", "Moot", "Contested") and the verdicts and retellings the reader can see, each naming the other note and its entry. Nothing is read before the section is opened.
+- **Reading.** When the section is opened, one `GET …/links` gives the outcome for this reader ("Unresolved", "Confirmed", "Refuted", "Partly true", "Moot", "Contested") and the verdicts and retellings the reader can see, each naming the other note by its title. Nothing is read before the section is opened.
 - **Writing.** The controls to add or remove a link appear only where the app already lets the reader edit the note, since that is the edit gate the routes check first. The API still decides; a refusal is shown as a message and changes nothing.
 - **Choosing the other note.** A picker offers the notes on the same entry, then the library-wide list newest first, narrowed by kind. There is no title search; one would need its own API change.
 - **Superseding.** When the reader can see a verdict on the claim, adding one replaces it: the new verdict supersedes the head, as the route requires.
