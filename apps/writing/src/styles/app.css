@@ -244,6 +244,26 @@
   }
 }
 
+/* "This is…": the entries found, each a line with its kind's icon, its name and its kind. */
+.link-picks {
+  max-height: 16rem;
+  overflow: auto;
+}
+
+.link-pick {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--target-min);
+  justify-content: flex-start;
+  text-align: start;
+}
+
+.link-pick .grow {
+  flex: 1;
+}
+
 .share-names {
   max-height: 16rem;
   overflow: auto;
@@ -298,7 +318,19 @@
   list-style: none;
 }
 
+/* A part and its ⋯, which shows on the row under the pointer or with the focus (the rail's). */
+.work-parts > li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.work-parts > li:not(:hover, :focus-within) > .work-part-more {
+  opacity: 0;
+}
+
 .work-part {
+  flex: 1;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -316,6 +348,32 @@
 
 .work-part:hover {
   background: var(--fill-soft);
+}
+
+.work-part[data-dragging] {
+  opacity: 0.5;
+}
+
+/* Where a part dragged among the others would go: a line above or below the row. */
+.work-part[data-drop] {
+  position: relative;
+}
+
+.work-part[data-drop]::before {
+  position: absolute;
+  inset-inline: 0;
+  height: 0;
+  border-top: 2px solid var(--focus-ring);
+  content: "";
+  pointer-events: none;
+}
+
+.work-part[data-drop="before"]::before {
+  top: calc(-1 * var(--space-1) - 1px);
+}
+
+.work-part[data-drop="after"]::before {
+  bottom: calc(-1 * var(--space-1) - 1px);
 }
 
 .work-part .n,
@@ -421,6 +479,43 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* Which text a Scene used again is told with (ADR 0552): three choices, each with its line. */
+.place-text {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.place-text legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+  font-weight: 600;
+}
+
+.place-text-option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-2);
+  align-items: start;
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  cursor: pointer;
+}
+
+.place-text-option:has(input:checked) {
+  border-color: var(--border-strong);
+}
+
+.place-text-option > span {
+  display: grid;
+  gap: 2px;
+}
+
+.place-text-option input {
+  margin-top: 0.2rem;
 }
 
 /* Fields as wide as they need, not the whole column (the brand's forms). */
@@ -667,7 +762,7 @@
   box-shadow: none;
 }
 
-.work-text :is([data-payload] > div, [data-passage-payload]) > .field-label {
+.work-text :is([data-payload] > div, [data-passage-payload], [data-scene-payload]) > .field-label {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -891,6 +986,202 @@
 .work-text [data-grip]:hover {
   background: var(--fill-soft);
   color: var(--text-primary);
+}
+
+.work-text [data-grip]:active {
+  cursor: grabbing;
+}
+
+/* A grip dragged: its part fades, and a line before or after a part, or a paragraph, marks
+   where the drop puts it (the prototype's). */
+.work-text [data-payload][data-dragging] {
+  opacity: 0.5;
+}
+
+.work-text :is([data-payload], .ls-block, .work-scene, .work-passage)[data-drop] {
+  position: relative;
+}
+
+.work-text .work-scene[data-dragging] {
+  opacity: 0.5;
+}
+
+.work-text :is([data-payload], .ls-block, .work-scene, .work-passage)[data-drop]::before {
+  position: absolute;
+  inset-inline: 0;
+  height: 0;
+  border-top: 2px solid var(--focus-ring);
+  content: "";
+  pointer-events: none;
+}
+
+.work-text :is([data-payload], .work-scene, .work-passage)[data-drop="before"]::before {
+  top: calc(-1 * var(--space-2));
+}
+
+.work-text :is([data-payload], .work-scene, .work-passage)[data-drop="after"]::before {
+  bottom: calc(-1 * var(--space-2));
+}
+
+.work-text .ls-block[data-drop="before"]::before {
+  top: calc(-1 * var(--space-2) + 1px);
+}
+
+.work-text .ls-block[data-drop="after"]::before {
+  bottom: calc(-1 * var(--space-2) - 1px);
+}
+
+/* The blocks a Chapter or a Scene is being made of, while it is named: marked, with no scrim
+   over them, and the question at the top, out of their way. */
+.work-text [data-payload][data-making] {
+  border-radius: var(--radius-control);
+  background: var(--surface-selected);
+  outline: 2px solid var(--action);
+  outline-offset: var(--space-1);
+}
+
+dialog.ask-marked {
+  margin-block-start: var(--space-6);
+}
+
+dialog.ask-marked::backdrop {
+  background: transparent;
+}
+
+/* A telling written in its Scene's text: a hatched rule on the left, with an icon and a word (the
+   prototype's shared line). */
+.work-shared {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+  margin: 0 0 var(--space-2);
+  padding-inline-start: var(--space-2h);
+  background:
+    repeating-linear-gradient(135deg, var(--border-strong) 0 2px, transparent 2px 5px) left / 4px
+    100% no-repeat;
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+}
+
+/* A Scene in the text (ADR 0552): its words in full, among the blocks around it, set apart by a
+   rule on its left (hatched when it shares its Scene's text, the prototype's shared line) and a
+   quiet note that says so in words, in the right margin where the page has room and above the
+   text elsewhere. Its grip stands in the left gutter, as a block's does. */
+.work-scene {
+  position: relative;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.work-scene::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * var(--space-3));
+  width: 4px;
+  border-left: 1px solid var(--border-strong);
+  content: "";
+}
+
+.work-scene[data-shared]::before {
+  border-left: 0;
+  background: repeating-linear-gradient(135deg, var(--border-strong) 0 2px, transparent 2px 5px);
+}
+
+.work-scene-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.work-scene-grip {
+  position: absolute;
+  top: 0;
+  inset-inline-end: calc(100% + var(--space-4));
+  min-width: var(--target-min);
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: grab;
+}
+
+@media (hover: hover) and (min-width: 721px) {
+  .work-scene:not(:hover, :focus-within) .work-scene-grip:not(:focus-visible) {
+    opacity: 0;
+  }
+}
+
+.work-scene-grip:hover {
+  background: var(--fill-soft);
+  color: var(--text-primary);
+}
+
+.scene-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 1.5rem;
+  max-width: 10rem;
+  padding: 1px var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+
+.scene-mark:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.scene-mark .icon {
+  flex: none;
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+.scene-mark .what {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-scene-title {
+  margin: 0;
+  font-size: var(--fs-reading);
+}
+
+.work-scene-passage {
+  padding-inline-start: var(--space-2);
+  border-left: 2px dashed var(--border-strong);
+}
+
+@container sheet (min-width: 66rem) {
+  .work-frame:not(:has(.side-drawer[data-docked="true"][data-open="true"])) .scene-mark {
+    position: absolute;
+    top: 2px;
+    left: calc(100% + var(--space-4));
+  }
+}
+
+/* On a phone the grip stands beside the note, above the text, and the rule closer in. */
+@media (max-width: 720px) {
+  .work-scene {
+    padding-inline-start: var(--space-3);
+  }
+
+  .work-scene::before {
+    left: 0;
+  }
+
+  .work-scene-grip {
+    position: static;
+  }
 }
 
 /* Add, quiet, under the text. */
@@ -1293,6 +1584,299 @@ details.card > summary {
   }
 }
 
+/* Looks (ADR 0553): how Read and print show an Edition, or a Chapter or Scene that stands alone.
+   Each has one flat paper tone and one ink, at least 4.5:1, no texture, never a blackletter body.
+   Write takes a look's measure and type only; its paper and ornaments are Read's and print's. */
+/* The type an in-world document is set in (ADR 0553): the interface's in Plain, the reading type
+   in Book and Tome, a typewriter's in Scroll. */
+:root {
+  --font-document: var(--font-ui);
+}
+
+.work[data-look="book"] {
+  --measure: 42.5rem;
+  --font-document: var(--font-display);
+}
+
+.work[data-look="tome"] {
+  --measure: 40rem;
+  --font-document: var(--font-display);
+}
+
+.work[data-look="scroll"] {
+  --measure: 47.5rem;
+  --font-document: var(--font-mono);
+}
+
+.work[data-look="tome"] .work-text .ls-editor,
+.work[data-mode="read"][data-look="tome"] .work-body > article.ls-content {
+  font-variant-numeric: oldstyle-nums;
+  font-variant-ligatures: common-ligatures discretionary-ligatures;
+}
+
+/* The papers are the brand's warm surface, lighter for Book and Scroll, and its inks; each turns
+   with the theme, as the tokens do. */
+.work[data-mode="read"]:is([data-look="book"], [data-look="tome"], [data-look="scroll"]) {
+  --look-paper: color-mix(in srgb, var(--surface-warm) 50%, var(--surface-canvas));
+  --look-ink: var(--text-primary);
+  --look-quiet: var(--text-secondary);
+  --look-rule: var(--border-strong);
+}
+
+.work[data-mode="read"][data-look="tome"] {
+  --look-paper: var(--surface-warm);
+  --look-rule: var(--canonical);
+}
+
+.work[data-mode="read"]:is([data-look="book"], [data-look="tome"], [data-look="scroll"])
+  .work-body {
+  background: var(--look-paper);
+  color: var(--look-ink);
+}
+
+.work[data-mode="read"]:is([data-look="book"], [data-look="tome"], [data-look="scroll"])
+  :is(.read-tools, .read-notes, .caption) {
+  color: var(--look-quiet);
+}
+
+/* Book: a title page, centred headings, a drop capital at the start of each chapter. */
+.work[data-mode="read"][data-look="book"] .work-body > h1 {
+  display: flex;
+  min-height: 50vh;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: var(--space-7);
+  text-align: center;
+  font-size: calc(var(--fs-title) * 1.4);
+}
+
+.work[data-mode="read"][data-look="book"] :where(article.ls-content) > h2 {
+  text-align: center;
+}
+
+.work[data-mode="read"]:is([data-look="book"], [data-look="tome"])
+  :where(article.ls-content)
+  > :is(section:first-child, h2 + section)
+  > p:first-of-type::first-letter {
+  float: left;
+  margin: 0.08em 0.08em 0 0;
+  font-size: 3.4em;
+  line-height: 0.8;
+}
+
+/* Tome: small capitals, headings between rules with an ornament, notes in the margin. */
+.work[data-mode="read"][data-look="tome"] :is(.work-body > h1, :where(article.ls-content) > h2) {
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.06em;
+  text-align: center;
+}
+
+.work[data-mode="read"][data-look="tome"] :where(article.ls-content) > h2 {
+  padding-block: var(--space-3);
+  border-block: 1px solid var(--look-rule);
+}
+
+.work[data-mode="read"][data-look="tome"] :where(article.ls-content) > h2::after {
+  content: "❦";
+  display: block;
+  margin-top: var(--space-1);
+  font-variant-caps: normal;
+  font-size: 0.6em;
+  color: var(--look-quiet);
+}
+
+.read-margin-note {
+  display: none;
+}
+
+/* The margin is there when the reading column has room for it beside the measure. */
+.work[data-mode="read"][data-look="tome"] .work-main {
+  container: reading / inline-size;
+}
+
+@container reading (min-width: 64rem) {
+  .work[data-mode="read"][data-look="tome"] .work-body {
+    max-width: calc(var(--measure) + 2 * var(--gutter) + 15rem);
+    padding-right: calc(var(--gutter) + 15rem);
+  }
+
+  .work[data-mode="read"][data-look="tome"] .read-margin-note {
+    display: block;
+    float: right;
+    clear: right;
+    width: 13rem;
+    margin: 0 -15rem var(--space-2) 0;
+    font-size: var(--fs-meta);
+    line-height: 1.45;
+    color: var(--look-quiet);
+  }
+
+  .work[data-mode="read"][data-look="tome"] .read-notes {
+    display: none;
+  }
+}
+
+/* Scroll: one long column; a chapter follows the one before under a small mark. */
+.work[data-mode="read"][data-look="scroll"] :where(article.ls-content) > h2 {
+  margin-top: var(--space-6);
+  font-size: var(--fs-heading);
+  text-align: center;
+}
+
+.work[data-mode="read"][data-look="scroll"] :where(article.ls-content) > h2::before {
+  content: "⁂";
+  display: block;
+  margin-bottom: var(--space-3);
+  color: var(--look-quiet);
+}
+
+@media print {
+  .work[data-mode="read"]:is([data-look="book"], [data-look="tome"], [data-look="scroll"])
+    .work-body {
+    background: var(--look-paper);
+    color: var(--look-ink);
+    print-color-adjust: exact;
+  }
+
+  .work[data-mode="read"]:is([data-look="book"], [data-look="tome"], [data-look="scroll"])
+    .work-body
+    .ls-content {
+    background: transparent;
+    color: inherit;
+  }
+
+  .work[data-look="book"] .work-body > h1 {
+    min-height: 90vh;
+    break-after: page;
+  }
+
+  .work[data-look="scroll"] .work-body .ls-content > h2:not(:first-child) {
+    break-before: auto;
+  }
+}
+
+/* The Look sheet: each look a choice with a small page and one sentence (ADR 0553). */
+.look-sheet {
+  width: min(40rem, calc(100vw - 2 * var(--space-4)));
+}
+
+.look-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: var(--space-2);
+}
+
+.look-choice {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: start;
+  gap: var(--space-2);
+  min-height: var(--target-min);
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.look-choice:has(input:checked) {
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
+}
+
+.look-choice:has(input:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.look-words {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+}
+
+.look-words strong {
+  font-size: var(--fs-body);
+  color: var(--text-primary);
+}
+
+/* A page in miniature: its paper, a title, a rule, three lines and a note. */
+.look-preview {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  width: 3.5rem;
+  height: 4.5rem;
+  padding: 6px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-canvas);
+}
+
+.look-preview > span {
+  display: block;
+  height: 3px;
+  background: var(--text-secondary);
+}
+
+.look-preview .look-title {
+  width: 60%;
+  height: 5px;
+  background: var(--text-primary);
+}
+
+.look-preview .look-rule,
+.look-preview .look-note {
+  visibility: hidden;
+}
+
+.look-preview .look-note {
+  width: 40%;
+  height: 2px;
+}
+
+.look-preview:is([data-look="book"], [data-look="tome"], [data-look="scroll"]) {
+  background: color-mix(in srgb, var(--surface-warm) 50%, var(--surface-canvas));
+}
+
+.look-preview:is([data-look="book"], [data-look="tome"], [data-look="scroll"]) .look-title {
+  background: var(--text-primary);
+}
+
+.look-preview[data-look="book"] .look-title {
+  justify-self: center;
+  margin-bottom: 6px;
+}
+
+.look-preview[data-look="tome"] {
+  background: var(--surface-warm);
+}
+
+.look-preview[data-look="tome"] .look-title {
+  justify-self: center;
+}
+
+.look-preview[data-look="tome"] .look-rule {
+  visibility: visible;
+  height: 1px;
+}
+
+.look-preview[data-look="tome"] > .look-line {
+  width: 70%;
+}
+
+.look-preview[data-look="tome"] .look-note {
+  visibility: visible;
+  justify-self: end;
+  margin-top: -14px;
+  width: 22%;
+}
+
+.look-preview[data-look="scroll"] .look-title {
+  width: 30%;
+  justify-self: center;
+}
+
 /* Home: one centred column (the prototype's shelf). */
 .shelf {
   box-sizing: border-box;
@@ -1514,8 +2098,190 @@ details.card > summary {
   margin-top: var(--space-3);
 }
 
+/* The card of a Scene in the text (ADR 0552): what it is about, then what is done to it. */
+.scene-card-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-1) var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+.scene-card-facts dt {
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+}
+
+.scene-card-facts dd {
+  margin: 0;
+}
+
+.scene-card-entry {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.scene-card-entry:hover {
+  text-decoration-color: currentcolor;
+}
+
+.scene-card-title {
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.scene-card-more {
+  display: grid;
+  justify-items: start;
+  margin-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--space-1);
+}
+
+.scene-card .btn .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.scene-card-danger {
+  color: var(--danger);
+}
+
 .entry-dialog-actions kbd {
   margin-inline-start: var(--space-1);
   color: var(--text-tertiary);
   font-size: var(--fs-micro);
+}
+
+/* Named styles (ADR 0553). In the editor a styled block keeps the editor's ink on white and only
+   carries its name, quietly, at its top left; Read and print draw it, in every look. */
+.ls-semilive-blocks .ls-block[data-style]::before {
+  content: attr(data-style);
+  display: block;
+  margin-bottom: var(--space-1);
+  font-family: var(--font-ui);
+  font-size: var(--fs-meta);
+  font-style: normal;
+  color: var(--text-tertiary);
+}
+
+article.ls-content :is(.epigraph, .pull-quote, .notice, .in-world) > :first-child {
+  margin-top: 0;
+}
+
+article.ls-content :is(.epigraph, .pull-quote, .notice, .in-world) > :last-child {
+  margin-bottom: 0;
+}
+
+/* Epigraph: narrower, set to the right, italic; its last paragraph, after another, is who said it. */
+article.ls-content .epigraph {
+  width: min(100%, 26rem);
+  margin: var(--space-5) 0 var(--space-6) auto;
+  font-style: italic;
+}
+
+article.ls-content .epigraph > p:last-child:not(:first-child) {
+  margin-top: var(--space-2);
+  font-style: normal;
+  font-variant-caps: small-caps;
+  text-align: right;
+}
+
+/* Pull-quote: larger, between rules; beside the text where the column has room for it. */
+article.ls-content .pull-quote {
+  margin: var(--space-5) 0;
+  padding-block: var(--space-3);
+  border-block: 1px solid var(--look-rule, var(--border-strong));
+  font-size: 1.3em;
+  line-height: 1.35;
+  text-align: center;
+}
+
+@media (min-width: 721px) {
+  .work:not([data-look="tome"]) article.ls-content .pull-quote {
+    float: right;
+    width: 42%;
+    margin: var(--space-1) 0 var(--space-4) var(--space-5);
+    text-align: start;
+  }
+
+  /* Two columns: its paragraphs in two columns; one below the breakpoint. */
+  article.ls-content .two-columns {
+    column-count: 2;
+    column-gap: var(--space-6);
+  }
+}
+
+article.ls-content .two-columns > * {
+  break-inside: avoid-column;
+}
+
+article.ls-content .two-columns > :first-child {
+  margin-top: 0;
+}
+
+/* Notice box: small type, ruled all round. */
+article.ls-content .notice {
+  margin: var(--space-5) 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--look-rule, var(--border-strong));
+  font-size: 0.875em;
+  line-height: 1.5;
+}
+
+/* Front page: a page of its own before the text, centred, with space above. */
+article.ls-content .front-page {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 60vh;
+  padding-top: var(--space-7);
+  text-align: center;
+}
+
+article.ls-content .front-page :is(h1, h2, h3) {
+  margin-bottom: var(--space-3);
+  font-size: var(--fs-title);
+  font-weight: 400;
+}
+
+/* In-world document: a sheet the characters hold, narrower and ruled round, in the look's document
+   type, with its own notes at its foot. */
+article.ls-content .in-world {
+  width: min(100%, 34rem);
+  margin: var(--space-6) auto;
+  padding: var(--space-5);
+  border: 1px solid var(--look-rule, var(--border-strong));
+  background: var(--surface-default);
+  font-family: var(--font-document);
+}
+
+.work:is([data-look="book"], [data-look="tome"], [data-look="scroll"])
+  article.ls-content
+  .in-world {
+  background: color-mix(in srgb, var(--look-paper) 55%, var(--surface-canvas));
+}
+
+article.ls-content .in-world-notes {
+  margin: var(--space-4) 0 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--look-rule, var(--border-strong));
+  font-size: var(--fs-meta);
+}
+
+@media print {
+  article.ls-content .front-page {
+    min-height: 90vh;
+    break-after: page;
+  }
+
+  article.ls-content :is(.notice, .in-world, .pull-quote, .epigraph) {
+    break-inside: avoid;
+  }
 }
