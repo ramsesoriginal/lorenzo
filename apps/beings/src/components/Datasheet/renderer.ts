@@ -9,9 +9,11 @@ import { getOwned } from '../../lib/being';
 import { type Renderer, showDescriptions } from '../../lib/descriptions';
 import { errorMessage } from '../../lib/errorMessage';
 import { type Information, listInformation } from '../../lib/information';
+import { readCertainty } from '../../lib/readCertainty';
 import { getSheet } from '../../lib/sheet';
 import { say } from '../../lib/statusLine';
 import { requiredIn } from '../../lib/template';
+import type { ViewerCharacter } from '../../lib/viewerCharacters';
 import { weaponTable } from '../../lib/weapons';
 import type { StatBandVocabulary } from '../StatBand/renderer';
 
@@ -21,6 +23,8 @@ export type DatasheetOptions = {
   tenantId: string;
   renderer: Renderer;
   vocabulary: () => StatBandVocabulary;
+  // The characters the viewer plays, for how sure each that knows a note is (ADR 0548).
+  characters?: () => Promise<readonly ViewerCharacter[]>;
 };
 
 export type RenderedDatasheet = {
@@ -87,7 +91,11 @@ export function renderDatasheet(options: DatasheetOptions): RenderedDatasheet {
   }
 
   /** An ability or a note: its title and who may read it, its text and who wrote it. */
-  function noteElement(info: Information, beingId: string): HTMLElement {
+  function noteElement(
+    info: Information,
+    beingId: string,
+    characters: readonly ViewerCharacter[] | null,
+  ): HTMLElement {
     const box = document.createElement('div');
     const side = document.createElement('div');
     const title = document.createElement('strong');
@@ -125,6 +133,11 @@ export function renderDatasheet(options: DatasheetOptions): RenderedDatasheet {
       text.after(author);
     }
 
+    // A note (not an ability) gets its kind and certainty as read, after the text (ADR 0548).
+    const certainty = characters ? readCertainty(tenantId, info, characters, beingId) : null;
+
+    if (certainty) box.append(certainty);
+
     return box;
   }
 
@@ -152,9 +165,10 @@ export function renderDatasheet(options: DatasheetOptions): RenderedDatasheet {
       say(status, '');
 
       try {
-        const [sheet, notesAbout] = await Promise.all([
+        const [sheet, notesAbout, characters] = await Promise.all([
           getSheet(tenantId, entityId),
           listInformation(tenantId, entityId, ['note']),
+          options.characters?.() ?? Promise.resolve([]),
         ]);
 
         if (mine !== turn) return;
@@ -186,7 +200,10 @@ export function renderDatasheet(options: DatasheetOptions): RenderedDatasheet {
 
         const all = [...sheet.abilities, ...notesAbout];
 
-        noteList.replaceChildren(...all.map((info) => noteElement(info, entityId)));
+        noteList.replaceChildren(
+          ...sheet.abilities.map((info) => noteElement(info, entityId, null)),
+          ...notesAbout.map((info) => noteElement(info, entityId, characters)),
+        );
         notes.hidden = all.length === 0;
       } catch (error) {
         if (mine === turn) say(status, `Couldn't load the datasheet: ${errorMessage(error)}`, true);

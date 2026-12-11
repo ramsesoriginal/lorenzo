@@ -14,6 +14,7 @@ import { askDelete } from './delete-dialog';
 import type { Hit } from './find-in-work';
 import { findPlace } from './find-place';
 import { describeFocus, type FocusPlace, keepFocus, restore } from './focus-place';
+import { askLook, type Look, lookLabel, setLook } from './look-sheet';
 import { mentionCards } from './mentions';
 import { outlineRail, type Rail } from './outline-rail';
 import { hasOutline, pathToTop } from './outline-tree';
@@ -22,6 +23,7 @@ import { choosePart, composeAs, type PartKind, placePart } from './place-part';
 import { reviewAddress } from './review';
 import { settingsPlace } from './settings-place';
 import { choiceOf, openShare, readWorkShare, restoreReaders, type WorkShare } from './share';
+import { readersInWords } from './share-words';
 import { rememberWork, takeFresh } from './shelf-list';
 import { readWorkTexts, type TextChange, writeTexts } from './work-texts';
 
@@ -81,6 +83,8 @@ export type PageHooks = {
   adds(at?: { after: string | null; caret?: number }): MenuItem[];
   /** The parts below this one, to list under its text, or null when it has none. */
   parts(): HTMLElement | null;
+  /** The work's look, which a Word export takes its typefaces from (ADR 0553). */
+  look(): Look;
 };
 
 export type MountPart = (
@@ -183,6 +187,9 @@ export async function workPage(
   // A name in the text opens its entry's card, in Write and in Read (ADR 0536).
   mentionCards(tenant, work.id);
   frame.dataset.mode = mode;
+  // How Read and print show the work, and the type and measure Write takes from it (ADR 0553).
+  let look: Look = work.look ?? 'plain';
+  frame.dataset.look = look;
   const railBox = el('div', '', 'work-rail');
   railBox.id = 'work-rail';
   const scrim = el('div', '', 'work-scrim');
@@ -249,12 +256,16 @@ export async function workPage(
     shareButton.title = `Share: ${words}`;
   };
   drawShare('Share', false);
-  let shareRead: Promise<WorkShare> | null = null;
+  // Only the latest read draws: one begun earlier and answered later never says older readers.
+  let shareDrawn = 0;
+  const drawReaders = (readers: WorkShare['readers'], words: string) =>
+    drawShare(words, readers.is_public || choiceOf(readers) !== 'staff');
   const readShare = () => {
-    shareRead = readWorkShare(tenant, work.id, book?.id ?? null);
+    const turn = ++shareDrawn;
+    const shareRead = readWorkShare(tenant, work.id, book?.id ?? null);
     void shareRead
-      .then((s) => drawShare(s.words, s.readers.is_public || choiceOf(s.readers) !== 'staff'))
-      .catch(() => drawShare('Share', false));
+      .then((s) => turn === shareDrawn && drawReaders(s.readers, s.words))
+      .catch(() => turn === shareDrawn && drawShare('Share', false));
     return shareRead;
   };
   void readShare();
@@ -264,7 +275,11 @@ export async function workPage(
       const current = await readShare();
       const saved = await openShare({ tenant, title: book?.name ?? work.name, share: current });
       if (saved) {
-        const now = await readShare();
+        // The head says the readers just saved at once; the read after it only confirms them.
+        const words = readersInWords(saved.readers, saved.names);
+        shareDrawn++;
+        drawReaders(saved.readers, words);
+        void readShare();
         const choice = choiceOf(saved.readers);
         // One step of the page's history, with Undo (ADR 0540), said as the prototype says it.
         done(
@@ -272,9 +287,12 @@ export async function workPage(
             ? 'Only GMs and Authors can read it'
             : choice === 'everyone'
               ? 'Shared with everyone in this library'
-              : `Shared with ${now.words}`,
+              : `Shared with ${words}`,
           async () => {
             await restoreReaders(tenant, saved.before);
+            // Back to the readers it had when Share opened, said at once, then read again.
+            shareDrawn++;
+            drawReaders(current.readers, current.words);
             await readShare();
           },
         );
@@ -337,7 +355,13 @@ export async function workPage(
     frame.dataset.mode = away ? 'place' : mode;
   };
 
-  const loadRail = async () => {
+  // The rail's first read, which says what each part is: what the ⋯ menu offers waits for it.
+  let railRead: Promise<void> = Promise.resolve();
+  const loadRail = () => {
+    railRead = readRail();
+    return railRead;
+  };
+  const readRail = async () => {
     if (!structured) return;
     const next = await outlineRail(tenant, work, node, {
       open: (id, focus) =>
@@ -527,10 +551,16 @@ export async function workPage(
    * so the last one asked for is the one left; the old part is inert until the new one replaces it.
    */
   let drawing: Promise<void> = Promise.resolve();
-  const draw = () => {
-    const next = drawing.then(drawNow, drawNow);
+  let asked = 0;
+  const draw = (): Promise<void> => {
+    const ticket = ++asked;
+    // A draw waiting its turn draws the page as it is when its turn comes: one asked for after it
+    // would draw the same page again over the reader, so only the last one waiting draws, and the
+    // others are done when it is.
+    const run = () => (ticket === asked ? drawNow() : undefined);
+    const next = drawing.then(run, run);
     drawing = next.catch(() => {});
-    return next;
+    return next.then(() => (ticket === asked ? undefined : drawing));
   };
   const drawNow = async () => {
     // Only what is there now goes inert: the new part may show before its draw is done.
@@ -563,6 +593,7 @@ export async function workPage(
       done: (title, undo, focus) => done(title, undo, focus),
       step: (step) => record(step),
       history: steps,
+      look: () => look,
       renamed: (name) =>
         void (async () => {
           // The new name everywhere it is shown: the crumb, the rail, Home, and "Back to" in a
@@ -752,6 +783,12 @@ export async function workPage(
         keys: `${mod()} ⇧ F`,
         keywords: ['focus', 'distraction', 'full screen', 'table'],
         run: toggleFocus,
+      },
+      {
+        id: 'writing.look',
+        name: 'Look',
+        keywords: ['look', 'style', 'book', 'tome', 'scroll', 'theme', 'appearance'],
+        run: () => void chooseLook(),
       },
       {
         id: 'writing.print',
@@ -1100,6 +1137,24 @@ export async function workPage(
   };
   document.addEventListener('keydown', turns);
 
+  // The work's look, chosen in the Look sheet (ADR 0553), with Undo.
+  const chooseLook = async () => {
+    const chosen = await askLook(book?.name ?? work.name, look);
+    if (!chosen) return;
+    const was = look;
+    const apply = async (next: Look) => {
+      look = await setLook(tenant, work.id, next);
+      work.look = look;
+      frame.dataset.look = look;
+    };
+    try {
+      await apply(chosen);
+      done(`Look: ${lookLabel(look)}`, () => apply(was));
+    } catch (error) {
+      tell('error', error instanceof Error ? error.message : 'The look could not be changed.');
+    }
+  };
+
   // Print prints Read, and nothing else of the screen (ADR 0536); from Write, the page goes back to
   // Write once the browser has printed.
   const print = async () => {
@@ -1110,7 +1165,10 @@ export async function workPage(
     window.print();
   };
 
-  more.addEventListener('click', () => {
+  more.addEventListener('click', async () => {
+    // A part below the work is known by its row: opened before the rail is read, the menu waits
+    // for it rather than leave out what the part offers.
+    if (structured && !rail) await railRead;
     const part =
       mode === 'write' && !place && mounted ? mounted.menu() : { view: [], work: [], other: [] };
     const shift = mod() === '⌘' ? '⇧' : 'Shift';
@@ -1159,6 +1217,7 @@ export async function workPage(
             },
           ]
         : []),
+      { label: 'Look…', icon: 'appearance', run: () => void chooseLook() },
       { label: 'Print…', keys: `${mod()} P`, run: () => void print() },
       {
         label: `Share “${book?.name ?? work.name}”…`,

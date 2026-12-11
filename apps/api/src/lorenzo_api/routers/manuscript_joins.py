@@ -244,6 +244,7 @@ async def join(
             created_by=source_info.created_by,
             is_public=source_info.is_public,
             shared_with_participants=source_info.shared_with_participants,
+            epistemic_kind=source_info.epistemic_kind,
         )
         session.add(destination_info)
         await session.flush()
@@ -254,8 +255,14 @@ async def join(
                     information_id=destination_info.id,
                     knower_entity_id=grant.knower_entity_id,
                     knower_player_id=grant.knower_player_id,
+                    confidence=grant.confidence,
                 )
             )
+        from lorenzo_api.routers.information_links import copy_verdicts
+
+        await copy_verdicts(
+            session, tenant_id=tenant_id, source_id=source_info.id, target_id=destination_info.id
+        )
     combined = (
         parent_order[:at] + source_ids + parent_order[at + 1 :]
         if into_parent

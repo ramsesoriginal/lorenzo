@@ -67,6 +67,8 @@ from lorenzo_api.models import (
     GrantRuleOption,
     GroupMember,
     Information,
+    InformationDerivation,
+    InformationVerdict,
     Item,
     ItemInstance,
     Knowledge,
@@ -74,6 +76,7 @@ from lorenzo_api.models import (
     Location,
     LocationPart,
     ManuscriptContents,
+    ManuscriptLook,
     ManuscriptNumbering,
     ManuscriptPassage,
     ManuscriptPlacement,
@@ -720,6 +723,20 @@ async def seed_every_content_table(
     )
     session.add(backdrop)
     await session.flush()
+    # ADR 0549: the backdrop confirms the lore, and retells it.
+    session.add_all(
+        [
+            InformationVerdict(
+                tenant_id=tenant_id,
+                claim_information_id=info.id,
+                evidence_information_id=backdrop.id,
+                verdict="confirms",
+            ),
+            InformationDerivation(
+                tenant_id=tenant_id, from_information_id=backdrop.id, to_information_id=info.id
+            ),
+        ]
+    )
     backdrop_payload = Payload(tenant_id=tenant_id, information_id=backdrop.id, order=0)
     session.add(backdrop_payload)
     await session.flush()
@@ -832,6 +849,7 @@ async def seed_every_content_table(
     session.add(
         ManuscriptNumbering(entity_id=edition.id, tenant_id=tenant_id, settings={"enabled": True})
     )
+    session.add(ManuscriptLook(entity_id=edition.id, tenant_id=tenant_id, look="tome"))
     await session.flush()
     session.add(
         ManuscriptPlacement(

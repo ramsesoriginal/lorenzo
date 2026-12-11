@@ -18,7 +18,8 @@ from lorenzo_api.manuscript_access import (
     require_no_new_readers,
     require_no_wider_manuscript_audience,
 )
-from lorenzo_api.manuscript_graph import validate
+from lorenzo_api.manuscript_graph import PASSAGE, passage_owners, validate
+from lorenzo_api.manuscript_passages import Passage, passages_of
 from lorenzo_api.manuscript_review import Review
 from lorenzo_api.models import (
     CarrierCoverage,
@@ -27,7 +28,9 @@ from lorenzo_api.models import (
     Entity,
     Information,
     ManuscriptContents,
+    ManuscriptLook,
     ManuscriptNumbering,
+    ManuscriptPassage,
     ManuscriptPlacement,
     ManuscriptRedirect,
     ManuscriptRepositoryUpdate,
@@ -104,7 +107,7 @@ async def apply(
     root_row.updated_at = datetime.now(UTC)
     root_row.updated_by = user.id
     target = copy.deepcopy(reviewed.local)
-    bundles, structures, additions = set(), set(), set()
+    bundles, structures, additions, passage_changes = set(), set(), set(), set()
     for key, choice in choices.items():
         if choice == "local":
             continue
@@ -114,9 +117,12 @@ async def apply(
             additions.add(source_id)
             bundles.add(source_id)
             structures.add(source_id)
+            passage_changes.add(source_id)
         else:
             target[source_id][field] = copy.deepcopy(reviewed.source[source_id][field])
-            (bundles if field == "bundle" else structures).add(source_id)
+            {"bundle": bundles, "structure": structures, "passages": passage_changes}[field].add(
+                source_id
+            )
     external = set(reviewed.identities.values()) | {
         "local:" + str(id) for id in reviewed.local_content.entities
     }
@@ -150,6 +156,27 @@ async def apply(
             reject(
                 "This element moved between manuscripts. Accept both manuscript changes together."
             )
+    # A passage keeps its readers, so text may go into a new passage (read by GMs and Authors
+    # only) but never out of one, or into one that has readers already: that would show it to
+    # people who didn't read it. A passage is made or returned in the writing (ADR 0546).
+    held_before, held_after = passage_owners(reviewed.local), passage_owners(target)
+    existing_passages = set(held_before.values())
+    for element, passage in held_before.items():
+        if element in target_owners or held_after.get(element, passage) != passage:
+            reject(
+                "These changes would take text out of a restricted passage. Return the passage "
+                "in the writing first, then compare again."
+            )
+    for element, passage in held_after.items():
+        if (
+            passage in existing_passages
+            and held_before.get(element) != passage
+            and (element in before_owners or element in held_before)
+        ):
+            reject(
+                "These changes would move text into a restricted passage that has its own "
+                "readers. Make the passage in the writing first, then compare again."
+            )
     grants: dict[str, set[uuid.UUID]] = {}
     for grant in await session.scalars(
         select(WritingReviewGrant).where(WritingReviewGrant.tenant_id == tenant)
@@ -182,8 +209,13 @@ async def apply(
         content.carrier_coverage.clear()
         content.manuscript_numbering.clear()
         content.manuscript_contents.clear()
+        content.manuscript_looks.clear()
+        # Passages are written below too, with their places and without their readers.
+        content.manuscript_passages.clear()
         manuscript_infos = {
-            key for key, value in content.information.items() if value.type == "manuscript"
+            key
+            for key, value in content.information.items()
+            if value.type in ("manuscript", PASSAGE)
         }
         content.information = {
             key: value for key, value in content.information.items() if key not in manuscript_infos
@@ -246,7 +278,7 @@ async def apply(
                     .items()
                 }
             )
-    changed = bundles | structures
+    changed = bundles | structures | passage_changes
     infos: dict[str, Information | None] = {}
     # Lock in stable order and check every destination before touching its prose.
     for id in sorted(changed):
@@ -289,17 +321,29 @@ async def apply(
             (CarrierCoverage, CarrierCoverage.carrier_id),
             (ManuscriptNumbering, ManuscriptNumbering.entity_id),
             (ManuscriptContents, ManuscriptContents.entity_id),
+            (ManuscriptLook, ManuscriptLook.entity_id),
         ):
             await session.execute(
                 delete(edge_model).where(edge_model.tenant_id == tenant, column == entity_id)
             )
+    # The passages of each entry whose passages change, by their identity in the review. Their
+    # places are written again below.
+    held: dict[str, Passage] = {}
+    for id in sorted(passage_changes):
+        owner_id = local(id)
+        assert owner_id is not None
+        for found in await passages_of(session, tenant, owner_id, lock=True):
+            held[reviewed.identities.get(str(found.id), "local:" + str(found.id))] = found
+            await session.delete(found.place)
+    await session.flush()
+    # A block's owner: an entry's manuscript, by the entry's key, or a passage, by its own.
     original_owners: dict[uuid.UUID, str] = {}
     existing_payloads: dict[uuid.UUID, Payload] = {}
     payload: Payload | None
-    for id in sorted(bundles):
-        info = infos[id]
-        if not info:
-            continue
+    owned: list[tuple[str, Information]] = [
+        (id, info) for id in sorted(bundles) if (info := infos[id]) is not None
+    ] + [(key, found.info) for key, found in held.items()]
+    for owner, info in owned:
         for payload in await session.scalars(
             select(Payload)
             .where(Payload.information_id == info.id, Payload.tenant_id == tenant)
@@ -307,7 +351,7 @@ async def apply(
             .with_for_update()
         ):
             existing_payloads[payload.id] = payload
-            original_owners[payload.id] = id
+            original_owners[payload.id] = owner
     if existing_payloads:
         # Trigger each old bundle's revision before a payload moves to another owner.
         minimum = min(payload.order for payload in existing_payloads.values())
@@ -317,6 +361,104 @@ async def apply(
             payload.order = minimum - index
         await session.flush()
     retained: set[uuid.UUID] = set()
+
+    async def write_block(item: dict[str, Any], owner: str, info: Information) -> None:
+        """Write one block of a manuscript or a passage as the repository has it."""
+        payload_id = mapping.setdefault(item["id"], uuid.uuid4())
+        payload = existing_payloads.get(payload_id)
+        if payload is None:
+            payload = Payload(
+                id=payload_id,
+                tenant_id=tenant,
+                information_id=info.id,
+                order=item["order"],
+                description=None,
+            )
+            session.add(payload)
+        else:
+            previous_owner = original_owners[payload_id]
+            if previous_owner != owner and owner in target and previous_owner in target:
+                source_entry, destination_entry = local(previous_owner), local(owner)
+                assert source_entry is not None and destination_entry is not None
+                previous_info = infos[previous_owner]
+                assert previous_info is not None
+                await require_no_wider_manuscript_audience(
+                    session, tenant, source_entry, destination_entry, previous_info, info
+                )
+                await require_no_new_readers(
+                    session,
+                    tenant,
+                    source_entry,
+                    destination_entry,
+                    infos[previous_owner],
+                    info,
+                )
+            payload.information_id = info.id
+            payload.order = item["order"]
+            payload.updated_at = datetime.now(UTC)
+        retained.add(payload_id)
+        source_payload = reviewed.source_content.payloads[uuid.UUID(item["id"])]
+        fields = source_payload.fields
+        old_kind = next(
+            (
+                p["kind"]
+                for record in reviewed.local.values()
+                for p in [
+                    *(record.get("bundle") or {}).get("payloads", []),
+                    *(b for passage in record["passages"] for b in passage["payloads"]),
+                ]
+                if p["id"] == item["id"]
+            ),
+            None,
+        )
+        if old_kind and old_kind != item["kind"]:
+            concrete_models: dict[
+                str,
+                type[PayloadDescription]
+                | type[PayloadPicture]
+                | type[PayloadDocument]
+                | type[PayloadNumber],
+            ] = {
+                "description": PayloadDescription,
+                "picture": PayloadPicture,
+                "document": PayloadDocument,
+                "number": PayloadNumber,
+            }
+            old_model = concrete_models[old_kind]
+            old_concrete = await session.get(old_model, payload_id)
+            if old_concrete is not None:
+                await session.delete(old_concrete)
+            if old_kind == "description":
+                await session.execute(
+                    delete(ContentReference).where(
+                        ContentReference.tenant_id == tenant,
+                        ContentReference.payload_id == payload_id,
+                    )
+                )
+                payload.description = None
+            await session.flush()
+        if item["kind"] == "description":
+            await write_description(
+                session, payload=payload, content=fields["content"], locale=fields["locale"]
+            )
+        else:
+            model = {
+                "picture": PayloadPicture,
+                "document": PayloadDocument,
+                "number": PayloadNumber,
+            }[item["kind"]]
+            if item["kind"] == "picture" and fields["file_type"] == "image/svg+xml":
+                try:
+                    check_svg(fields["data"])
+                except SvgRefused:
+                    reject("This repository picture is not a supported SVG.")
+            concrete = await session.get(model, payload_id)
+            if concrete is None:
+                session.add(model(payload_id=payload_id, tenant_id=tenant, **fields))
+            else:
+                for key, value in fields.items():
+                    setattr(concrete, key, value)
+
     for id in sorted(bundles):
         incoming = target[id]["bundle"]
         info = infos[id]
@@ -346,104 +488,70 @@ async def apply(
             await session.flush()
             infos[id] = info
         for item in incoming["payloads"]:
-            payload_id = mapping.setdefault(item["id"], uuid.uuid4())
-            payload = existing_payloads.get(payload_id)
-            if payload is None:
-                payload = Payload(
-                    id=payload_id,
-                    tenant_id=tenant,
-                    information_id=info.id,
-                    order=item["order"],
-                    description=None,
-                )
-                session.add(payload)
-            else:
-                previous_owner = original_owners[payload_id]
-                if previous_owner != id:
-                    source_entry, destination_entry = local(previous_owner), local(id)
-                    assert source_entry is not None and destination_entry is not None
-                    previous_info = infos[previous_owner]
-                    assert previous_info is not None
-                    await require_no_wider_manuscript_audience(
-                        session, tenant, source_entry, destination_entry, previous_info, info
-                    )
-                    await require_no_new_readers(
-                        session,
-                        tenant,
-                        source_entry,
-                        destination_entry,
-                        infos[previous_owner],
-                        info,
-                    )
-                payload.information_id = info.id
-                payload.order = item["order"]
-                payload.updated_at = datetime.now(UTC)
-            retained.add(payload_id)
-            source_payload = reviewed.source_content.payloads[uuid.UUID(item["id"])]
-            fields = source_payload.fields
-            old_kind = next(
-                (
-                    p["kind"]
-                    for record in reviewed.local.values()
-                    for p in (record.get("bundle") or {}).get("payloads", [])
-                    if p["id"] == item["id"]
-                ),
-                None,
-            )
-            if old_kind and old_kind != item["kind"]:
-                concrete_models: dict[
-                    str,
-                    type[PayloadDescription]
-                    | type[PayloadPicture]
-                    | type[PayloadDocument]
-                    | type[PayloadNumber],
-                ] = {
-                    "description": PayloadDescription,
-                    "picture": PayloadPicture,
-                    "document": PayloadDocument,
-                    "number": PayloadNumber,
-                }
-                old_model = concrete_models[old_kind]
-                old_concrete = await session.get(old_model, payload_id)
-                if old_concrete is not None:
-                    await session.delete(old_concrete)
-                if old_kind == "description":
-                    await session.execute(
-                        delete(ContentReference).where(
-                            ContentReference.tenant_id == tenant,
-                            ContentReference.payload_id == payload_id,
-                        )
-                    )
-                    payload.description = None
-                await session.flush()
-            if item["kind"] == "description":
-                await write_description(
-                    session, payload=payload, content=fields["content"], locale=fields["locale"]
-                )
-            else:
-                model = {
-                    "picture": PayloadPicture,
-                    "document": PayloadDocument,
-                    "number": PayloadNumber,
-                }[item["kind"]]
-                if item["kind"] == "picture" and fields["file_type"] == "image/svg+xml":
-                    try:
-                        check_svg(fields["data"])
-                    except SvgRefused:
-                        reject("This repository picture is not a supported SVG.")
-                concrete = await session.get(model, payload_id)
-                if concrete is None:
-                    session.add(model(payload_id=payload_id, tenant_id=tenant, **fields))
-                else:
-                    for key, value in fields.items():
-                        setattr(concrete, key, value)
+            await write_block(item, id, info)
         info.title = incoming["title"]
         touch_bundle(info)
+    for id in sorted(passage_changes):
+        entity_id = local(id)
+        assert entity_id is not None
+        for incoming in target[id]["passages"]:
+            existing = held.get(incoming["id"])
+            if existing is None:
+                local_id = mapping.get(incoming["id"])
+                if local_id is not None and await session.get(Information, local_id) is not None:
+                    reject(
+                        "A selected passage belongs to writing that this update leaves as it is. "
+                        "Choose both entries' passage changes together."
+                    )
+                # A new passage has no readers: GMs and Authors read it until they are chosen.
+                passage_info = Information(
+                    id=mapping.setdefault(incoming["id"], uuid.uuid4()),
+                    tenant_id=tenant,
+                    entity_id=entity_id,
+                    type=PASSAGE,
+                    title=incoming["title"],
+                    created_by=user.id,
+                    is_public=False,
+                    shared_with_participants=False,
+                )
+                session.add(passage_info)
+                await session.flush()
+            else:
+                passage_info = existing.info
+                if passage_info.entity_id != entity_id:
+                    # Moved to another entry upstream, as restructuring carries a passage.
+                    await require_no_new_readers(
+                        session, tenant, passage_info.entity_id, entity_id, passage_info, None
+                    )
+                    passage_info.entity_id = entity_id
+                passage_info.title = incoming["title"]
+            for item in incoming["payloads"]:
+                await write_block(item, incoming["id"], passage_info)
+            touch_bundle(passage_info)
+            session.add(
+                ManuscriptPassage(
+                    information_id=passage_info.id,
+                    tenant_id=tenant,
+                    before_payload_id=local(incoming["before"]),
+                    position=incoming["position"],
+                )
+            )
     for payload_id, payload in existing_payloads.items():
         if payload_id not in retained:
             await require_no_learning(session, tenant, information_id=payload.information_id)
             await session.delete(payload)
     await session.flush()
+    # A passage the update leaves out is removed, with its readers.
+    kept = {incoming["id"] for id in passage_changes for incoming in target[id]["passages"]}
+    for key, gone in held.items():
+        if key not in kept:
+            await require_no_learning(session, tenant, information_id=gone.id)
+            await session.execute(
+                delete(Information).where(
+                    Information.tenant_id == tenant, Information.id == gone.id
+                )
+            )
+            session.expunge(gone.info)
     for id in sorted(structures):
         entity_id = local(id)
         structure = target[id]["structure"]
@@ -506,6 +614,10 @@ async def apply(
                 session.add(
                     settings_model(entity_id=entity_id, tenant_id=tenant, settings=structure[field])
                 )
+        if structure.get("look"):
+            session.add(
+                ManuscriptLook(entity_id=entity_id, tenant_id=tenant, look=structure["look"])
+            )
     for key in choices:
         id, field = key.rsplit(":", 1)
         link = reviewed.links.get(id)
@@ -522,9 +634,13 @@ async def apply(
                 None,
             )
         if field == "entry":
-            saved.update({field: reviewed.source[id][field] for field in ("bundle", "structure")})
+            saved.update(
+                {field: reviewed.source[id][field] for field in ("bundle", "structure", "passages")}
+            )
         else:
             saved[field] = reviewed.source[id][field]
+        if not saved.get("passages"):
+            saved.pop("passages", None)
         info = infos.get(id)
         if id in bundles:
             saved["information_id"] = (
@@ -545,6 +661,17 @@ async def apply(
             }
         )
         saved["coverage_identities"] = coverage
+        passages = target.get(id, {}).get("passages", [])
+        held_identities = dict(saved.get("passage_identities", {}))
+        held_identities.update(
+            {
+                str(mapping[p["id"]]): p["id"]
+                for p in [*passages, *(b for passage in passages for b in passage["payloads"])]
+                if p["id"] in mapping
+            }
+        )
+        if held_identities:
+            saved["passage_identities"] = held_identities
         link.manuscript_baseline = saved
     checkpoint = ManuscriptRepositoryUpdate(
         id=uuid.uuid4(),

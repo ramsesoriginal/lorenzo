@@ -3083,6 +3083,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/writing/entries/{id}/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change Look
+         * @description How Read and print show an Edition, or a Chapter or Scene that stands alone (ADR 0553).
+         *     Plain removes the setting.
+         */
+        put: operations["change_look"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/writing/biographies": {
         parameters: {
             query?: never;
@@ -6558,6 +6579,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/information/epistemic-kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Epistemic Kinds
+         * @description The kinds this library already uses, over the rows you can see, most used first.
+         */
+        get: operations["list_epistemic_kinds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/information": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Information
+         * @description Every piece of information you can see in this library, newest first, filtered in SQL
+         *     before pagination (ADR 0551).
+         */
+        get: operations["list_information"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/information/{information_id}": {
         parameters: {
             query?: never;
@@ -6623,7 +6685,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get Information Knower
+         * @description One knower's row with its confidence (ADR 0548), for whoever may act as that knower (their
+         *     own character, a group they act for) or has GM-tier sight. Anyone else, and a knower that
+         *     does not know this, gets 404: it says nothing about who else knows.
+         */
+        get: operations["get_information_knower"];
         /**
          * Add Information Knower
          * @description Attaches a knower (a character or group entity) to an existing
@@ -6639,6 +6707,12 @@ export interface paths {
          *     routers/entities.authorize_information_edit): standing over an entity
          *     alone must not let a player grant their own character a GM secret
          *     about it.
+         *
+         *     The optional body sets the knower's confidence (ADR 0548). On a knower
+         *     row that already exists, whoever may act as that knower, or has GM-tier
+         *     sight, may change it too; creating the row keeps the gate above. A
+         *     confidence change is the knower's own and moves neither the row's ETag
+         *     nor the activity log.
          */
         put: operations["add_information_knower"];
         post?: never;
@@ -6669,7 +6743,8 @@ export interface paths {
          *     about an Information row: the write side of player knowledge ADR 0028's
          *     read side already honours. See ADR 0109. Identical in shape and gate to
          *     add_information_knower: idempotent, ADR 0101's edit gate, 200 +
-         *     InformationOut, logged with ids only.
+         *     InformationOut, logged with ids only. The optional body sets the
+         *     player's confidence, as on add_information_knower (ADR 0548).
          */
         put: operations["add_information_player_knower"];
         post?: never;
@@ -6776,6 +6851,106 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/information/{information_id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Information Links
+         * @description The verdicts and derivations of one row, both ways, that this caller can see both ends of,
+         *     and the row's outcome as a claim, derived for this caller.
+         */
+        get: operations["get_information_links"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/information/{information_id}/verdicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Verdict
+         * @description Settles a claim with evidence that already exists. When the caller can see a verdict on
+         *     the claim, the new one supersedes the newest of them (409 otherwise).
+         */
+        post: operations["create_verdict"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/information-verdicts/{verdict_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Verdict
+         * @description Takes a verdict off the top of its chain, under the gate that created it. A verdict that
+         *     another one supersedes cannot be deleted.
+         */
+        delete: operations["delete_verdict"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/information/{information_id}/derivations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Derivation
+         * @description Says this row retells another. Needs the edit gate on both.
+         */
+        post: operations["create_derivation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/information-derivations/{derivation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Derivation */
+        delete: operations["delete_derivation"];
         options?: never;
         head?: never;
         patch?: never;
@@ -10962,6 +11137,43 @@ export interface components {
             at: string;
         };
         /**
+         * DerivationCreate
+         * @description The information this one retells.
+         */
+        DerivationCreate: {
+            /**
+             * To Information Id
+             * Format: uuid
+             */
+            to_information_id: string;
+        };
+        /**
+         * DerivationOut
+         * @description `from_information_id` retells `to_information_id`.
+         */
+        DerivationOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * From Information Id
+             * Format: uuid
+             */
+            from_information_id: string;
+            /**
+             * To Information Id
+             * Format: uuid
+             */
+            to_information_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
          * DescriptionOut
          * @description Wraps one entry of `EntityViewMixin.descriptions` - see ADR 0020: the
          *     raw `tuple[str, str]` is a fine internal shape but a weak external JSON
@@ -11838,6 +12050,13 @@ export interface components {
             slug?: string | null;
             /** Kinds */
             kinds: ("item" | "item_instance" | "being" | "character" | "fact" | "calendar" | "clock" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "feature_instance" | "calendar_period" | "event" | "observance" | "book" | "carrier" | "edition" | "chapter" | "scene_telling" | "scene" | "scene_appearance" | "session")[];
+        };
+        /** EpistemicKindOut */
+        EpistemicKindOut: {
+            /** Kind */
+            kind: string;
+            /** Count */
+            count: number;
         };
         /** EventAccess */
         EventAccess: {
@@ -12968,6 +13187,28 @@ export interface components {
             locale: string;
             /** Order */
             order?: number | null;
+            /** Epistemic Kind */
+            epistemic_kind?: string | null;
+        };
+        /**
+         * InformationLinks
+         * @description Every link of one information row that this caller can see both ends of, and the outcome
+         *     of the row as a claim, derived for this caller. Do not cache it across users.
+         */
+        InformationLinks: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "unresolved" | "confirmed" | "refuted" | "partial" | "moot" | "contested";
+            /** Verdicts On Claim */
+            verdicts_on_claim: components["schemas"]["VerdictOut"][];
+            /** Verdicts As Evidence */
+            verdicts_as_evidence: components["schemas"]["VerdictOut"][];
+            /** Derived From */
+            derived_from: components["schemas"]["DerivationOut"][];
+            /** Retold By */
+            retold_by: components["schemas"]["DerivationOut"][];
         };
         /**
          * InformationOrderRequest
@@ -13012,6 +13253,8 @@ export interface components {
             created_by?: string | null;
             /** Created By Name */
             created_by_name?: string | null;
+            /** Epistemic Kind */
+            epistemic_kind?: string | null;
         };
         /**
          * InformationUpdate
@@ -13029,6 +13272,8 @@ export interface components {
             is_public?: boolean | null;
             /** Order */
             order?: number | null;
+            /** Epistemic Kind */
+            epistemic_kind?: string | null;
         };
         /**
          * InviteCreate
@@ -13496,13 +13741,22 @@ export interface components {
             removed: number;
         };
         /**
+         * KnowerBody
+         * @description The optional body of the knower PUTs (ADR 0548): how sure this knower is, 0 to 100.
+         *     Omitted leaves it as it is; null clears it.
+         */
+        KnowerBody: {
+            /** Confidence */
+            confidence?: number | null;
+        };
+        /**
          * KnowerOut
          * @description One knower of an Information row - see ADR 0109. `kind` says which
          *     id is set: `entity` (a character or group, knower_entity_id) or
          *     `player` (player_id). `name` is the entity's name, or the player's
          *     user display name falling back to their nickname; either can be null.
-         *     A later per-knower `confidence` (RFC 0029) would be one more field
-         *     here.
+         *     `confidence` is how sure that knower is (ADR 0548), null when not
+         *     stated.
          */
         KnowerOut: {
             /**
@@ -13521,6 +13775,8 @@ export interface components {
              * Format: date-time
              */
             granted_at: string;
+            /** Confidence */
+            confidence?: number | null;
         };
         /**
          * KnowledgeEntryOut
@@ -13557,6 +13813,25 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /**
+         * KnowledgeOut
+         * @description GET .../information/{id}/knowers/{knower_entity_id} (ADR 0548): one knower's row, read by
+         *     whoever may act as that knower or has GM-tier sight.
+         */
+        KnowledgeOut: {
+            /**
+             * Knower Entity Id
+             * Format: uuid
+             */
+            knower_entity_id: string;
+            /**
+             * Information Id
+             * Format: uuid
+             */
+            information_id: string;
+            /** Confidence */
+            confidence: number | null;
         };
         /** LayerIn */
         LayerIn: {
@@ -13977,6 +14252,14 @@ export interface components {
             level_ordinal?: string | null;
             /** Map Count */
             map_count?: number | null;
+        };
+        /** Look */
+        Look: {
+            /**
+             * Look
+             * @enum {string}
+             */
+            look: "plain" | "book" | "tome" | "scroll";
         };
         /**
          * MadePrivateOut
@@ -18197,21 +18480,21 @@ export interface components {
              * Field
              * @enum {string}
              */
-            field: "entry" | "bundle" | "structure";
+            field: "entry" | "bundle" | "structure" | "passages";
             /** Baseline Known */
             baseline_known: boolean;
             /** Base */
             base: {
                 [key: string]: unknown;
-            } | null;
+            } | unknown[] | null;
             /** Local */
             local: {
                 [key: string]: unknown;
-            } | null;
+            } | unknown[] | null;
             /** Upstream */
             upstream: {
                 [key: string]: unknown;
-            } | null;
+            } | unknown[] | null;
             /**
              * State
              * @enum {string}
@@ -20539,6 +20822,59 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /**
+         * VerdictCreate
+         * @description The evidence must already exist. Send `supersedes_verdict_id` when the claim already has
+         *     a verdict you can see: the newest one.
+         */
+        VerdictCreate: {
+            /**
+             * Evidence Information Id
+             * Format: uuid
+             */
+            evidence_information_id: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "confirms" | "refutes" | "partial" | "moot";
+            /** Supersedes Verdict Id */
+            supersedes_verdict_id?: string | null;
+        };
+        /**
+         * VerdictOut
+         * @description `supersedes_verdict_id` is the nearest earlier verdict in the chain that this caller can
+         *     see, or null.
+         */
+        VerdictOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Claim Information Id
+             * Format: uuid
+             */
+            claim_information_id: string;
+            /**
+             * Evidence Information Id
+             * Format: uuid
+             */
+            evidence_information_id: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "confirms" | "refutes" | "partial" | "moot";
+            /** Supersedes Verdict Id */
+            supersedes_verdict_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /** Viewpoint */
         Viewpoint: {
             /** Viewpoint Id */
@@ -20606,6 +20942,12 @@ export interface components {
              * @default true
              */
             shows_title: boolean;
+            /**
+             * Look
+             * @default plain
+             * @enum {string}
+             */
+            look: "plain" | "book" | "tome" | "scroll";
             /**
              * Joined
              * @default false
@@ -32092,6 +32434,78 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Title"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingEntry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    change_look: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+            };
+            path: {
+                tenant_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Look"];
             };
         };
         responses: {
@@ -44479,6 +44893,16 @@ export interface operations {
                 category?: ("technical" | "gm_authored") | null;
                 page?: number;
                 size?: number;
+                /** @description Only these kinds, matched ignoring case (repeatable). */
+                epistemic_kind?: string[] | null;
+                /** @description Only claims with this outcome for you (repeatable, ADR 0549). */
+                outcome?: ("unresolved" | "confirmed" | "refuted" | "partial" | "moot" | "contested")[] | null;
+                /** @description Only what this character or group knows. Yours, or one you have GM-tier sight of; anyone else's is 404. */
+                known_by?: string | null;
+                confidence_min?: number | null;
+                confidence_max?: number | null;
+                /** @description Only rows this user wrote; `me` for your own. */
+                authored_by?: string | "me" | null;
             };
             header?: never;
             path: {
@@ -47536,6 +47960,149 @@ export interface operations {
             };
         };
     };
+    list_epistemic_kinds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EpistemicKindOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_information: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+                /** @description Only these kinds, matched ignoring case (repeatable). */
+                epistemic_kind?: string[] | null;
+                /** @description Only claims with this outcome for you (repeatable, ADR 0549). */
+                outcome?: ("unresolved" | "confirmed" | "refuted" | "partial" | "moot" | "contested")[] | null;
+                /** @description Only what this character or group knows. Yours, or one you have GM-tier sight of; anyone else's is 404. */
+                known_by?: string | null;
+                confidence_min?: number | null;
+                confidence_max?: number | null;
+                /** @description Only rows this user wrote; `me` for your own. */
+                authored_by?: string | "me" | null;
+            };
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_InformationOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     get_information: {
         parameters: {
             query?: never;
@@ -47812,7 +48379,7 @@ export interface operations {
             };
         };
     };
-    add_information_knower: {
+    get_information_knower: {
         parameters: {
             query?: never;
             header?: never;
@@ -47824,6 +48391,77 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    add_information_knower: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                information_id: string;
+                knower_entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["KnowerBody"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -47957,7 +48595,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["KnowerBody"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -48448,6 +49090,340 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["InformationOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_information_links: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                information_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InformationLinks"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_verdict: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                information_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerdictCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerdictOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    delete_verdict: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                verdict_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_derivation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                information_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DerivationCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DerivationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    delete_derivation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                derivation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

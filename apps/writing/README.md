@@ -250,7 +250,12 @@ there is no restore operation for it. Notes, history and unrelated world referen
 same saved preview, in the same order and numbering as the printable export. Markdown holds each
 text as its LorenzoScript source and each picture as an inline `data:` image; Word is made from the
 syntax tree with real headings, lists, tables, footnotes and pictures. Links to library entries stay
-as plain words in Word, and a generated contents list is not exported in either.
+as plain words in Word, and a generated contents list is not exported in either. A named style
+([ADR 0553](../../docs/adr/0553-a-style-is-a-class-block-and-a-look-is-a-setting-of-the-work.md)) goes to Markdown as the fenced div Pandoc
+writes (`::: epigraph` … `:::`), and to Word as a paragraph style of its name ("Epigraph", "Notice
+box"), defined from Normal; Two columns is a two-column section there, and a Front page has a page of
+its own. Word takes the work's look for the typefaces of Normal and the headings; Markdown leaves the
+look out.
 
 **Print / Save as PDF** opens the browser print dialog. Choose Save as PDF and turn off browser
 headers and footers for a clean manuscript. The printable document uses LorenzoScript headings,
@@ -269,4 +274,5 @@ The shelf's **Start something else** menu imports documents: **Import Markdown o
 browser ([ADR 0521](../../docs/adr/0521-markdown-in-and-out.md), [ADR 0523](../../docs/adr/0523-word-in.md)).
 One file becomes a Chapter; several become a new Book with a Chapter for each file, in name order.
 `[[links]]` are kept as written and counted for the link review; other files are named as left
-out, and Word pictures are not imported.
+out, and Word pictures are not imported. A fenced div in Markdown, and a Word paragraph in one of the
+named styles, come back as the class block of that style.

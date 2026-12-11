@@ -45,6 +45,7 @@ from lorenzo_api.models.event_relationship import EventRelationship
 from lorenzo_api.models.fact import EntityAudience, EntityKnowledge, Fact, FactAbout
 from lorenzo_api.models.group_member import GroupMember
 from lorenzo_api.models.information import Information
+from lorenzo_api.models.information_link import InformationDerivation, InformationVerdict
 from lorenzo_api.models.information_type import SINGLETON_INFORMATION_TYPES, InformationType
 from lorenzo_api.models.invite import Invite, InviteKind, InviteRole
 from lorenzo_api.models.item import Item
@@ -201,7 +202,9 @@ __all__ = [
     "EntityStatGroup",
     "GroupMember",
     "Information",
+    "InformationDerivation",
     "InformationType",
+    "InformationVerdict",
     "Invite",
     "InviteKind",
     "InviteRole",
@@ -314,4 +317,5 @@ from .manuscript import SceneTelling as SceneTelling
 from .manuscript import WritingBiography as WritingBiography
 from .manuscript_contents import ManuscriptContents as ManuscriptContents
 from .manuscript_goal import ManuscriptGoal as ManuscriptGoal
+from .manuscript_look import ManuscriptLook as ManuscriptLook
 from .manuscript_numbering import ManuscriptNumbering as ManuscriptNumbering

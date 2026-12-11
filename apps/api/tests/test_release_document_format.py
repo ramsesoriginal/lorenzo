@@ -129,15 +129,21 @@ def test_version_one_is_read_as_it_was_written() -> None:
 
     assert differences(full_content(), rd.decode(golden, _files(), format=1)) == []
     # V3 adds calendars; V1 and V2 remain readable unchanged.
-    assert rd.FORMAT == 51
+    assert rd.FORMAT == 55
     nothing = dict.fromkeys(("dice_count", "dice_sides", "dice_drop_mode", "dice_drop_count"))
     assert rd.encode(full_content())[0] == {
         **golden,
+        "information": {
+            key: {**record, "epistemic_kind": None} for key, record in golden["information"].items()
+        },
         "links": {"system": {}, "template": {}, **golden["links"]},
         "stats": [
             [entity, definition, {**nothing, **value}]
             for entity, definition, value in golden["stats"]
         ],
+        "knowledge_confidence": [],
+        "information_verdicts": {},
+        "information_derivations": [],
         "repeatable": {},
         "grant_rules": {},
         "prerequisites": {},
@@ -183,6 +189,7 @@ def test_version_one_is_read_as_it_was_written() -> None:
         "carrier_coverage": {},
         "manuscript_numbering": {},
         "manuscript_contents": {},
+        "manuscript_looks": {},
         "tellings": {},
         "writing_biographies": [],
         "scene_facts": [],
@@ -986,3 +993,13 @@ def test_grant_records_round_trip_and_an_old_document_has_none() -> None:
     assert back.grant_records[award]["rule"] is None
     v44 = {k: v for k, v in document.items() if k != "grant_records"}
     assert rd.decode(v44, files, format=44).grant_records == {}
+
+
+def test_looks_format_and_previous_reader() -> None:
+    """Format 52 carries each work's look (ADR 0553); before it, every work was Plain."""
+    content = Content(tenant_id=uuid.uuid4())
+    content.manuscript_looks[uuid.uuid4()] = "tome"
+    document, files = rd.encode(content)
+    assert rd.decode(document, files).manuscript_looks == content.manuscript_looks
+    old = {k: v for k, v in document.items() if k != "manuscript_looks"}
+    assert rd.decode(old, files, format=51).manuscript_looks == {}
