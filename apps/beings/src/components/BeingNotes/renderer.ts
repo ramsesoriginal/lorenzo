@@ -1,4 +1,8 @@
-import { renderAudienceControl, renderInformationPayloads } from '@lorenzo/information-editor';
+import {
+  renderAudienceControl,
+  renderEpistemicSection,
+  renderInformationPayloads,
+} from '@lorenzo/information-editor';
 import { blobUrl, client } from '../../lib/api';
 
 // Notes on a being (ADR 0271), the way inventory-web has them on items (ADR 0113) but with the four
@@ -38,8 +42,10 @@ import {
   showsLock,
   visibleOrder,
 } from '../../lib/notes';
+import { readCertainty } from '../../lib/readCertainty';
 import { say } from '../../lib/statusLine';
 import { cloneTemplate, requiredIn } from '../../lib/template';
+import type { ViewerCharacter } from '../../lib/viewerCharacters';
 import { type AudienceFieldOptions, renderAudienceField } from '../AudienceField/renderer';
 
 export type BeingNotesOptions = {
@@ -51,6 +57,8 @@ export type BeingNotesOptions = {
   // Whether the being is an entry of a repository: a note that is Everyone's goes with every copy of
   // it, so it shows a lock, and `Make GM only` to take it back (RFC 0038 section 5, ADR 0293).
   inRepository?: boolean;
+  // The characters the viewer plays: each that knows a note may say how sure it is (ADR 0548).
+  characters?: readonly ViewerCharacter[];
   // After any save, reorder or delete.
   onChanged?: () => void;
 };
@@ -76,6 +84,7 @@ export function renderBeingNotes(
   options: BeingNotesOptions,
 ): RenderedBeingNotes {
   const { tenantId, beingId } = options;
+  const characters = options.characters ?? [];
   const list = required<HTMLUListElement>(root, '[data-list]');
   const empty = required<HTMLElement>(root, '[data-empty]');
   const addMount = required<HTMLElement>(root, '[data-add-mount]');
@@ -209,6 +218,11 @@ export function renderBeingNotes(
     author.hidden = !info.created_by_name;
     author.textContent = info.created_by_name ?? '';
 
+    // Kind and certainty, as read: after the text, collapsed (ADR 0548, addendum of 2026-12-11).
+    const certainty = readCertainty(tenantId, info, characters, beingId);
+
+    if (certainty) author.after(certainty);
+
     // Everyone's text in a repository: said, with one click to take it back for whoever may write.
     const lock = required<HTMLElement>(item, '[data-lock]');
     const makeGm = required<HTMLButtonElement>(lock, '[data-make-gm]');
@@ -250,6 +264,15 @@ export function renderBeingNotes(
               root,
               fieldOptions(current, knowers ? knownCharacters(knowers) : []),
             );
+      // The kind, and how sure the viewer's own characters that know it are (ADR 0548).
+      const epistemic = renderEpistemicSection({
+        client,
+        tenantId,
+        kind: info.epistemic_kind,
+        knowers: [...characters],
+        informationId: info.id,
+        entityId: beingId,
+      });
 
       item.replaceChildren(
         renderInfoForm(root, {
@@ -259,7 +282,7 @@ export function renderBeingNotes(
           titleLabel: 'Label',
           textLabel: 'Note',
           showVisibility: false,
-          ...(field && { extra: field.element }),
+          extra: extras(field?.element, epistemic.element),
           onSubmit: async (draft) => {
             const plan = field
               ? planAudience(field.value(), knowers ?? [], beingId, options.words)
@@ -270,6 +293,7 @@ export function renderBeingNotes(
               title: draft.title || 'Note',
               type: 'note',
               isPublic: info.is_public,
+              epistemicKind: epistemic.kind(),
             });
             saved = true;
 
@@ -306,6 +330,14 @@ export function renderBeingNotes(
     return item;
   }
 
+  // The form has one slot after the text: the audience, then kind and certainty (BL13).
+  function extras(...parts: (HTMLElement | undefined)[]): HTMLElement {
+    const box = document.createElement('div');
+    box.className = 'stack';
+    box.append(...parts.filter((part): part is HTMLElement => !!part));
+    return box;
+  }
+
   const draftOf = (info: Information): InformationDraft => ({
     title: info.title,
     type: 'note',
@@ -321,6 +353,7 @@ export function renderBeingNotes(
       root,
       fieldOptions(viewer.runsTheTable ? 'gm' : 'player', []),
     );
+    const epistemic = renderEpistemicSection({ client, tenantId });
 
     addMount.replaceChildren(
       renderInfoForm(root, {
@@ -329,7 +362,7 @@ export function renderBeingNotes(
         titleLabel: 'Label',
         textLabel: 'Note',
         showVisibility: false,
-        extra: field.element,
+        extra: extras(field.element, epistemic.element),
         onSubmit: async (draft) => {
           const plan = planAudience(field.value(), [], beingId, options.words);
           const created = await createInformation(tenantId, beingId, {
@@ -337,6 +370,7 @@ export function renderBeingNotes(
             title: draft.title || 'Note',
             type: 'note',
             isPublic: false,
+            epistemicKind: epistemic.kind(),
           });
 
           try {

@@ -125,6 +125,7 @@ from lorenzo_api.my_links import (
 )
 from lorenzo_api.picture_payloads import add_picture_payload, read_picture_upload
 from lorenzo_api.relationship_time import note_deleted_event
+from lorenzo_api.routers.information_lists import EpistemicQueryDep
 from lorenzo_api.routers.item_instances import caller_reach
 from lorenzo_api.schemas.common import EntitySummary
 from lorenzo_api.schemas.effective_stats import EntryEffectiveStatsOut
@@ -689,6 +690,11 @@ async def delete_entity(
     # What the entry holds as features has no life of its own (ADR 0454).
     await revoke_by_sources(session, tenant_id=tenant_id, actor_id=user.id, source_ids={entity_id})
     await delete_held_features(session, tenant_id=tenant_id, holder_ids={entity_id})
+    from lorenzo_api.routers.information_links import require_verdicts_visible_for_delete
+
+    await require_verdicts_visible_for_delete(
+        session, tenant_id=tenant_id, user=user, entity_ids={entity_id}
+    )
     await session.delete(entity)
     await session.commit()
 
@@ -1256,6 +1262,7 @@ async def list_entity_information(
     params: ParamsDep,
     session: SessionDep,
     user: CurrentUser,
+    filters: EpistemicQueryDep,
     type_: Annotated[
         list[str] | None,
         Query(alias="type", description="Only these Information.type values (repeatable)."),
@@ -1294,6 +1301,7 @@ async def list_entity_information(
         .options(*_INFORMATION_LOAD_OPTIONS)
         .order_by(Information.order, Information.id)
     )
+    stmt = filters.apply(stmt, vis=visibility, tenant_id=tenant_id, user_id=user.id)
     if type_:
         stmt = stmt.where(Information.type.in_(type_))
     if category is not None:
@@ -1529,6 +1537,7 @@ async def create_information(
         title=body.title,
         type=body.type,
         is_public=body.is_public,
+        epistemic_kind=body.epistemic_kind,
         created_by=user.id,
     )
     # Left unset, the database's BEFORE INSERT trigger appends it after the
@@ -1762,6 +1771,11 @@ async def clear_entity_picture(
         return
     information_id = information.id
     await require_no_learning(session, tenant_id, information_id=information.id)
+    from lorenzo_api.routers.information_links import require_verdicts_visible_for_delete
+
+    await require_verdicts_visible_for_delete(
+        session, tenant_id=tenant_id, user=user, information_id=information.id
+    )
     await session.delete(information)
     await record_activity(
         session,
