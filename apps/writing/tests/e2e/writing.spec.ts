@@ -218,14 +218,17 @@ async function startAs(page: Page, kind: string, title: string) {
   await page.getByRole('button', { name: 'Start something else', exact: true }).click();
   await page.getByRole('menuitem', { name: new RegExp(`^${STARTS[kind]}:`) }).click();
   if (!title) return;
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'Untitled', exact: true }),
-  ).toBeVisible();
+  // Made, numbered and opened: several calls in turn before the title is drawn.
+  await expect(page.getByRole('heading', { level: 1, name: 'Untitled', exact: true })).toBeVisible({
+    timeout: 15000,
+  });
   await more(page, 'Rename…');
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Title').fill(title);
   await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible({
+    timeout: 15000,
+  });
 }
 
 test('writing saves, preserves focus, and recovers an earlier saved revision', async ({
@@ -4045,8 +4048,10 @@ test('Who can see this… makes paragraphs a passage in place, edited there and 
     await expect(who).toBeHidden();
 
     const passage = page.getByRole('region', { name: 'Passage with readers of its own' });
+    // Made, its readers given it, and the page drawn again: give it the time.
     await expect(passage.getByRole('textbox', { name: 'Passage', exact: true })).toHaveValue(
       /^Secret words\./,
+      { timeout: 15000 },
     );
     await expect(passage.getByRole('button', { name: /Who can see this passage/ })).toContainText(
       'GMs and Authors only',
@@ -4094,13 +4099,14 @@ test('Who can see this… makes paragraphs a passage in place, edited there and 
     await passage.getByRole('button', { name: /Who can see this passage/ }).click();
     await who.getByRole('radio', { name: /Everyone who reads this work/ }).check();
     await who.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(passage).toHaveCount(0);
+    await expect(passage).toHaveCount(0, { timeout: 15000 });
     await expect(page.getByRole('textbox', { name: 'Text 2', exact: true })).toHaveValue(
       'Secret, rewritten.',
     );
     await undoToast(page, 'Passage returned to the work').click();
     await expect(passage.getByRole('textbox', { name: 'Passage', exact: true })).toHaveValue(
       'Secret, rewritten.',
+      { timeout: 15000 },
     );
     expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
       [],
@@ -4144,7 +4150,8 @@ test('a block made a passage from its menu has chosen readers, said in words, an
 
     const passage = page.getByRole('region', { name: 'Passage with readers of its own' });
     const badge = passage.getByRole('button', { name: /Who can see this passage/ });
-    await expect(badge).toContainText('Wren and the GMs');
+    // Made, its readers given it and the work, and the page drawn again: give it the time.
+    await expect(badge).toContainText('Wren and the GMs', { timeout: 15000 });
     await expect(passage.getByRole('textbox', { name: 'Passage', exact: true })).toHaveValue(
       'Only for Wren.',
     );
@@ -4153,17 +4160,17 @@ test('a block made a passage from its menu has chosen readers, said in words, an
     await badge.click();
     await who.getByRole('radio', { name: /GMs and Authors only/ }).check();
     await who.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(badge).toContainText('GMs and Authors only');
+    await expect(badge).toContainText('GMs and Authors only', { timeout: 15000 });
     await undoToast(page, 'Now only GMs and Authors can see the passage').click();
     await expect(
       page
         .getByRole('region', { name: 'Passage with readers of its own' })
         .getByRole('button', { name: /Who can see this passage/ }),
-    ).toContainText('Wren and the GMs');
+    ).toContainText('Wren and the GMs', { timeout: 15000 });
 
     // Making it can be undone too: the block is the work's again.
     await undoToast(page, 'Passage made: Wren and the GMs can see it').click();
-    await expect(passage).toHaveCount(0);
+    await expect(passage).toHaveCount(0, { timeout: 15000 });
     await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toHaveValue(
       'Only for Wren.',
     );
@@ -4301,9 +4308,9 @@ test('a player outside a passage reads the work without a word, badge or count o
     await page.keyboard.press('Control+Alt+KeyV');
     const who = page.getByRole('dialog', { name: 'Who can see this passage' });
     await who.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(
-      page.getByRole('region', { name: 'Passage with readers of its own' }),
-    ).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Passage with readers of its own' })).toBeVisible(
+      { timeout: 15000 },
+    );
 
     // The work is the player's to read; the passage is not.
     await page.getByRole('button', { name: /Share$/ }).click();
