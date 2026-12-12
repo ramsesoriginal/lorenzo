@@ -142,6 +142,11 @@ section:
 With a number, the Edition says "Issue 14" under its name in the rail and in the line under its title,
 unless its name already says it. Read and print set the dateline "No. 14 · 14 Reaping 1347" under
 its name, in small capitals: under the Newspaper's masthead between rules, and on Book's title page.
+The exports carry it too:
+
+- **Word:** a paragraph in the style "Dateline" under the title.
+- **Markdown:** an italic line, `*No. 14 · 14 Reaping 1347*`.
+- **The printable export:** a line set as Read sets it.
 
 A numbered Edition, or one in the Newspaper look, offers **New issue from this one** in its rail
 row's menu. It copies the issue as "Make another edition" does, names it "Issue 15", opens it at

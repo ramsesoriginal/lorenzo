@@ -80,6 +80,7 @@ export function toMarkdown(parts: Part[]): string {
   const blocks = parts.map((part) => {
     if (part.kind === 'heading') return `${'#'.repeat(part.depth)} ${part.text}`;
     if (part.kind === 'byline') return `*${literal(part.text)}*`;
+    if (part.kind === 'dateline') return `*${literal(part.text)}*`;
     // A piece's slot is the Newspaper look's, which Markdown has none of (ADR 0544).
     if (part.kind === 'piece') return '';
     if (part.kind === 'picture')

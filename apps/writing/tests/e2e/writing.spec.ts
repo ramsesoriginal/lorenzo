@@ -6442,6 +6442,20 @@ test('an issue keeps its own number and in-world date, Read sets them under its 
     await expect(dated).toHaveText('No. 14 · 14 Reaping 1347');
     // The style is read again until it holds: the part drawn before may still be on the page.
     await expect(dated).toHaveCSS('border-bottom-style', 'solid');
+    // The export says it too: in its preview and under the title in Markdown (ADR 0545, D3).
+    await openDetails(page);
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const exporting = page.getByRole('dialog', { name: 'Export' });
+    await exporting.getByRole('button', { name: 'Preview saved writing' }).click();
+    await expect(exporting.locator('.read-dateline')).toHaveText('No. 14 · 14 Reaping 1347');
+    const downloading = page.waitForEvent('download');
+    await exporting.getByRole('button', { name: 'Download Markdown' }).click();
+    const { readFileSync } = await import('node:fs');
+    expect(readFileSync(await (await downloading).path(), 'utf8')).toMatch(
+      /^# One page book\n\n\*No\. 14 · 14 Reaping 1347\*\n\n/,
+    );
+    await exporting.getByRole('button', { name: 'Close' }).click();
+    await expect(exporting).toHaveCount(0);
 
     // The next issue: numbered on, opened at its date, saying what it shares and copies.
     await topMenu('New issue from this one');

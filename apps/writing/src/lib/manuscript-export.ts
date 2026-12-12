@@ -7,6 +7,7 @@ import { contentsNavigation } from './contents';
 import { toDocx } from './formats/docx-export';
 import { exportParts } from './formats/export-parts';
 import { fileStem, toMarkdown } from './formats/markdown';
+import { dateline } from './issue-words';
 import type { Look } from './look-sheet';
 
 const node = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '') => {
@@ -92,6 +93,14 @@ export function exportArticle(snapshot: ExportSnapshot) {
         ),
       );
     part.parent.append(section);
+    // An issue's number and date, under its title (ADR 0545).
+    const dated =
+      entry.id === snapshot.root_id ? dateline(entry.issue_number, entry.issue_date?.name) : '';
+    if (dated) {
+      const line = node('p', dated);
+      line.className = 'read-dateline';
+      section.append(line);
+    }
     // Who wrote it, in the world, under its title (ADR 0564).
     if (entry.bylines?.length) {
       const byline = node('p', bylineWords(entry.bylines));
@@ -191,7 +200,9 @@ export async function printExport(snapshot: ExportSnapshot, active = () => true)
       break-after: avoid; } p { orphans: 3; widows: 3; } img { max-width:100%; height:auto; }
       pre { white-space:pre-wrap; } pre,code { font-family: 'Geist Mono Variable', monospace; }
       table { border-collapse:collapse; max-width:100%; } td,th { border:1px solid #aaa; padding:4pt; }
-      a { color:inherit; } blockquote { margin-left:1em; }`;
+      a { color:inherit; } blockquote { margin-left:1em; }
+      .read-dateline { margin-top: -0.5em; font-family: "Geist Variable", sans-serif; font-size: 10pt;
+      font-variant-caps: all-small-caps; letter-spacing: 0.06em; }`;
     doc.head.append(style);
     doc.body.append(doc.adoptNode(exportArticle(snapshot)));
     await loaded;

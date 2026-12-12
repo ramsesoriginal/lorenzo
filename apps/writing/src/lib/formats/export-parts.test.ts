@@ -161,3 +161,39 @@ describe('exportParts, newspaper pieces (ADR 0544)', () => {
     expect(exportParts(snapshot).some((part) => part.kind === 'piece')).toBe(false);
   });
 });
+
+describe('exportParts, an issue (ADR 0545)', () => {
+  it('writes the issue’s dateline under its title, before its byline', () => {
+    const snapshot = {
+      root_id: 'ed',
+      entries: [
+        {
+          id: 'ed',
+          name: 'The Crier',
+          kind: 'edition',
+          issue_number: 14,
+          issue_date: { entity_id: 'd', name: '14 Reaping 1347' },
+          elements: [{ id: 'ch', kind: 'chapter' }],
+          bylines: [{ name: 'The Editor' }],
+        },
+        { id: 'ch', name: 'Fire', issue_number: 3, elements: [{ id: 'a', kind: 'payload' }] },
+      ],
+      payloads: [text('a', 'Smoke.')],
+    } as unknown as ExportSnapshot;
+    expect(exportParts(snapshot).filter((part) => part.kind !== 'piece')).toEqual([
+      { kind: 'heading', depth: 1, text: 'The Crier' },
+      { kind: 'dateline', text: 'No. 14 · 14 Reaping 1347' },
+      { kind: 'byline', text: 'by The Editor' },
+      { kind: 'heading', depth: 2, text: 'Fire' },
+      { kind: 'text', content: 'Smoke.' },
+    ]);
+  });
+
+  it('writes no dateline for an issue with neither', () => {
+    const snapshot = {
+      root_id: 'ed',
+      entries: [{ id: 'ed', name: 'The Crier', kind: 'edition', elements: [] }],
+    } as unknown as ExportSnapshot;
+    expect(exportParts(snapshot)).toEqual([{ kind: 'heading', depth: 1, text: 'The Crier' }]);
+  });
+});

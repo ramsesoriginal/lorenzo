@@ -2,11 +2,14 @@
 // 0521). It follows the same walk as the printable export, so a Markdown or Word file has the same
 // order, the same numbers and the same selected passages as what is printed.
 import { bylineWords } from '../byline-words';
+import { dateline } from '../issue-words';
 import type { ExportSnapshot } from '../manuscript-export';
 import { type Slot, slotOf } from '../slot-words';
 
 export type Part =
   | { kind: 'heading'; depth: number; text: string }
+  /** An issue's number and in-world date, under its title: "No. 14 · 14 Reaping 1347" (ADR 0545). */
+  | { kind: 'dateline'; text: string }
   /** Who wrote the part, in the world, under its heading: "by Orlea Vint" (ADR 0564). */
   | { kind: 'byline'; text: string }
   /** Where a piece of an issue starts, and its place on the page (ADR 0544): the parts placed
@@ -55,6 +58,10 @@ export function exportParts(snapshot: ExportSnapshot): Part[] {
         depth: Math.min(task.depth, 6),
         text: `${entry.number ? `${entry.number} ` : ''}${entry.name}`,
       });
+    // An issue's dateline, under its title.
+    const dated =
+      task.id === snapshot.root_id ? dateline(entry.issue_number, entry.issue_date?.name) : '';
+    if (dated) parts.push({ kind: 'dateline', text: dated });
     // Under the heading, or at the part's start when it has none.
     if (entry.bylines?.length) parts.push({ kind: 'byline', text: bylineWords(entry.bylines) });
     if (entry.joined)
