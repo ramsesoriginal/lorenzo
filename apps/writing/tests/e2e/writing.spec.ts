@@ -6425,23 +6425,30 @@ test('an issue keeps its own number and in-world date, Read sets them under its 
     await railRow(page, 'One page book').click();
     await expect(page.locator('.work-meta .work-issue')).toHaveText('Issue 14');
     await page.keyboard.press('ControlOrMeta+e');
+    await expect(page.locator('.work')).toHaveAttribute('data-mode', 'read');
     const dated = page.locator('.read-dateline');
     await expect(dated).toHaveText('No. 14 · 14 Reaping 1347');
-    expect(await dated.evaluate((p) => getComputedStyle(p).fontVariantCaps)).toBe('all-small-caps');
+    await expect(dated).toHaveCSS('font-variant-caps', 'all-small-caps');
     // The Newspaper look sets it under the masthead, between rules.
     await page.keyboard.press('ControlOrMeta+e');
+    await expect(page.locator('.work')).toHaveAttribute('data-mode', 'write');
     await more(page, 'Look…');
     const sheet = page.getByRole('dialog', { name: 'Look' });
     await sheet.getByRole('radio', { name: /^Newspaper/ }).check();
     await sheet.getByRole('button', { name: 'Use this look', exact: true }).click();
     await expect(page.locator('.work')).toHaveAttribute('data-look', 'newspaper');
     await page.keyboard.press('ControlOrMeta+e');
+    await expect(page.locator('.work')).toHaveAttribute('data-mode', 'read');
     await expect(dated).toHaveText('No. 14 · 14 Reaping 1347');
-    expect(await dated.evaluate((p) => getComputedStyle(p).borderBottomStyle)).toBe('solid');
+    // The style is read again until it holds: the part drawn before may still be on the page.
+    await expect(dated).toHaveCSS('border-bottom-style', 'solid');
 
     // The next issue: numbered on, opened at its date, saying what it shares and copies.
     await topMenu('New issue from this one');
-    await expect(page.getByRole('heading', { name: 'Contents and numbering' })).toBeVisible();
+    // The issue is made, its pieces copied, and its page loaded: a whole page load.
+    await expect(page.getByRole('heading', { name: 'Contents and numbering' })).toBeVisible({
+      timeout: 15000,
+    });
     await expect(page.getByRole('button', { name: 'Set the date' })).toBeFocused();
     await expect(page.locator('[data-section="issue"] .settings-arrival')).toHaveText(
       'Copied: 2 pieces, which you can change without touching Issue 14. It starts private. Set its date here.',
