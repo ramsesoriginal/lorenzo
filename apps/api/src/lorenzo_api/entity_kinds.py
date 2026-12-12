@@ -294,6 +294,9 @@ async def create_entry(
         session.add(Location(entity_id=entity.id, tenant_id=tenant_id))
     if stored_system is not None:
         session.add(Map(entity_id=entity.id, tenant_id=tenant_id, system=stored_system))
+    for kind in ("clock", "scene", "book", "carrier", "chapter"):
+        if kind in kinds:
+            session.add(_FREE_MARKERS[kind](entity_id=entity.id, tenant_id=tenant_id))
     # A new fact or Event starts restricted (ADR 0305), and so does a new Location or Map alone
     # until its audience is opened (ADR 0330); a Location or Map beside another kind leaves that
     # kind's own audience rules alone. One row, whichever of them asks for it.

@@ -505,6 +505,7 @@ async def create_entity(
         entity_id=body.id,
         repeatable=bool(body.repeatable),
         starts_inactive=bool(body.starts_inactive),
+        system=body.system,
     )
     if body.visibility is not None:
         audience = await session.get(EntityAudience, entity.id)

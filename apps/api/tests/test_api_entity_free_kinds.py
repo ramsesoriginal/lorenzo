@@ -239,3 +239,78 @@ async def test_what_is_unsound_stays_refused(client: AsyncClient, test_user_id: 
     )
     assert inside.status_code == 422, inside.text
     await delete_tenant(tenant_id)
+
+
+async def _hold_in(client: AsyncClient, tenant_id: uuid.UUID, container: uuid.UUID) -> int:
+    pebble = await _made(client, tenant_id, name="Pebble", kinds=["item"])
+    response = await client.post(
+        f"/tenants/{tenant_id}/item-instances",
+        json={"prototype_id": str(pebble), "container_entity_id": str(container)},
+    )
+    return response.status_code
+
+
+@pytest.mark.parametrize(
+    ("kinds", "holds"),
+    [
+        (["item", "event"], True),
+        (["being", "event"], True),
+        (["item"], True),
+        (["event"], False),
+        (["fact"], False),
+        # ADR 0557 refuses a fact as a physical container, beside an item too.
+        (["item", "fact"], False),
+    ],
+)
+async def test_a_physical_marker_makes_an_event_a_container_and_a_fact_never(
+    client: AsyncClient, test_user_id: uuid.UUID, kinds: list[str], holds: bool
+) -> None:
+    tenant_id = await make_tenant(test_user_id)
+    container = await _made(client, tenant_id, name="Box", kinds=kinds)
+    assert (await _hold_in(client, tenant_id, container) == 201) is holds
+    await delete_tenant(tenant_id)
+
+
+async def test_a_calendar_is_no_container_even_as_an_item(
+    client: AsyncClient, test_user_id: uuid.UUID
+) -> None:
+    tenant_id = await make_tenant(test_user_id)
+    made = await client.post(
+        f"/tenants/{tenant_id}/calendars",
+        json={
+            "name": "Reckoning",
+            "definition": {"segments": [{"key": "m", "name": "M", "days": 30}]},
+        },
+    )
+    assert made.status_code == 201, made.text
+    calendar = uuid.UUID(made.json()["entity_id"])
+    assert await _hold_in(client, tenant_id, calendar) == 422
+    assert (await client.put(_url(tenant_id, calendar, "kinds", "item"))).status_code == 201
+    assert await _hold_in(client, tenant_id, calendar) == 422
+    await delete_tenant(tenant_id)
+
+
+async def test_an_entry_is_made_with_all_its_kinds_at_once(
+    client: AsyncClient, test_user_id: uuid.UUID
+) -> None:
+    tenant_id = await make_tenant(test_user_id)
+    kinds = ["item", "being", "location", "clock", "scene", "book", "carrier", "chapter"]
+    made = await client.post(_url(tenant_id), json={"name": "All", "kinds": kinds})
+    assert made.status_code == 201, made.text
+    assert set(made.json()["kinds"]) == set(kinds)
+    system = {"format": "lorenzo.map-system/1", "kind": "plane", "extent": [0, 0, 1000, 800]}
+    mapped = await client.post(
+        _url(tenant_id), json={"name": "Atlas", "kinds": ["item", "map"], "system": system}
+    )
+    assert mapped.status_code == 201, mapped.text
+    assert set(mapped.json()["kinds"]) == {"item", "map"}
+    no_system = await client.post(_url(tenant_id), json={"name": "Atlas", "kinds": ["map"]})
+    assert no_system.status_code == 422
+    stray = await client.post(
+        _url(tenant_id), json={"name": "X", "kinds": ["item"], "system": system}
+    )
+    assert stray.status_code == 422
+    for kind in ("connection", "relationship", "social_web"):
+        refused = await client.post(_url(tenant_id), json={"name": "X", "kinds": [kind]})
+        assert refused.status_code == 422, kind
+    await delete_tenant(tenant_id)

@@ -3160,15 +3160,26 @@ async def bulk_move_item_instances(
 
 
 async def require_physical_container(session: SessionDep, entity_id: uuid.UUID) -> None:
-    from lorenzo_api.models import Calendar, CalendarObservance, CalendarPeriod, StoryEvent
+    from lorenzo_api.models import (
+        Being,
+        Calendar,
+        CalendarObservance,
+        CalendarPeriod,
+        Item,
+        ItemInstance,
+        StoryEvent,
+    )
 
+    def has(*models: Any) -> Any:
+        return or_(*(exists().where(model.entity_id == entity_id) for model in models))
+
+    # A fact and the calendar family are never physical containers (ADR 0557); an Event is one
+    # only beside a physical kind, an item, an inventory item or a being.
     if await session.scalar(
         select(
             or_(
-                *(
-                    exists().where(model.entity_id == entity_id)
-                    for model in (Fact, Calendar, CalendarPeriod, StoryEvent, CalendarObservance)
-                )
+                has(Fact, Calendar, CalendarPeriod, CalendarObservance),
+                has(StoryEvent) & ~has(Item, ItemInstance, Being),
             )
         )
     ):
