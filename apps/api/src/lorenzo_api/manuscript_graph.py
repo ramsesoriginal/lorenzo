@@ -122,6 +122,17 @@ def snapshots(
                 **(
                     {"look": content.manuscript_looks[id]} if id in content.manuscript_looks else {}
                 ),
+                # Only when it has some, likewise for ADR 0564.
+                **(
+                    {
+                        "bylines": [
+                            {"entity": identity(row["entity"]), "name": row["name"]}
+                            for row in content.manuscript_bylines[id]
+                        ]
+                    }
+                    if content.manuscript_bylines.get(id)
+                    else {}
+                ),
             },
             "passages": sorted(passages[id], key=lambda row: (row["position"], row["id"])),
         }
@@ -151,6 +162,7 @@ def references(record: dict[str, Any]) -> set[str]:
             values.extend(row.get(key) for key in keys)
     for row in structure.get("coverage", []):
         values.extend(row.get(key) for key in ("entry", "payload", "before"))
+    values.extend(row.get("entity") for row in structure.get("bylines", []))
     return {value for value in values if value is not None}
 
 

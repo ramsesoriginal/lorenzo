@@ -129,7 +129,7 @@ def test_version_one_is_read_as_it_was_written() -> None:
 
     assert differences(full_content(), rd.decode(golden, _files(), format=1)) == []
     # V3 adds calendars; V1 and V2 remain readable unchanged.
-    assert rd.FORMAT == 56
+    assert rd.FORMAT == 57
     nothing = dict.fromkeys(("dice_count", "dice_sides", "dice_drop_mode", "dice_drop_count"))
     assert rd.encode(full_content())[0] == {
         **golden,
@@ -191,6 +191,7 @@ def test_version_one_is_read_as_it_was_written() -> None:
         "manuscript_numbering": {},
         "manuscript_contents": {},
         "manuscript_looks": {},
+        "manuscript_bylines": {},
         "tellings": {},
         "writing_biographies": [],
         "scene_facts": [],
@@ -1004,3 +1005,19 @@ def test_looks_format_and_previous_reader() -> None:
     assert rd.decode(document, files).manuscript_looks == content.manuscript_looks
     old = {k: v for k, v in document.items() if k != "manuscript_looks"}
     assert rd.decode(old, files, format=51).manuscript_looks == {}
+
+
+def test_bylines_format_and_previous_reader() -> None:
+    """Format 57 carries each part's bylines, in order (ADR 0564); before it, no part had one."""
+    content = Content(tenant_id=uuid.uuid4())
+    named = uuid.uuid4()
+    content.manuscript_bylines[uuid.uuid4()] = [
+        {"entity": named, "name": None},
+        {"entity": None, "name": "The Editor"},
+    ]
+    document, files = rd.encode(content)
+    assert rd.decode(rd.loads(rd.dumps(document)), files).manuscript_bylines == (
+        content.manuscript_bylines
+    )
+    old = {k: v for k, v in document.items() if k != "manuscript_bylines"}
+    assert rd.decode(old, files, format=56).manuscript_bylines == {}

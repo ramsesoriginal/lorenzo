@@ -62,6 +62,7 @@ from lorenzo_api.models.manuscript import (
     ManuscriptPlacement,
     SceneTelling,
 )
+from lorenzo_api.models.manuscript_byline import ManuscriptByline
 from lorenzo_api.models.story_session import Scene, SceneAppearance, StorySession
 
 # The kinds a route may add or remove.
@@ -645,6 +646,10 @@ async def require_deletable(
         .limit(1)
     ):
         raise EntityKindInUseError(detail="Remove this entry's Scene telling references first.")
+    if await session.scalar(
+        select(ManuscriptByline.id).where(ManuscriptByline.named_entity_id == entity_id).limit(1)
+    ):
+        raise EntityKindInUseError(detail="Remove this entry from the bylines that name it first.")
     if await session.scalar(
         select(Edition.entity_id).where(Edition.book_entity_id == entity_id).limit(1)
     ) or await session.scalar(
