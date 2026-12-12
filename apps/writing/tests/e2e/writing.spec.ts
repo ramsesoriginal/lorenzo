@@ -6286,13 +6286,37 @@ test('a newspaper piece takes a slot on the page, and the Newspaper look sets th
     await page.keyboard.press('ControlOrMeta+e');
     await expect(page.locator('article.ls-content > h2')).toHaveCount(3);
     await expect(page.locator('article .np')).toHaveCount(0);
-    // Word can't set pieces side by side: a Newspaper work's export says so, and its file sets a
-    // Lead in two columns and the pieces after it in three (ADR 0544, N3).
+  } finally {
+    await context.close();
+  }
+});
+
+test('a Newspaper work exports to Word with a Lead in two columns and the pieces after it in three', async ({
+  browser,
+}) => {
+  // Word can't set pieces side by side: a Newspaper work's export says so, and its file sets a
+  // Lead in two columns and the pieces after it in three (ADR 0544, N3).
+  test.setTimeout(120000);
+  const { page, context, tenant } = await world(browser);
+  try {
+    const text = await bookWith(page, tenant.id, ['Fire at the Mill', 'Notices']);
+    await railRow(page, 'Fire at the Mill').click();
+    await text.fill('The mill burned at dawn.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await page.locator('.slot-chip').click();
+    const menu = page.getByRole('menu', { name: 'On the page' });
+    await menu.getByText('Lead: two columns wide', { exact: true }).click();
+    await expect(page.locator('.slot-chip')).toHaveText('On the page: Lead');
+    await railRow(page, 'Notices').click();
+    await page.locator('.slot-chip').click();
+    await menu.getByText('Box: one column, ruled round', { exact: true }).click();
+    await expect(page.locator('.slot-chip')).toHaveText('On the page: Box');
+    await railRow(page, 'One page book').click();
     await more(page, 'Look…');
+    const sheet = page.getByRole('dialog', { name: 'Look' });
     await sheet.getByRole('radio', { name: /^Newspaper/ }).check();
     await sheet.getByRole('button', { name: 'Use this look', exact: true }).click();
     await expect(page.locator('.work')).toHaveAttribute('data-look', 'newspaper');
-    await page.keyboard.press('ControlOrMeta+e');
     await openDetails(page);
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     const exporting = page.getByRole('dialog', { name: 'Export' });
