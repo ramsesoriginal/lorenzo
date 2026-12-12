@@ -7,6 +7,8 @@ on:
       - 'apps/api/**'
       - 'packages/calendar-engine/**'
       - 'packages/map-engine/**'
+      # A change to how the API is deployed deploys it, so the change is tried at once.
+      - '.github/workflows/deploy-api.yml'
   workflow_dispatch:
 
 concurrency:
@@ -26,9 +28,19 @@ jobs:
   # and re-running tests costs nothing on a public repo's free Actions
   # minutes. A broken push can never reach deploy even if this workflow
   # somehow ran on its own.
+  #
+  # Four legs, each a quarter of the suite (TEST_SHARD, apps/api/tests/conftest.py), the way ci.yml
+  # splits it (.github/ci-graph.toml, ADR 0148). The whole suite on one runner came to just over the
+  # 20 minutes of this job: every deploy from 2026-12-11 on was cancelled at 95 % of its tests, and
+  # the API in production fell behind the static apps, which Cloudflare deploys from main by itself.
   verify:
+    name: verify (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: true
+      matrix:
+        shard: ["1/4", "2/4", "3/4", "4/4"]
     services:
       postgres:
         image: postgres:17-alpine
@@ -49,10 +61,12 @@ jobs:
         with:
           version: ${{ env.MISE_VERSION }}
       - run: mise run lint
+        if: matrix.shard == '1/4'
         working-directory: apps/api
       - run: mise run test
         working-directory: apps/api
         env:
+          TEST_SHARD: ${{ matrix.shard }}
           # Same split as ci.yml - see ADR 0021.
           DATABASE_URL: postgresql+asyncpg://lorenzo_app:lorenzo_app@localhost:5432/lorenzo
           MIGRATIONS_DATABASE_URL: postgresql+asyncpg://lorenzo:lorenzo@localhost:5432/lorenzo
