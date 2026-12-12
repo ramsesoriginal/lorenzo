@@ -26,10 +26,13 @@ class Edition(Base):
         same_tenant_fk(
             "edition_book_fkey", ["book_entity_id"], "book", ["entity_id"], ondelete="NO ACTION"
         ),
+        CheckConstraint("issue_number > 0", name="edition_issue_number_check"),
     )
     entity_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     tenant_id: Mapped[TenantFk]
     book_entity_id: Mapped[uuid.UUID]
+    # The issue's own number, "Issue 14" (ADR 0545); none until it is given one.
+    issue_number: Mapped[int | None] = mapped_column(default=None)
 
 
 class Chapter(Base):

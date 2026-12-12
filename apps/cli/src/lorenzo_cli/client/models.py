@@ -1766,6 +1766,15 @@ class InviteRole(StrEnum):
     orga = "orga"
 
 
+class IssueDate(BaseModel):
+    entity_id: UUID = Field(..., title="Entity Id")
+    name: str = Field(..., title="Name")
+
+
+class IssueNumber(BaseModel):
+    issue_number: conint(ge=1, le=1000000) | None = Field(..., title="Issue Number")
+
+
 class ItemCreate(BaseModel):
     id: UUID | None = Field(None, title="Id")
     name: str = Field(..., title="Name")
@@ -2388,6 +2397,7 @@ class NewEdition(BaseModel):
     id: UUID | None = Field(None, title="Id")
     name: constr(min_length=1, max_length=300) = Field(..., title="Name")
     source_edition_id: UUID = Field(..., title="Source Edition Id")
+    issue_number: conint(ge=1, le=1000000) | None = Field(None, title="Issue Number")
 
 
 class NewManuscript(BaseModel):
@@ -4879,6 +4889,8 @@ class WritingEntry(BaseModel):
     look: Look2 | None = Field("plain", title="Look")
     bylines: list[Byline] | None = Field([], title="Bylines", validate_default=True)
     slot: Slot4 | None = Field(None, title="Slot")
+    issue_number: int | None = Field(None, title="Issue Number")
+    issue_date: IssueDate | None = None
     joined: bool | None = Field(False, title="Joined")
     joined_destination: JoinedDestination | None = None
     editions: list[ManuscriptSummary] | None = Field([], title="Editions", validate_default=True)
@@ -6737,6 +6749,8 @@ class ExportEntry(BaseModel):
     passages: list[ExportPassage] | None = Field(None, title="Passages")
     bylines: list[Byline] | None = Field(None, title="Bylines")
     slot: Slot | None = Field(None, title="Slot")
+    issue_number: int | None = Field(None, title="Issue Number")
+    issue_date: IssueDate | None = None
 
 
 class ExportSnapshot(BaseModel):

@@ -844,7 +844,9 @@ async def seed_every_content_table(
         ]
     )
     await session.flush()
-    session.add(Edition(entity_id=edition.id, book_entity_id=book.id, tenant_id=tenant_id))
+    session.add(
+        Edition(entity_id=edition.id, book_entity_id=book.id, tenant_id=tenant_id, issue_number=14)
+    )
     session.add(
         ManuscriptContents(entity_id=edition.id, tenant_id=tenant_id, settings={"enabled": True})
     )

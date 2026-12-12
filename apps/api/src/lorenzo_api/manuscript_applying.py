@@ -214,6 +214,7 @@ async def apply(
         content.manuscript_looks.clear()
         content.manuscript_bylines.clear()
         content.manuscript_slots.clear()
+        content.edition_numbers.clear()
         # Passages are written below too, with their places and without their readers.
         content.manuscript_passages.clear()
         manuscript_infos = {
@@ -567,6 +568,7 @@ async def apply(
             book_id = local(structure["book"])
             assert book_id is not None
             edition.book_entity_id = book_id
+            edition.issue_number = structure.get("issue_number")
         telling = structure["telling"]
         if telling:
             telling_row = await session.get(SceneTelling, entity_id)
