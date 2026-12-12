@@ -146,7 +146,13 @@ async def list_group_members(
     await require_tenant_participant(session, tenant_id=tenant_id, user=user)
     await get_entity_or_404(session, group_entity_id, tenant_id)
     members = await _group_members(session, tenant_id=tenant_id, group_entity_id=group_entity_id)
-    return [EntitySummary.from_entity(member) for member in members]
+    # A member the reader may not see is not listed (ADR 0561, ADR 0305).
+    visibility = await resolve_information_visibility(session, user_id=user.id, tenant_id=tenant_id)
+    return [
+        EntitySummary.from_entity(member)
+        for member in members
+        if visibility.can_see_entry(member.id)
+    ]
 
 
 async def _can_manage_member(
@@ -554,7 +560,12 @@ async def add_group_member(
     await session.commit()
     await set_tenant_rls_context(session, tenant_id)
     members = await _group_members(session, tenant_id=tenant_id, group_entity_id=group_entity_id)
-    return [EntitySummary.from_entity(member) for member in members]
+    visibility = await resolve_information_visibility(session, user_id=user.id, tenant_id=tenant_id)
+    return [
+        EntitySummary.from_entity(member)
+        for member in members
+        if visibility.can_see_entry(member.id)
+    ]
 
 
 @router.delete("/{group_entity_id}/members/{character_entity_id}")
@@ -590,7 +601,12 @@ async def remove_group_member(
         await session.commit()
         await set_tenant_rls_context(session, tenant_id)
     members = await _group_members(session, tenant_id=tenant_id, group_entity_id=group_entity_id)
-    return [EntitySummary.from_entity(member) for member in members]
+    visibility = await resolve_information_visibility(session, user_id=user.id, tenant_id=tenant_id)
+    return [
+        EntitySummary.from_entity(member)
+        for member in members
+        if visibility.can_see_entry(member.id)
+    ]
 
 
 @router.post("/{group_entity_id}/duplicate", status_code=201)

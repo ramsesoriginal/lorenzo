@@ -276,3 +276,24 @@ async def unhidden(
         RepositoryCopyLinkEntity.entity_id == entity_id,
         RepositoryCopyLinkEntity.hidden.is_(True),
     )
+
+
+async def reader_audience_hidden(
+    session: AsyncSession, tenant_id: uuid.UUID
+) -> frozenset[uuid.UUID]:
+    """What the audiences hide from this request's reader (ADR 0561), for a read that does not
+    hold the reader's visibility: a contents formula leaves it out. The resolution the request
+    already made is reused; a request without a reader (an internal read) hides nothing."""
+    user_id = session.info.get("entry_reader_user_id")
+    if user_id is None:
+        return frozenset()
+    known: dict[tuple[uuid.UUID, uuid.UUID], frozenset[uuid.UUID]] = session.info.get(
+        "audience_hidden", {}
+    )
+    if (tenant_id, user_id) not in known:
+        from lorenzo_api.information_visibility import resolve_information_visibility
+
+        return (
+            await resolve_information_visibility(session, user_id=user_id, tenant_id=tenant_id)
+        ).audience_hidden
+    return known[(tenant_id, user_id)]

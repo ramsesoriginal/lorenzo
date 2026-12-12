@@ -7,19 +7,22 @@ read whose stats include a winning contents formula, what's directly inside
 each entity in it (with stack counts), and every one's effective stats.
 
 Nothing is loaded when no contents formula wins, so a read that doesn't use
-one costs nothing more. Everything physically inside counts, whatever the
-reader may see (ADR 0127): the queries are scoped by tenant only.
+one costs nothing more. Everything physically inside counts (ADR 0127), but
+what the audiences hide from the reader, with what it holds (ADR 0561): a reader cannot infer
+a hidden entry from its container's aggregates. A check that is not a read (capacity) passes
+nothing hidden and measures everything.
 """
 
 import uuid
 from collections import defaultdict
 from collections.abc import Iterable
 
-from sqlalchemy import select
+from sqlalchemy import select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from lorenzo_api.entity_access import recursive_descendants_cte
+from lorenzo_api.entity_access import entity_id_among, recursive_descendants_cte
+from lorenzo_api.entry_visibility import reader_audience_hidden
 from lorenzo_api.models import (
     Containment,
     Entity,
@@ -43,14 +46,22 @@ def _has_contents_formula(entity: Entity) -> bool:
 
 
 async def load_contents(
-    session: AsyncSession, *, tenant_id: uuid.UUID, root_ids: Iterable[uuid.UUID]
+    session: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    root_ids: Iterable[uuid.UUID],
+    hidden: frozenset[uuid.UUID] | None = None,
 ) -> Contents:
     """What's inside `root_ids`, to the containment walk's depth cap (ADR
     0016), and the effective stats of all of it. What's directly inside
     comes from every containment row under the loaded entities, so a row
-    leading back into the subtree - a cycle - is seen, not cut short."""
+    leading back into the subtree - a cycle - is seen, not cut short. `hidden` is left out with
+    what it holds; by default what the audiences hide from the request's reader (ADR 0561).
+    A check that measures what is physically there (capacity) passes an empty set."""
+    if hidden is None:
+        hidden = await reader_audience_hidden(session, tenant_id)
     roots = frozenset(root_ids)
-    descendants = recursive_descendants_cte(roots, tenant_id)
+    descendants = recursive_descendants_cte(roots, tenant_id, excluded=hidden)
     loaded = roots | set(await session.scalars(select(descendants.c.child_entity_id)))
 
     children: dict[uuid.UUID, list[tuple[uuid.UUID, int]]] = defaultdict(list)
@@ -76,7 +87,11 @@ async def load_contents(
             (FeatureInstance.entity_id == Containment.child_entity_id)
             & (FeatureInstance.tenant_id == Containment.tenant_id),
         )
-        .where(Containment.parent_entity_id.in_(loaded), Containment.tenant_id == tenant_id)
+        .where(
+            Containment.parent_entity_id.in_(loaded),
+            Containment.tenant_id == tenant_id,
+            ~entity_id_among(Containment.child_entity_id, hidden) if hidden else true(),
+        )
         .order_by(Containment.child_entity_id)
     ):
         children[parent].append((child, quantity))
@@ -110,7 +125,9 @@ async def attach_contents(
     if not needing:
         return
     contents = await load_contents(
-        session, tenant_id=tenant_id, root_ids=[entity.id for entity in needing]
+        session,
+        tenant_id=tenant_id,
+        root_ids=[entity.id for entity in needing],
     )
     # A root inside another root's subtree is read with its own rows, which
     # evaluation already has; the others are what's below.
@@ -141,5 +158,9 @@ async def contents_for_rows(
     ]
     if not needing:
         return None
-    loaded = await load_contents(session, tenant_id=tenant_id, root_ids=needing)
+    loaded = await load_contents(
+        session,
+        tenant_id=tenant_id,
+        root_ids=needing,
+    )
     return Contents(stats={**loaded.stats, **stats}, children=loaded.children, held=loaded.held)

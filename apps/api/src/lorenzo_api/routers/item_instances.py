@@ -135,7 +135,11 @@ router = APIRouter(
 
 
 def _item_instances_by_container_stmt(
-    tenant_id: uuid.UUID, container_id: uuid.UUID, *, recursive: bool
+    tenant_id: uuid.UUID,
+    container_id: uuid.UUID,
+    *,
+    recursive: bool,
+    hidden: frozenset[uuid.UUID] = frozenset(),
 ) -> Select[Any]:
     if not recursive:
         # Direct children only.
@@ -156,7 +160,9 @@ def _item_instances_by_container_stmt(
     # listing and RFC 0005/0009's reachability walks share one
     # implementation, not two independent copies of the identical
     # containment traversal.
-    cte = recursive_descendants_cte(frozenset({container_id}), tenant_id)
+    # What the reader may not see is not walked through: its contents are hidden with it (ADR
+    # 0561).
+    cte = recursive_descendants_cte(frozenset({container_id}), tenant_id, excluded=hidden)
     return (
         select(VItemInstance)
         .select_from(cte.join(VItemInstance, VItemInstance.entity_id == cte.c.child_entity_id))
@@ -306,7 +312,7 @@ async def list_item_instances(
         # with no other response difference either.
         await get_entity_or_404(session, container_id, tenant_id)
         stmt = _item_instances_by_container_stmt(
-            tenant_id, container_id, recursive=recursive
+            tenant_id, container_id, recursive=recursive, hidden=visibility.audience_hidden
         ).where(predicate)
     else:
         stmt = (
@@ -481,7 +487,10 @@ async def list_item_instances_held_by(
         raise EntityNotFoundError(detail=f"No entity with id {entity_id} in tenant {tenant_id}")
 
     held = await reachable_entity_ids(
-        session, root_entity_ids=frozenset({entity_id}), tenant_id=tenant_id
+        session,
+        root_entity_ids=frozenset({entity_id}),
+        tenant_id=tenant_id,
+        excluded=visibility.audience_hidden,
     )
     stmt = (
         select(VItemInstance, Containment.parent_entity_id)
@@ -641,7 +650,10 @@ async def list_item_instances_controlled_by(
     )
     # What it and its groups own, and everything under either, at any depth.
     walked = await reachable_entity_ids(
-        session, root_entity_ids=frozenset({entity_id}) | group_ids, tenant_id=tenant_id
+        session,
+        root_entity_ids=frozenset({entity_id}) | group_ids,
+        tenant_id=tenant_id,
+        excluded=visibility.audience_hidden,
     )
     # Every containment row under the walk, and every row into what directly
     # holds something in it - a column says when its container holds more
