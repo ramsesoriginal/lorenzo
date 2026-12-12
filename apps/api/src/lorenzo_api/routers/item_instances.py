@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
@@ -10,6 +10,7 @@ from fastapi_pagination import Page
 from fastapi_pagination.ext.sqlalchemy import apaginate
 from fastapi_problem.error import Problem
 from sqlalchemy import ColumnElement, Select, and_, exists, func, or_, select, true
+from sqlalchemy.orm import aliased
 
 from lorenzo_api.activity_log import record_activity
 from lorenzo_api.binding import (
@@ -47,7 +48,7 @@ from lorenzo_api.entity_access import (
     recursive_descendants_cte,
     surroundings,
 )
-from lorenzo_api.entry_visibility import unhidden
+from lorenzo_api.entry_visibility import unhidden, visible_entry_clause
 from lorenzo_api.etag import check_if_match, etag_for
 from lorenzo_api.exceptions import (
     EntityNotFoundError,
@@ -198,9 +199,13 @@ async def _visible_owner_predicate(
     someone else's item via can_manage_any_of_campaigns, without holding
     ORGA, would otherwise 404 on the very write they just made.
     """
-    return _owner_predicate_for(
-        await caller_reach(session, tenant_id=tenant_id, user=user, visibility=visibility)
-    ) & await unhidden(session, tenant_id, VItemInstance.entity_id)
+    return (
+        _owner_predicate_for(
+            await caller_reach(session, tenant_id=tenant_id, user=user, visibility=visibility)
+        )
+        & await unhidden(session, tenant_id, VItemInstance.entity_id)
+        & _visible_instance(visibility)
+    )
 
 
 async def caller_reach(
@@ -226,6 +231,20 @@ async def caller_reach(
         tenant_id=tenant_id,
     )
     return self_reachable | visibility.gm_reachable_entity_ids
+
+
+def _visible_instance(visibility: InformationVisibility) -> ColumnElement[bool]:
+    """The entry audience gate on an item instance: its own entry, and each of its prototypes,
+    since an instance shows its prototype's name and text. An instance of an item the reader
+    may not see is not found, the same as the item itself. A prototype is asked only its
+    audiences: one its repository hides still gives its text, unnamed, to the entries below it
+    (ADR 0437), as `resolve_information_visibility` keeps the audiences' share apart."""
+    prototype = aliased(EntityPrototype)
+    audience_only = replace(visibility, hides_entries=False)
+    return visible_entry_clause(visibility, VItemInstance.entity_id) & ~exists().where(
+        prototype.entity_id == VItemInstance.entity_id,
+        ~visible_entry_clause(audience_only, prototype.prototype_id),
+    )
 
 
 def _owner_predicate_for(reach: frozenset[uuid.UUID] | None) -> ColumnElement[bool]:
@@ -353,6 +372,7 @@ async def _grouped_by_container_response(
             owner_predicate,
             VItemInstance.tenant_id == tenant_id,
             await unhidden(session, tenant_id, VItemInstance.entity_id),
+            _visible_instance(visibility),
         )
         .options(*eager_load_options(VItemInstance.entity))
         .order_by(Containment.parent_entity_id, VItemInstance.entity_id)
@@ -470,6 +490,7 @@ async def list_item_instances_held_by(
             VItemInstance.entity_id.in_(held - {entity_id}),
             _owner_predicate_for(reach),
             await unhidden(session, tenant_id, VItemInstance.entity_id),
+            _visible_instance(visibility),
             VItemInstance.tenant_id == tenant_id,
         )
         .options(*eager_load_options(VItemInstance.entity))
@@ -656,6 +677,7 @@ async def list_item_instances_controlled_by(
                     VItemInstance.entity_id.in_(walked - {entity_id} - group_ids),
                     VItemInstance.tenant_id == tenant_id,
                     await unhidden(session, tenant_id, VItemInstance.entity_id),
+                    _visible_instance(visibility),
                 )
                 .options(*eager_load_options(VItemInstance.entity))
                 .order_by(VItemInstance.entity_id)

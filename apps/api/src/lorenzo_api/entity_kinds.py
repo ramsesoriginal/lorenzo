@@ -144,18 +144,30 @@ PUBLISHABLE_KIND_COMBINATIONS: frozenset[tuple[str, ...]] = frozenset(
 )
 
 
-# The kinds whose outer audience belongs to them: removing a Location leaves that row alone.
+# The kinds an outer audience row belongs to (the ones PUT ./audience takes, routers/entities.py):
+# removing one of them deletes the row only when none of these is left on the entry.
 _AUDIENCE_KINDS = frozenset(
     {
         "fact",
         "calendar",
         "clock",
+        "location",
+        "map",
+        "connection",
+        "relationship",
+        "social_web",
         "calendar_period",
         "event",
         "observance",
         "scene",
         "session",
         "scene_appearance",
+        "book",
+        "carrier",
+        "edition",
+        "chapter",
+        "scene_telling",
+        "being",
     }
 )
 
@@ -514,24 +526,18 @@ async def remove_kind(
                 f"DELETE /tenants/{tenant_id}/characters/{entity_id} before it stops being a being"
             )
         marker = Being
-    if kind in ("location", "map", "connection", "relationship", "social_web"):
+    if kind == "fact":
+        marker = Fact
+    if kind in ("location", "map", "connection", "relationship", "social_web", "fact"):
         audience = await session.get(EntityAudience, entity_id)
         if audience is not None:
             if not audience.is_public:
                 raise InvalidKindRequestError(
                     detail=f"Make the entry audience public before removing its {kind} kind."
                 )
-            if not (await kinds_of_entry(session, entity_id)) & _AUDIENCE_KINDS:
+            # The row stays while another kind on the entry still has it.
+            if not ((await kinds_of_entry(session, entity_id)) - {kind}) & _AUDIENCE_KINDS:
                 await session.delete(audience)
-    if kind == "fact":
-        marker = Fact
-        audience = await session.get(EntityAudience, entity_id)
-        if audience is not None:
-            if not audience.is_public:
-                raise InvalidKindRequestError(
-                    detail="Make the entry audience public before removing its fact kind."
-                )
-            await session.delete(audience)
     removed = await session.scalar(
         delete(marker)
         .where(marker.entity_id == entity_id, marker.tenant_id == tenant_id)
@@ -773,6 +779,11 @@ async def require_deletable(
 
 
 KIND_WORDS = {
+    "book": "book",
+    "carrier": "carrier",
+    "edition": "edition",
+    "chapter": "chapter",
+    "scene_telling": "scene telling",
     "scene": "scene",
     "session": "session",
     "scene_appearance": "scene appearance",

@@ -22,10 +22,14 @@ from lorenzo_api.models import (
     AuditLog,
     Being,
     Entity,
+    EntityAudience,
     EntityPrototype,
     EntitySlug,
+    Fact,
     Item,
     ItemInstance,
+    Location,
+    Map,
 )
 
 
@@ -387,6 +391,45 @@ async def test_a_kind_is_removed_and_the_entry_survives(
     last = await client.delete(_url(tenant_id, sentient, "kinds", "item"))
     assert last.json()["kinds"] == []
     assert (await client.get(_url(tenant_id, sentient))).status_code == 200
+    await delete_tenant(tenant_id)
+
+
+async def _audience_entry(tenant_id: uuid.UUID, *kinds: str) -> uuid.UUID:
+    """An entry with these kinds (location, map, fact) and an open audience of its own."""
+    async with admin_session_factory() as session:
+        entity = Entity(tenant_id=tenant_id, name="Harbour")
+        session.add(entity)
+        await session.flush()
+        if "location" in kinds:
+            session.add(Location(entity_id=entity.id, tenant_id=tenant_id))
+        if "map" in kinds:
+            system = {"format": "lorenzo.map-system/1", "kind": "plane", "extent": [0, 0, 10, 10]}
+            session.add(Map(entity_id=entity.id, tenant_id=tenant_id, system=system))
+        if "fact" in kinds:
+            session.add(Fact(entity_id=entity.id, tenant_id=tenant_id))
+        session.add(EntityAudience(entity_id=entity.id, tenant_id=tenant_id, is_public=True))
+        await session.commit()
+        return entity.id
+
+
+async def test_removing_a_kind_keeps_the_audience_a_remaining_kind_carries(
+    client: AsyncClient, test_user_id: uuid.UUID
+) -> None:
+    tenant_id = await make_tenant(test_user_id)
+    for kinds, removed in (
+        (("location", "map"), "map"),
+        (("location", "map"), "location"),
+        (("location", "fact"), "fact"),
+        (("location", "fact"), "location"),
+    ):
+        entry = await _audience_entry(tenant_id, *kinds)
+        response = await client.delete(_url(tenant_id, entry, "kinds", removed))
+        assert response.status_code == 200, response.text
+        assert await _rows(EntityAudience, entry) == 1, (kinds, removed)
+        # The last kind that has an audience takes the row with it.
+        (left,) = set(kinds) - {removed}
+        assert (await client.delete(_url(tenant_id, entry, "kinds", left))).status_code == 200
+        assert await _rows(EntityAudience, entry) == 0, (kinds, left)
     await delete_tenant(tenant_id)
 
 

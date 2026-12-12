@@ -181,6 +181,7 @@ _MARKER_MODELS: dict[str, Any] = {
     "being": Being,
     "fact": Fact,
     "location": Location,
+    "map": Map,
     "feature": Feature,
 }
 
@@ -997,6 +998,14 @@ class _Applier:
             s.add_all(replacements)
             await s.flush()
             return True
+        if (
+            name.startswith(("map_", "placements:"))
+            and change.upstream is None
+            and await s.get(Map, e) is None
+        ):
+            # The Map went with its kind (in this update or an earlier one), and what it held
+            # went with it.
+            return True
         if name == "map_system":
             from lorenzo_map import MapDocumentError, validate_system
 
@@ -1395,6 +1404,16 @@ class _Applier:
                 .where(Item.entity_id == e, Item.tenant_id == t)
                 .values(starts_inactive=bool(change.upstream))
             )
+            if "item" not in row.upstream.get("kinds", []):
+                # A feature that is no item: the value is the feature's.
+                await s.execute(
+                    update(Feature)
+                    .where(Feature.entity_id == e, Feature.tenant_id == t)
+                    .values(starts_inactive=bool(change.upstream))
+                )
+            return True
+        if name == "feature_starts_inactive":
+            # An item that is also a feature: the feature's own value.
             await s.execute(
                 update(Feature)
                 .where(Feature.entity_id == e, Feature.tenant_id == t)
@@ -1877,7 +1896,24 @@ class _Applier:
                     values["starts_inactive"] = bool(row.upstream.get("starts_inactive"))
                 if kind == "feature":
                     values["repeatable"] = bool(row.upstream.get("repeatable"))
-                    values["starts_inactive"] = bool(row.upstream.get("starts_inactive"))
+                    values["starts_inactive"] = bool(
+                        row.upstream.get(
+                            "feature_starts_inactive"
+                            if "item" in row.upstream.get("kinds", [])
+                            else "starts_inactive"
+                        )
+                    )
+                if kind == "map":
+                    # A Map has its system (ADR 0336); its look and subject follow as their own
+                    # fields of the same update.
+                    from lorenzo_map import MapDocumentError, validate_system
+
+                    try:
+                        values["system"] = validate_system(row.upstream.get("map_system"))
+                    except MapDocumentError as error:
+                        self.skip(row, "kinds", error.reason)
+                        ok = False
+                        continue
                 await s.execute(insert(_MARKER_MODELS[kind]).values(**values))
                 if kind == "fact" and await s.get(EntityAudience, e) is None:
                     s.add(EntityAudience(entity_id=e, tenant_id=t, is_public=False))
