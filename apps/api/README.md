@@ -110,6 +110,14 @@ Ancestry and LorenzoScript links remain independent of About ([ADR 0305](../../d
 An entry of other kinds may also be a fact, an Event or a Clock: `PUT .../entities/{id}/kinds/{kind}`
 adds the kind and keeps the audience the entry has, opening a new row for one that had none
 ([ADR 0561](../../docs/adr/0561-audience-of-a-gained-kind.md), [docs/domain/kinds.md](../../docs/domain/kinds.md)).
+A restricted entry that is also an item, an inventory item or a being is hidden whole from a reader
+outside its audience: it is not listed in its container, a group or a sheet, what it holds is not
+walked through, and a contents formula (a container's weight) leaves it out, so aggregates differ by
+reader; capacity checks on a move still measure everything. Reach follows the strictest kind
+([ADR 0562](../../docs/adr/0562-reach-follows-the-kinds.md)): an Author in a library does not change an entry
+that is also a being or an inventory item, and the Location, Map, Clock, Connection, Relationship
+and Social web markers do not widen an event manager's reach to an entry that is also a being or
+an item.
 
 ## Authored calendars and dated entries
 

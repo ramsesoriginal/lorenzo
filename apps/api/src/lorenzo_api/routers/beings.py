@@ -49,7 +49,11 @@ from lorenzo_api.models import (
     VItemInstance,
 )
 from lorenzo_api.routers.entities import _INFORMATION_LOAD_OPTIONS
-from lorenzo_api.routers.item_instances import _owner_predicate_for, caller_reach
+from lorenzo_api.routers.item_instances import (
+    _owner_predicate_for,
+    _visible_instance,
+    caller_reach,
+)
 from lorenzo_api.routers.items import eager_load_options
 from lorenzo_api.routers.templates import (
     held_column_names,
@@ -234,6 +238,8 @@ async def get_being_sheet(
                             )
                         ),
                         _owner_predicate_for(reach),
+                        # A weapon the reader may not see is not on the sheet (ADR 0561).
+                        _visible_instance(visibility),
                     )
                     .options(
                         *eager_load_options(VItemInstance.entity),
