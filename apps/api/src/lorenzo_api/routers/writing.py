@@ -31,7 +31,7 @@ from lorenzo_api.exceptions import (
     InvalidKindRequestError,
     PreconditionFailedError,
 )
-from lorenzo_api.information_visibility import resolve_information_visibility
+from lorenzo_api.information_visibility import InformationVisibility, resolve_information_visibility
 from lorenzo_api.manuscript_bylines import CARRY_BYLINES, Byline, bylines_of, seen
 from lorenzo_api.manuscript_bylines import named as named_by
 from lorenzo_api.manuscript_passages import PASSAGE, Passage, passages_of
@@ -39,10 +39,12 @@ from lorenzo_api.manuscript_redirects import require_unjoined
 from lorenzo_api.models import (
     Being,
     Book,
+    CalendarPeriod,
     Carrier,
     Chapter,
     Edition,
     Entity,
+    EntryCalendarPeriod,
     Information,
     ManuscriptByline,
     ManuscriptContents,
@@ -82,6 +84,15 @@ class NewBook(NewManuscript):
 
 class NewEdition(NewManuscript):
     source_edition_id: uuid.UUID
+    # The new issue's number; by default the source's plus one, if it has one (ADR 0545).
+    issue_number: int | None = Field(default=None, ge=1, le=1_000_000)
+
+
+class IssueDate(BaseModel):
+    """An Edition's in-world date: the period, in its calendar's own words (ADR 0545)."""
+
+    entity_id: uuid.UUID
+    name: str
 
 
 class Element(BaseModel):
@@ -140,6 +151,10 @@ class WritingEntry(BaseModel):
     # Where a part placed in an Edition sits on the Newspaper look's page; null for Column, and
     # for a part that isn't placed directly in an Edition (ADR 0544).
     slot: Literal["lead", "box", "full"] | None = None
+    # An Edition's issue number and in-world date, the first of its dates the reader can see
+    # (ADR 0545). Null for any other part, and for an Edition without them.
+    issue_number: int | None = None
+    issue_date: IssueDate | None = None
     joined: bool = False
     joined_destination: JoinedDestination | None = None
     editions: list[ManuscriptSummary] = []
@@ -277,6 +292,36 @@ async def slot_of(
     return cast(Literal["lead", "box", "full"], row.slot) if row else None
 
 
+async def issue_date_of(
+    session: SessionDep, tenant_id: uuid.UUID, id: uuid.UUID, vis: InformationVisibility
+) -> IssueDate | None:
+    """An Edition's in-world date: the first of its dates the reader can see, in the order the
+    entry's dates are listed (ADR 0545)."""
+    row = (
+        await session.execute(
+            select(Entity.id, Entity.name)
+            .join(CalendarPeriod, CalendarPeriod.entity_id == Entity.id)
+            .join(
+                EntryCalendarPeriod,
+                EntryCalendarPeriod.period_entity_id == CalendarPeriod.entity_id,
+            )
+            .where(
+                EntryCalendarPeriod.entity_id == id,
+                EntryCalendarPeriod.tenant_id == tenant_id,
+                visible_entry_clause(vis, CalendarPeriod.entity_id),
+            )
+            .order_by(
+                CalendarPeriod.calendar_entity_id,
+                CalendarPeriod.year,
+                CalendarPeriod.segment,
+                CalendarPeriod.day,
+            )
+            .limit(1)
+        )
+    ).first()
+    return IssueDate(entity_id=row[0], name=row[1]) if row else None
+
+
 async def result(
     session: SessionDep, tenant_id: uuid.UUID, id: uuid.UUID, user: CurrentUser, response: Response
 ) -> WritingEntry:
@@ -325,6 +370,7 @@ async def result(
     look_row = await session.get(ManuscriptLook, id)
     look = look_row.look if look_row else "plain"
     slot = await slot_of(session, id, placement)
+    issue_date = await issue_date_of(session, tenant_id, id, vis) if edition else None
     source_id = telling.scene_entity_id if telling and telling.uses_scene_manuscript else id
     if source_id in visible:
         info, payloads = await manuscript_payloads(session, tenant_id, source_id)
@@ -460,6 +506,8 @@ async def result(
         shows_title=telling.shows_title if telling else True,
         look=look,
         slot=slot,
+        issue_number=edition.issue_number if edition else None,
+        issue_date=issue_date,
         bylines=seen(own_bylines, names),
         parent_id=placement.parent_entity_id
         if placement and placement.parent_entity_id in visible
@@ -737,7 +785,14 @@ async def duplicate_edition(
         )
         source_telling = await session.get(SceneTelling, source_id)
         session.add(
-            Edition(entity_id=target, tenant_id=tenant_id, book_entity_id=source.book_entity_id)
+            Edition(
+                entity_id=target,
+                tenant_id=tenant_id,
+                book_entity_id=source.book_entity_id,
+                # A new issue follows the one it is made from (ADR 0545).
+                issue_number=body.issue_number
+                or (source.issue_number + 1 if source.issue_number else None),
+            )
             if source_id == body.source_edition_id
             else SceneTelling(
                 entity_id=target,
@@ -1067,6 +1122,43 @@ async def change_slot(
     )
     if body.slot != "column":
         session.add(ManuscriptSlot(entity_id=id, tenant_id=tenant_id, slot=body.slot))
+    row.updated_at = datetime.now(UTC)
+    row.updated_by = user.id
+    await session.commit()
+    await set_tenant_rls_context(session, tenant_id)
+    return await result(session, tenant_id, id, user, response)
+
+
+class IssueNumber(BaseModel):
+    issue_number: int | None = Field(ge=1, le=1_000_000)
+
+
+@router.put("/entries/{id}/issue-number")
+async def change_issue_number(
+    tenant_id: uuid.UUID,
+    id: uuid.UUID,
+    body: IssueNumber,
+    response: Response,
+    session: SessionDep,
+    user: CurrentUser,
+    if_match: Annotated[str | None, Header()] = None,
+) -> WritingEntry:
+    """An Edition's own number, "Issue 14" (ADR 0545); null takes it away."""
+    await author(session, tenant_id, user)
+    row = await entry(session, tenant_id, id, user, lock=True)
+    edition = await session.get(Edition, id)
+    if edition is None:
+        raise InvalidKindRequestError(detail="Only an Edition has an issue number.")
+    current = await result(session, tenant_id, id, user, response)
+    if if_match is None:
+        raise EventOrderPreconditionRequiredError(
+            detail="Read the Edition before changing its number."
+        )
+    if if_match != current.version:
+        raise PreconditionFailedError(detail="This Edition changed. Read it again.")
+    if edition.issue_number == body.issue_number:
+        return current
+    edition.issue_number = body.issue_number
     row.updated_at = datetime.now(UTC)
     row.updated_by = user.id
     await session.commit()

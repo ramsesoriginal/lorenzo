@@ -396,6 +396,8 @@ class Content:
     manuscript_bylines: dict[uuid.UUID, list[dict[str, Any]]] = field(default_factory=dict)
     # Each newspaper piece's slot that isn't Column (ADR 0544).
     manuscript_slots: dict[uuid.UUID, str] = field(default_factory=dict)
+    # An Edition's issue number, where it has one (ADR 0545).
+    edition_numbers: dict[uuid.UUID, int] = field(default_factory=dict)
     carrier_coverage: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     editions: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
     manuscript_redirects: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
@@ -705,6 +707,13 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
     }
     c.editions = dict(
         await rows(Edition.entity_id, Edition.book_entity_id, where=Edition.tenant_id == t)
+    )
+    c.edition_numbers = dict(
+        await rows(
+            Edition.entity_id,
+            Edition.issue_number,
+            where=(Edition.tenant_id == t) & Edition.issue_number.is_not(None),
+        )
     )
     c.manuscript_redirects = {
         source: {"destination": destination, "payload": payload, "child": child}

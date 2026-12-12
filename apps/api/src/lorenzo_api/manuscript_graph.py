@@ -137,6 +137,12 @@ def snapshots(
                 **(
                     {"slot": content.manuscript_slots[id]} if id in content.manuscript_slots else {}
                 ),
+                # An Edition's number only when it has one (ADR 0545).
+                **(
+                    {"issue_number": content.edition_numbers[id]}
+                    if id in content.edition_numbers
+                    else {}
+                ),
             },
             "passages": sorted(passages[id], key=lambda row: (row["position"], row["id"])),
         }

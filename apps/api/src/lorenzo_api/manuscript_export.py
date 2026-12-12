@@ -14,10 +14,11 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from lorenzo_api.campaign_access import is_tenant_author
+from lorenzo_api.campaign_access import is_tenant_author, is_tenant_participant
 from lorenzo_api.chapter_numbering import projection
 from lorenzo_api.dependencies import CurrentUser
 from lorenzo_api.exceptions import ManuscriptExportError
+from lorenzo_api.information_visibility import resolve_information_visibility
 from lorenzo_api.manuscript_bylines import Byline, visible_bylines
 from lorenzo_api.manuscript_contents import contents_tree, visible_contents
 from lorenzo_api.manuscript_passages import PASSAGE
@@ -35,7 +36,14 @@ from lorenzo_api.models import (
 )
 from lorenzo_api.routers.chapter_numbering import read_numbering
 from lorenzo_api.routers.manuscript_contents import read_contents
-from lorenzo_api.routers.writing import Element, JoinedDestination, result, writing_kind
+from lorenzo_api.routers.writing import (
+    Element,
+    IssueDate,
+    JoinedDestination,
+    issue_date_of,
+    result,
+    writing_kind,
+)
 from lorenzo_api.routers.writing_reviews import scope, sources
 
 MAX_ENTRIES = 5_000
@@ -93,6 +101,9 @@ class ExportEntry(BaseModel):
     bylines: list[Byline] = Field(default_factory=list)
     # Its place on the page, when it is placed directly in an Edition (ADR 0544).
     slot: Literal["lead", "box", "full"] | None = None
+    # An Edition's number and in-world date, for its dateline (ADR 0545).
+    issue_number: int | None = None
+    issue_date: IssueDate | None = None
 
 
 class ExportSnapshot(BaseModel):
@@ -148,6 +159,8 @@ async def ordinary_entries(
                 joined_destination=view.joined_destination,
                 bylines=view.bylines,
                 slot=view.slot,
+                issue_number=view.issue_number,
+                issue_date=view.issue_date,
             )
         if payload is None:
             for element in reversed(loaded[id].elements):
@@ -251,6 +264,18 @@ async def review_entries(
             )
         )
     }
+    # The issue's number, and its date only for a reader of the library: a reviewer from outside
+    # sees no period of it, as with a byline naming an entry (ADR 0545).
+    editions = {
+        row.entity_id: row
+        for row in await session.scalars(
+            select(Edition).where(Edition.tenant_id == tenant, Edition.entity_id.in_(reachable))
+        )
+    }
+    dates = {}
+    if editions and await is_tenant_participant(session, tenant_id=tenant, user_id=user.id):
+        vis = await resolve_information_visibility(session, tenant_id=tenant, user_id=user.id)
+        dates = {id: await issue_date_of(session, tenant, id, vis) for id in editions}
     entries = []
     for item in rows:
         elements: list[Element] = []
@@ -284,6 +309,8 @@ async def review_entries(
                 slot=cast(Literal["lead", "box", "full"], slots[item.id])
                 if item.id in slots
                 else None,
+                issue_number=editions[item.id].issue_number if item.id in editions else None,
+                issue_date=dates.get(item.id),
                 contents=[row.model_dump(mode="json") for row in selected_contents]
                 if selected_contents is not None
                 else None,

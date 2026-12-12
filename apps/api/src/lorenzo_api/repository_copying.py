@@ -947,7 +947,12 @@ class _Planner:
                 if book is None:
                     raise InvalidRepositoryUpdateError(detail="Copy the Book before its Edition.")
                 self.rows["edition"].append(
-                    {"entity_id": new, "tenant_id": tenant_id, "book_entity_id": book}
+                    {
+                        "entity_id": new,
+                        "tenant_id": tenant_id,
+                        "book_entity_id": book,
+                        "issue_number": c.edition_numbers.get(e),
+                    }
                 )
             if "scene" in kinds:
                 source_period = c.scenes.get(e)
