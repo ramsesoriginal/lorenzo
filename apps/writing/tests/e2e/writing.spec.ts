@@ -6291,6 +6291,54 @@ test('a newspaper piece takes a slot on the page, and the Newspaper look sets th
   }
 });
 
+test('a Newspaper work exports to Word with a Lead in two columns and the pieces after it in three', async ({
+  browser,
+}) => {
+  // Word can't set pieces side by side: a Newspaper work's export says so, and its file sets a
+  // Lead in two columns and the pieces after it in three (ADR 0544, N3).
+  test.setTimeout(120000);
+  const { page, context, tenant } = await world(browser);
+  try {
+    const text = await bookWith(page, tenant.id, ['Fire at the Mill', 'Notices']);
+    await railRow(page, 'Fire at the Mill').click();
+    await text.fill('The mill burned at dawn.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await page.locator('.slot-chip').click();
+    const menu = page.getByRole('menu', { name: 'On the page' });
+    await menu.getByText('Lead: two columns wide', { exact: true }).click();
+    await expect(page.locator('.slot-chip')).toHaveText('On the page: Lead');
+    await railRow(page, 'Notices').click();
+    await page.locator('.slot-chip').click();
+    await menu.getByText('Box: one column, ruled round', { exact: true }).click();
+    await expect(page.locator('.slot-chip')).toHaveText('On the page: Box');
+    await railRow(page, 'One page book').click();
+    await more(page, 'Look…');
+    const sheet = page.getByRole('dialog', { name: 'Look' });
+    await sheet.getByRole('radio', { name: /^Newspaper/ }).check();
+    await sheet.getByRole('button', { name: 'Use this look', exact: true }).click();
+    await expect(page.locator('.work')).toHaveAttribute('data-look', 'newspaper');
+    await openDetails(page);
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const exporting = page.getByRole('dialog', { name: 'Export' });
+    await expect(
+      exporting.getByText(
+        'Word sets a Lead in two columns and the pieces after it in three, one after another: pieces side by side are for Read and print.',
+      ),
+    ).toBeVisible();
+    await exporting.getByRole('button', { name: 'Preview saved writing' }).click();
+    const downloading = page.waitForEvent('download');
+    await exporting.getByRole('button', { name: 'Download Word' }).click();
+    const { readFileSync } = await import('node:fs');
+    const { strFromU8, unzipSync } = await import('fflate');
+    const files = unzipSync(new Uint8Array(readFileSync(await (await downloading).path())));
+    const document = strFromU8(files['word/document.xml'] ?? new Uint8Array());
+    expect([...document.matchAll(/<w:cols w:num="(\d)"/g)].map((m) => m[1])).toEqual(['2', '3']);
+    expect(document).toContain('<w:pBdr>');
+  } finally {
+    await context.close();
+  }
+});
+
 test('a part says who wrote it, in the world, from a chip under its title, and Read says so', async ({
   browser,
 }) => {

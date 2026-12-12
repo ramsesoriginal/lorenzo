@@ -185,3 +185,25 @@ describe('Word in, a byline (ADR 0564)', () => {
     expect(result.content).toBe('by Orlea Vint\n\nGossip.');
   });
 });
+
+describe('Word in, a Newspaper issue (ADR 0544)', () => {
+  it('reads the pieces back one after another, their columns and rules left behind', () => {
+    const result = fromDocx(
+      'crier.docx',
+      toDocx(
+        [
+          { kind: 'heading', depth: 1, text: 'The Crier' },
+          { kind: 'piece', slot: 'lead' },
+          { kind: 'heading', depth: 2, text: 'Fire' },
+          { kind: 'text', content: 'Smoke.' },
+          { kind: 'piece', slot: 'box' },
+          { kind: 'heading', depth: 2, text: 'Notices' },
+          { kind: 'text', content: 'A goat.' },
+        ],
+        { look: 'newspaper' },
+      ),
+    );
+    expect(result.title).toBe('The Crier');
+    expect(result.content).toBe('## Fire\n\nSmoke.\n\n## Notices\n\nA goat.');
+  });
+});

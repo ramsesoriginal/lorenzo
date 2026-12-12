@@ -339,8 +339,16 @@ export function exportControls(
     if (details.isConnected) await printExport(saved, () => details.isConnected);
   });
   source.disabled = markdown.disabled = word.disabled = print.disabled = true;
+  // Word can't set pieces side by side; a Newspaper work is told so before it asks (ADR 0544).
+  const newspaper = node(
+    'p',
+    'Word sets a Lead in two columns and the pieces after it in three, one after another: pieces side by side are for Read and print.',
+  );
+  newspaper.className = 'caption';
+  newspaper.hidden = true;
   details.append(
     actions,
+    newspaper,
     node(
       'p',
       'For PDF, choose Save as PDF in the print dialog. Turn off browser headers and footers for a clean manuscript.',
@@ -354,7 +362,14 @@ export function exportControls(
   close.addEventListener('click', () => closeDialog(dialog));
   dialog.append(heading, details, close);
   fadeOnDismiss(dialog);
-  open.addEventListener('click', () => openDialog(dialog));
+  open.addEventListener('click', () => {
+    openDialog(dialog);
+    void Promise.resolve(look())
+      .then((now) => {
+        newspaper.hidden = now !== 'newspaper';
+      })
+      .catch(() => {});
+  });
   host.append(open, dialog);
   return host;
 }

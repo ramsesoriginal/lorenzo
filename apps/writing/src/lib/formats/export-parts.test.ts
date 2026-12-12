@@ -112,3 +112,52 @@ describe('exportParts, bylines (ADR 0564)', () => {
     ]);
   });
 });
+
+describe('exportParts, newspaper pieces (ADR 0544)', () => {
+  it('marks where each piece of an Edition starts, with its slot, and nothing below it', () => {
+    const snapshot = {
+      root_id: 'ed',
+      entries: [
+        {
+          id: 'ed',
+          name: 'The Crier',
+          kind: 'edition',
+          elements: [
+            { id: 'lead', kind: 'chapter' },
+            { id: 'plain', kind: 'chapter' },
+          ],
+        },
+        {
+          id: 'lead',
+          name: 'Fire',
+          kind: 'chapter',
+          slot: 'lead',
+          elements: [{ id: 'inner', kind: 'scene_telling' }],
+        },
+        { id: 'inner', name: 'At dawn', kind: 'scene_telling', slot: 'box', elements: [] },
+        { id: 'plain', name: 'Weather', kind: 'chapter', slot: null, elements: [] },
+      ],
+      payloads: [],
+    } as unknown as ExportSnapshot;
+    expect(exportParts(snapshot)).toEqual([
+      { kind: 'heading', depth: 1, text: 'The Crier' },
+      { kind: 'piece', slot: 'lead' },
+      { kind: 'heading', depth: 2, text: 'Fire' },
+      { kind: 'heading', depth: 3, text: 'At dawn' },
+      { kind: 'piece', slot: 'column' },
+      { kind: 'heading', depth: 2, text: 'Weather' },
+    ]);
+  });
+
+  it('marks no pieces in a chapter exported on its own', () => {
+    const snapshot = {
+      root_id: 'ch',
+      entries: [
+        { id: 'ch', name: 'One', kind: 'chapter', elements: [{ id: 'sc', kind: 'chapter' }] },
+        { id: 'sc', name: 'Two', kind: 'chapter', slot: 'lead', elements: [] },
+      ],
+      payloads: [],
+    } as unknown as ExportSnapshot;
+    expect(exportParts(snapshot).some((part) => part.kind === 'piece')).toBe(false);
+  });
+});

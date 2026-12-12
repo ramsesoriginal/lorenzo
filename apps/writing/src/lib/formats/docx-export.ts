@@ -121,6 +121,10 @@ class Builder {
   numbers: { ordered: boolean; start: number }[] = [];
   /** Whether the text was cut into sections, so the last one runs on from the one before. */
   sections = false;
+  /** The columns of the section being written: the last one's, at the end of the body. */
+  columns = 1;
+  /** Whether what is written is a Newspaper Box's, ruled round (ADR 0544). */
+  boxed = false;
   private listLevel = 0;
   private quoted = 0;
   private footnoteId = 1;
@@ -134,7 +138,14 @@ class Builder {
   para(content: string, options: ParagraphOptions = {}) {
     const named = this.styled.at(-1);
     const style = named ? STYLE_IDS[named] : options.style;
-    this.body.push(paragraph(content, { ...options, style, pageBreak: this.takeBreak() }));
+    this.body.push(
+      paragraph(content, {
+        ...options,
+        style,
+        pageBreak: this.takeBreak(),
+        boxed: options.boxed ?? this.boxed,
+      }),
+    );
   }
 
   /** Something that is not a paragraph, after a paragraph that breaks the page if it must. */
@@ -147,6 +158,18 @@ class Builder {
     const pageBreak = this.pageBreak && this.body.length > 0;
     this.pageBreak = false;
     return pageBreak;
+  }
+
+  /**
+   * A piece of a Newspaper issue starts (ADR 0544). Word can't set pieces side by side, but it can
+   * set a run of text in columns: a Full width piece is a section of one column, a Lead one of two,
+   * and the Columns and Boxes in a row one section of three, which they flow through.
+   */
+  piece(slot: 'lead' | 'column' | 'box' | 'full') {
+    const columns = slot === 'full' ? 1 : slot === 'lead' ? 2 : 3;
+    if (columns !== this.columns && this.body.length > 0) this.endSection(this.columns);
+    this.columns = columns;
+    this.boxed = slot === 'box';
   }
 
   /** An empty paragraph that ends a section of the text with these columns. */
@@ -377,7 +400,9 @@ class Builder {
       name === 'two-columns' &&
       this.listLevel === 0 &&
       this.quoted === 0 &&
-      !this.styled.includes('two-columns');
+      !this.styled.includes('two-columns') &&
+      // A Newspaper piece set in columns already keeps them (ADR 0544).
+      this.columns === 1;
     if (name === 'front-page') this.pageBreak = true;
     if (columns && this.body.length > 0) this.endSection(1);
     this.styled.push(name);
@@ -423,6 +448,8 @@ type Numbering = { id: number; level: number };
 
 type ParagraphOptions = {
   style?: string | undefined;
+  /** Ruled round, with the paragraphs next to it that are too: a Newspaper Box (ADR 0544). */
+  boxed?: boolean;
   left?: number;
   numbering?: Numbering;
   /** The outline level (0 for a heading 1) of a heading that keeps another paragraph style. */
@@ -432,7 +459,7 @@ type ParagraphOptions = {
 
 /** A paragraph, its properties in the order Word's schema asks for them. */
 function paragraph(content: string, options: ParagraphOptions | string = {}): string {
-  const { style, left, numbering, outline, pageBreak } =
+  const { style, left, numbering, outline, pageBreak, boxed } =
     typeof options === 'string' ? { style: options } : (options as ParagraphOptions);
   const props =
     (style ? `<w:pStyle w:val="${style}"/>` : '') +
@@ -441,6 +468,7 @@ function paragraph(content: string, options: ParagraphOptions | string = {}): st
     (numbering
       ? `<w:numPr><w:ilvl w:val="${numbering.level}"/><w:numId w:val="${numbering.id}"/></w:numPr>`
       : '') +
+    (boxed ? BOX : '') +
     (left ? `<w:ind w:left="${left}"/>` : '') +
     (outline !== undefined ? `<w:outlineLvl w:val="${outline}"/>` : '');
   return `<w:p>${props ? `<w:pPr>${props}</w:pPr>` : ''}${content}</w:p>`;
@@ -460,6 +488,9 @@ const LOOK_FONTS: Record<Look, { headings: string; document: string }> = {
 
 const BORDER = (sides: string[]) =>
   `<w:pBdr>${sides.map((side) => `<w:${side} w:val="single" w:sz="4" w:space="4" w:color="808080"/>`).join('')}</w:pBdr>`;
+
+/** A Newspaper Box's rule, round the whole of it: Word joins the paragraphs that share it. */
+const BOX = BORDER(['top', 'left', 'bottom', 'right']);
 
 /** The named styles of ADR 0553, each a paragraph style from Normal under its own name. */
 const namedStyles = (look: Look) => {
@@ -505,6 +536,9 @@ const headingStyle = (look: Look, level: number) => {
 /** A part's byline (ADR 0564), from Normal: in italic, or in small capitals and centred under a
  * Book's or a Tome's centred headings. */
 const bylineStyle = (look: Look) => {
+  // The Newspaper sets a byline as Book and Tome do, in small capitals, but to the left.
+  if (look === 'newspaper')
+    return `<w:style w:type="paragraph" w:customStyle="1" w:styleId="Byline"><w:name w:val="Byline"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/></w:pPr><w:rPr><w:smallCaps/></w:rPr></w:style>`;
   const centred = look === 'book' || look === 'tome';
   return `<w:style w:type="paragraph" w:customStyle="1" w:styleId="Byline"><w:name w:val="Byline"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/>${centred ? '<w:jc w:val="center"/>' : ''}</w:pPr><w:rPr>${centred ? '<w:smallCaps/>' : '<w:i/>'}</w:rPr></w:style>`;
 };
@@ -552,6 +586,9 @@ export function toDocx(parts: Part[], options: { look?: Look } = {}): Uint8Array
       builder.para(run(part.text), { style: `Heading${Math.min(Math.max(part.depth, 1), 6)}` });
     } else if (part.kind === 'byline') {
       builder.para(run(part.text), { style: 'Byline' });
+    } else if (part.kind === 'piece') {
+      // Slots are the Newspaper look's; another look sets the pieces one after another.
+      if (look === 'newspaper') builder.piece(part.slot);
     } else if (part.kind === 'picture') {
       builder.picture(part.mediaType, part.data);
     } else {
@@ -567,7 +604,7 @@ export function toDocx(parts: Part[], options: { look?: Look } = {}): Uint8Array
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
     ),
     'word/document.xml': strToU8(
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${NS}><w:body>${builder.body.join('')}${section(1, builder.sections)}</w:body></w:document>`,
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${NS}><w:body>${builder.body.join('')}${section(builder.columns, builder.sections)}</w:body></w:document>`,
     ),
     'word/styles.xml': strToU8(stylesXml(look)),
     'word/numbering.xml': strToU8(numberingXml(builder.numbers)),
