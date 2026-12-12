@@ -644,6 +644,7 @@ export async function workPage(
         // Another Edition is a work of its own, on a page of its own.
         open: (id) => location.assign(pageAddress(tenant, id, 'write')),
         top: () => void open(work.id, { place: 'settings', focus: { kind: 'title' } }),
+        done: (title, undo) => done(title, undo),
       });
       return;
     }

@@ -3,6 +3,7 @@ import { bylineLine } from './bylines';
 import { carrierOutline } from './carriers';
 import { compositionReview } from './composition-review';
 import { type Contents, contentsNavigation, contentsOf } from './contents';
+import { dateline } from './issue-words';
 import { exportControls } from './manuscript-export';
 import { moveControls } from './manuscript-move';
 import { renderWithMentions } from './mentions';
@@ -101,7 +102,12 @@ export async function compositionScreen(
   status.setAttribute('role', 'status');
   const review = compositionReview(tenant, id);
   const exporting = exportControls(tenant, id, false, () => current.look ?? 'plain');
-  host.replaceChildren(heading, nav, status, review, exporting);
+  // An issue's number and date under its name (ADR 0545): under the masthead, on the title page.
+  const issueLine =
+    current.kind === 'edition' ? dateline(current.issue_number, current.issue_date?.name) : '';
+  const dated = issueLine ? node('p', issueLine) : null;
+  if (dated) dated.className = 'read-dateline';
+  host.replaceChildren(heading, ...(dated ? [dated] : []), nav, status, review, exporting);
   if (current.joined) {
     nav.replaceChildren(link('All drafts', `/?${new URLSearchParams({ tenant })}`));
     status.textContent = 'This Chapter was joined. Its notes remain here.';

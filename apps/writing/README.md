@@ -128,6 +128,25 @@ continuous sections: a Full width piece across the page, a Lead in two columns, 
 Boxes after it in three, a Box's paragraphs ruled round. The export dialog says so. Markdown leaves
 slots out.
 
+## An issue's number and date
+
+An Edition is also an issue, with its own number and its own date in the world
+([ADR 0545](../../docs/adr/0545-an-edition-is-an-issue.md)). Its settings have a **This issue**
+section:
+
+- **Number:** saved as it changes, with Undo.
+- **In-world date:** "Set the date" opens the period picker in the dialog "The date of this issue",
+  for a day, a month or a year of a calendar in the library. Saving makes it the Edition's date,
+  with Undo.
+
+With a number, the Edition says "Issue 14" under its name in the rail and in the line under its title,
+unless its name already says it. Read and print set the dateline "No. 14 · 14 Reaping 1347" under
+its name, in small capitals: under the Newspaper's masthead between rules, and on Book's title page.
+
+A numbered Edition, or one in the Newspaper look, offers **New issue from this one** in its rail
+row's menu. It copies the issue as "Make another edition" does, names it "Issue 15", opens it at
+"Set the date", and says what the new issue shares with the old one and what it copies.
+
 ## Moving writing
 
 **Move to another book…**, in a row's menu of the outline, finds an Edition or Chapter by title, chooses a position,

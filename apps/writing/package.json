@@ -29,6 +29,7 @@
     "@lorenzo/lorenzoscript": "workspace:*",
     "@lorenzo/lorenzoscript-editor": "workspace:*",
     "@lorenzo/lorenzoscript-semilive-editor": "workspace:*",
+    "@lorenzo/period-picker": "workspace:*",
     "@lorenzo/repo-ui": "workspace:*",
     "@lorenzo/web-auth": "workspace:*",
     "astro": "^7.4.12",

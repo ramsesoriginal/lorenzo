@@ -61,6 +61,7 @@ import {
   standsBefore,
   stepTo,
 } from './insets';
+import { issueBeside } from './issue-words';
 import { linkReview } from './link-review';
 import { countSources } from './manuscript-count';
 import { exportControls } from './manuscript-export';
@@ -694,6 +695,16 @@ async function manuscript(
   if (number) meta.append(element('span', number), element('span', '·'), metaWords);
   else meta.append(metaWords);
   meta.lastElementChild?.previousElementSibling?.setAttribute('aria-hidden', 'true');
+  // An issue's own number, before its words (ADR 0545).
+  const issue =
+    writingEntry.kind === 'edition'
+      ? issueBeside(writingEntry.name, writingEntry.issue_number)
+      : '';
+  if (issue) {
+    const dot = element('span', '·');
+    dot.setAttribute('aria-hidden', 'true');
+    meta.prepend(element('span', issue, 'work-issue'), dot);
+  }
   // And who wrote it, in the world: a chip that opens the Byline menu (ADR 0564).
   const partOutline = telling ? await outlineOf(tenant, telling.id) : writingEntry;
   if (CARRIES_BYLINES.has(partOutline.kind)) {
