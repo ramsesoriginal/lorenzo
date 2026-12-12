@@ -11635,7 +11635,11 @@ export interface components {
              * Kinds
              * @default []
              */
-            kinds: ("item" | "being" | "fact" | "event" | "feature")[];
+            kinds: ("item" | "being" | "fact" | "event" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "clock" | "scene" | "book" | "carrier" | "chapter")[];
+            /** System */
+            system?: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Parents
              * @default []

@@ -1166,7 +1166,17 @@ class Kind11(StrEnum):
     being = "being"
     fact = "fact"
     event = "event"
+    location = "location"
+    map = "map"
+    connection = "connection"
+    relationship = "relationship"
+    social_web = "social_web"
     feature = "feature"
+    clock = "clock"
+    scene = "scene"
+    book = "book"
+    carrier = "carrier"
+    chapter = "chapter"
 
 
 class Visibility(StrEnum):
@@ -1182,6 +1192,7 @@ class EntityCreate(BaseModel):
         None, title="Slug"
     )
     kinds: list[Kind11] | None = Field([], title="Kinds")
+    system: dict[str, Any] | None = Field(None, title="System")
     parents: list[UUID] | None = Field([], title="Parents")
     in_public_catalog: bool | None = Field(None, title="In Public Catalog")
     repeatable: bool | None = Field(None, title="Repeatable")
