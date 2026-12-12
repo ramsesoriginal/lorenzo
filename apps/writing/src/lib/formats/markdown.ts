@@ -69,12 +69,17 @@ function scopeFootnotes(content: string, scope: number): string {
   return content.replace(/\[\^([^\]\s]+)\]/g, (_, label: string) => `[^t${scope}-${label}]`);
 }
 
-/** The parts as one Markdown file: headings as #, texts as their source, pictures as data images. */
+/** Words as Markdown text, every character that could mean something escaped. */
+const literal = (text: string) => text.replace(/[\\`*_{}[\]()<>#+!|~]/g, '\\$&');
+
+/** The parts as one Markdown file: headings as #, texts as their source, pictures as data images,
+ * and a byline as an italic line under its heading, `*by Orlea Vint*` (ADR 0564). */
 export function toMarkdown(parts: Part[]): string {
   const texts = parts.filter((part) => part.kind === 'text').length;
   let scope = 0;
   const blocks = parts.map((part) => {
     if (part.kind === 'heading') return `${'#'.repeat(part.depth)} ${part.text}`;
+    if (part.kind === 'byline') return `*${literal(part.text)}*`;
     if (part.kind === 'picture')
       return `![Manuscript illustration](data:${part.mediaType};base64,${part.data})`;
     scope += 1;

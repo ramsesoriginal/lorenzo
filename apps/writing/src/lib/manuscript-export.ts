@@ -1,6 +1,7 @@
 import { closeDialog, fadeOnDismiss, openDialog } from '@lorenzo/app-shell';
 import { parse, render } from '@lorenzo/lorenzoscript';
 import { client, unwrap } from './api';
+import { bylineWords } from './byline-words';
 import { BRANDING_CSS_URL } from './config';
 import { contentsNavigation } from './contents';
 import { toDocx } from './formats/docx-export';
@@ -91,6 +92,12 @@ export function exportArticle(snapshot: ExportSnapshot) {
         ),
       );
     part.parent.append(section);
+    // Who wrote it, in the world, under its title (ADR 0564).
+    if (entry.bylines?.length) {
+      const byline = node('p', bylineWords(entry.bylines));
+      byline.className = 'read-byline';
+      section.append(byline);
+    }
     if (entry.joined) section.append(node('p', 'This section was joined to another section.'));
     if (entry.contents) {
       const rows = entry.contents.flatMap((row) =>
