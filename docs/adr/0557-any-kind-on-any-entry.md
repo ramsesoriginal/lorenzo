@@ -18,7 +18,8 @@ turns to stone and is also an item.
     web's layout;
   - `character` without `being` (a character is a being; removing `being` removes `character`);
   - an inventory item (`item_instance`) that is also `item`;
-  - `fact` and the calendar family (`calendar`, `calendar_period`, `observance`) as physical containers;
+  - an entry as a physical container while it has no physical kind (`item`, `item_instance`, `being`): a `fact`, an
+    `event` or the calendar family alone holds no things; beside a physical kind it does (a letter that is also a box);
   - a relationship end that is itself a relationship ([ADR 0399](0399-relationships-the-kind-and-its-two-ends.md)).
 - **Every "in this slice" and "until proven" combination guard goes.**
 - **Removing a kind** is allowed whenever the data that remains is sound. `event` may be removed. The entry's audience row
