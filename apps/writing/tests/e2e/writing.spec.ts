@@ -6339,6 +6339,131 @@ test('a Newspaper work exports to Word with a Lead in two columns and the pieces
   }
 });
 
+test('an issue keeps its own number and in-world date, Read sets them under its name, and New issue counts on', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { page, context, owner, tenant } = await world(browser);
+  try {
+    // A calendar of the library, with the day this issue comes out.
+    const calendar = await ok(
+      owner.POST('/tenants/{tenant_id}/calendars', {
+        params: { path: { tenant_id: tenant.id } },
+        body: {
+          name: 'Reckoning',
+          is_public: true,
+          definition: {
+            format: 'lorenzo.calendar/1',
+            moons: [],
+            segments: [{ key: 'reaping', name: 'Reaping', days: 30, kind: 'month', in_week: true }],
+          },
+        },
+      }),
+    );
+    await ok(
+      owner.POST('/tenants/{tenant_id}/calendars/{calendar_id}/periods', {
+        params: { path: { tenant_id: tenant.id, calendar_id: calendar.entity_id } },
+        body: { year: 1347, segment: 'reaping', day: 14, is_public: true },
+      }),
+    );
+    await bookWith(page, tenant.id, ['Fire at the Mill', 'Weather']);
+    const top = page.locator('.rail-root');
+    const topMenu = async (item: string) => {
+      await top.hover();
+      await top.locator('.more').click();
+      await page.getByRole('menuitem', { name: item, exact: true }).click();
+    };
+    // Not a newspaper and without a number, the book offers no new issue.
+    await top.hover();
+    await top.locator('.more').click();
+    await expect(page.getByRole('menuitem', { name: 'New issue from this one' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // The issue's number, in its settings: saved as it changes, with Undo.
+    await railRow(page, 'One page book').click();
+    await topMenu('Contents and numbering…');
+    const issue = page.locator('[data-section="issue"]');
+    await expect(issue.getByRole('heading', { name: 'This issue' })).toBeVisible();
+    await expect(issue).toContainText(
+      'The Newspaper look prints them under the masthead. Changing them changes only this issue.',
+    );
+    const number = issue.getByRole('spinbutton', { name: 'Number' });
+    await number.fill('13');
+    await number.press('Tab');
+    await expect(top.locator('.rail-issue')).toHaveText('Issue 13');
+    await undoToast(page, 'Number: Issue 13').click();
+    await expect(top.locator('.rail-issue')).toHaveCount(0);
+    await topMenu('Contents and numbering…');
+    await number.fill('14');
+    await number.press('Tab');
+    await expect(top.locator('.rail-issue')).toHaveText('Issue 14');
+    await expect(undoToast(page, 'Number: Issue 14')).toBeVisible();
+
+    // Its date in the world, chosen with the period picker.
+    await expect(issue.getByText('Not set', { exact: true })).toBeVisible();
+    await issue.getByRole('button', { name: 'Set the date' }).click();
+    const dialog = page.getByRole('dialog', { name: 'The date of this issue' });
+    const year = dialog.getByRole('spinbutton', { name: 'Year' });
+    await expect(year).toBeVisible();
+    await year.fill('1347');
+    await year.press('Tab');
+    await dialog.getByRole('button', { name: /^14 Reaping 1347/ }).click();
+    expect(await new AxeBuilder({ page }).include('dialog').analyze()).toHaveProperty(
+      'violations',
+      [],
+    );
+    await dialog.getByRole('button', { name: 'Save the date' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(issue.getByText('14 Reaping 1347', { exact: true })).toBeVisible();
+    await expect(issue.getByRole('button', { name: 'Change the date' })).toBeFocused();
+    await expect(undoToast(page, 'Date: 14 Reaping 1347')).toBeVisible();
+    expect(
+      await new AxeBuilder({ page }).include('[data-section="issue"]').analyze(),
+    ).toHaveProperty('violations', []);
+
+    // On its own page, the number under its title; in Read, the dateline under its name.
+    await railRow(page, 'One page book').click();
+    await expect(page.locator('.work-meta .work-issue')).toHaveText('Issue 14');
+    await page.keyboard.press('ControlOrMeta+e');
+    await expect(page.locator('.work')).toHaveAttribute('data-mode', 'read');
+    const dated = page.locator('.read-dateline');
+    await expect(dated).toHaveText('No. 14 · 14 Reaping 1347');
+    await expect(dated).toHaveCSS('font-variant-caps', 'all-small-caps');
+    // The Newspaper look sets it under the masthead, between rules.
+    await page.keyboard.press('ControlOrMeta+e');
+    await expect(page.locator('.work')).toHaveAttribute('data-mode', 'write');
+    await more(page, 'Look…');
+    const sheet = page.getByRole('dialog', { name: 'Look' });
+    await sheet.getByRole('radio', { name: /^Newspaper/ }).check();
+    await sheet.getByRole('button', { name: 'Use this look', exact: true }).click();
+    await expect(page.locator('.work')).toHaveAttribute('data-look', 'newspaper');
+    await page.keyboard.press('ControlOrMeta+e');
+    await expect(page.locator('.work')).toHaveAttribute('data-mode', 'read');
+    await expect(dated).toHaveText('No. 14 · 14 Reaping 1347');
+    // The style is read again until it holds: the part drawn before may still be on the page.
+    await expect(dated).toHaveCSS('border-bottom-style', 'solid');
+
+    // The next issue: numbered on, opened at its date, saying what it shares and copies.
+    await topMenu('New issue from this one');
+    // The issue is made, its pieces copied, and its page loaded: a whole page load.
+    await expect(page.getByRole('heading', { name: 'Contents and numbering' })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.getByRole('button', { name: 'Set the date' })).toBeFocused();
+    await expect(page.locator('[data-section="issue"] .settings-arrival')).toHaveText(
+      'Copied: 2 pieces, which you can change without touching Issue 14. It starts private. Set its date here.',
+    );
+    await expect(
+      page.locator('[data-section="issue"]').getByRole('spinbutton', { name: 'Number' }),
+    ).toHaveValue('15');
+    // Named for its number, it doesn't say it twice.
+    await expect(page.locator('.rail-root .t')).toHaveText('Issue 15');
+    await expect(page.locator('.rail-root .rail-issue')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
 test('a part says who wrote it, in the world, from a chip under its title, and Read says so', async ({
   browser,
 }) => {

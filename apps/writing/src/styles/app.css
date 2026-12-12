@@ -723,6 +723,21 @@
   text-overflow: ellipsis;
 }
 
+/* An issue's number under its name in the rail's top row (ADR 0545). */
+.rail-names {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding-block: var(--space-1);
+}
+
+.rail-issue {
+  color: var(--text-tertiary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-micro);
+}
+
 .rail-row .w {
   color: var(--text-tertiary);
   font-size: var(--fs-micro);
@@ -1830,6 +1845,45 @@ details.card > summary {
   color: var(--look-quiet);
 }
 
+/* An issue's dateline (ADR 0545): its number and date under its name, in the interface type, in
+   small capitals. Newspaper sets it between the masthead's double rule and a single one; Book on
+   the title page, under the name. */
+.read-dateline {
+  margin: calc(var(--space-2) * -1) 0 var(--space-4);
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-meta);
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.06em;
+}
+
+.work[data-mode="read"]:is([data-look="book"], [data-look="tome"], [data-look="newspaper"])
+  .read-dateline {
+  color: var(--look-quiet);
+  text-align: center;
+}
+
+.work[data-mode="read"][data-look="newspaper"] .work-body > h1:has(+ .read-dateline) {
+  margin-bottom: 0;
+}
+
+.work[data-mode="read"][data-look="newspaper"] .read-dateline {
+  margin: 0 0 var(--space-4);
+  padding-block: var(--space-1);
+  border-bottom: 1px solid var(--look-ink);
+  color: var(--look-ink);
+}
+
+.work[data-mode="read"][data-look="book"] .work-body > h1:has(+ .read-dateline) {
+  min-height: 0;
+  margin-top: 20vh;
+  margin-bottom: var(--space-3);
+}
+
+.work[data-mode="read"][data-look="book"] .read-dateline {
+  margin-bottom: max(var(--space-7), 20vh);
+}
+
 /* The masthead: the issue's name, centred over a double rule. */
 .work[data-mode="read"][data-look="newspaper"] .work-body > h1 {
   margin-bottom: var(--space-4);
@@ -1950,6 +2004,17 @@ details.card > summary {
 
   .work[data-look="book"] .work-body > h1 {
     min-height: 90vh;
+    break-after: page;
+  }
+
+  /* With a dateline, the title page ends after it. */
+  .work[data-look="book"] .work-body > h1:has(+ .read-dateline) {
+    min-height: 0;
+    margin-top: 40vh;
+    break-after: auto;
+  }
+
+  .work[data-look="book"] .read-dateline {
     break-after: page;
   }
 
@@ -2544,4 +2609,21 @@ article.ls-content .in-world-notes {
   article.ls-content :is(.notice, .in-world, .pull-quote, .epigraph) {
     break-inside: avoid;
   }
+}
+
+/* The issue's date in its settings: the date in words, and the button that changes it. */
+.settings-date {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* What a new issue shares and copies, said once where its date is asked for (ADR 0545). */
+.settings-arrival {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--border-strong);
+  background: var(--surface-muted);
+  font-size: var(--fs-meta);
 }

@@ -15,6 +15,8 @@ import { client, unwrap } from './api';
 import { CHAPTER_DRAG, outlineOf } from './composition';
 import { BRANDING_CSS_URL } from './config';
 import type { FocusPlace } from './focus-place';
+import { newIssue } from './issue';
+import { issueBeside, offersNewIssue } from './issue-words';
 import { moveControls } from './manuscript-move';
 import { numberedTitle, numberingOf } from './numbering';
 import { type RailRow, railRows, readOutlineTexts } from './outline-texts';
@@ -115,7 +117,7 @@ export async function outlineRail(
   await Promise.all(
     rows
       // The top too: `root` is as the page first read it, and parts may have come since.
-      .filter((row) => row.children.length)
+      .filter((row) => row.children.length || row.id === root.id)
       .map(async (row) => {
         const entry = await outlineOf(tenant, row.id).catch(() => null);
         if (entry) outlines.set(row.id, entry);
@@ -536,6 +538,18 @@ export async function outlineRail(
     (controls as HTMLDetailsElement).open = true;
   };
 
+  const makeIssue = async () => {
+    try {
+      await hooks.settle();
+      const below = rows
+        .filter((row) => row.id !== root.id)
+        .map((row) => ({ id: row.id, kind: kinds.get(row.id) }));
+      await newIssue(tenant, work, below);
+    } catch (error) {
+      hooks.refuse(error instanceof Error ? error.message : 'The issue could not be made.');
+    }
+  };
+
   const menuFor = (anchor: HTMLElement, id: string) => {
     const top = id === root.id;
     const entries: MenuItem[] = [{ label: 'Open', keys: 'Enter', run: () => hooks.open(id) }];
@@ -587,6 +601,16 @@ export async function outlineRail(
         ...(root.kind === 'edition'
           ? [{ label: 'Editions…', icon: 'kind-edition', run: () => hooks.settings('editions') }]
           : []),
+        // The next issue of a newspaper, or of any numbered Edition (ADR 0545).
+        ...(offersNewIssue(work)
+          ? [
+              {
+                label: 'New issue from this one',
+                icon: 'kind-edition',
+                run: () => void makeIssue(),
+              },
+            ]
+          : []),
       );
       for (const edition of work.editions.filter((e) => e.id !== root.id))
         entries.push({ label: `Open ${edition.name}`, run: () => hooks.open(edition.id) });
@@ -611,7 +635,8 @@ export async function outlineRail(
     const held = row.passages
       ? `, ${row.passages === 1 ? 'one passage' : `${row.passages} passages`} with readers of ${row.passages === 1 ? 'its' : 'their'} own`
       : '';
-    return `${numberedTitle(name(row.id), shownNumber(row.id))}, ${fmt(n)} ${n === 1 ? 'word' : 'words'}${held}`;
+    const issue = row.id === root.id && issueBeside(name(row.id), work.issue_number);
+    return `${numberedTitle(name(row.id), shownNumber(row.id))}${issue ? `, ${issue}` : ''}, ${fmt(n)} ${n === 1 ? 'word' : 'words'}${held}`;
   };
   const draw = (row: RailRow, into: HTMLElement, at = 1, of = 1) => {
     const item = el('li', '', 'rail-item');
@@ -632,6 +657,13 @@ export async function outlineRail(
       ' ',
       el('span', row.id === root.id ? '' : fmt(row.own), 'w'),
     );
+    // An issue's number under its name (ADR 0545).
+    const issue = row.id === root.id ? issueBeside(name(row.id), work.issue_number) : '';
+    if (issue) {
+      const names = el('span', '', 'rail-names');
+      line.querySelector('.t')?.replaceWith(names);
+      names.append(el('span', name(row.id), 't'), el('span', issue, 'rail-issue'));
+    }
     // A part holding passages says so (ADR 0546): an icon before its count, as the prototype's
     // lock, and in words in the row's name.
     if (row.passages) {
