@@ -3173,18 +3173,16 @@ async def require_physical_container(session: SessionDep, entity_id: uuid.UUID) 
     def has(*models: Any) -> Any:
         return or_(*(exists().where(model.entity_id == entity_id) for model in models))
 
-    # A fact and the calendar family are never physical containers (ADR 0557); an Event is one
-    # only beside a physical kind, an item, an inventory item or a being.
+    # A fact, an Event and the calendar family hold no physical things on their own; beside a
+    # physical kind (an item, an inventory item or a being) the entry is a container (ADR 0557).
     if await session.scalar(
         select(
-            or_(
-                has(Fact, Calendar, CalendarPeriod, CalendarObservance),
-                has(StoryEvent) & ~has(Item, ItemInstance, Being),
-            )
+            has(Fact, StoryEvent, Calendar, CalendarPeriod, CalendarObservance)
+            & ~has(Item, ItemInstance, Being)
         )
     ):
         from lorenzo_api.exceptions import InvalidKindRequestError
 
         raise InvalidKindRequestError(
-            detail="A fact holds information. Choose an entry that can contain physical things."
+            detail="This entry holds no physical things until it is also an item or a being."
         )

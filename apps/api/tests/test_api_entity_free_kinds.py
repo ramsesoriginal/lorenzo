@@ -230,8 +230,8 @@ async def test_what_is_unsound_stays_refused(client: AsyncClient, test_user_id: 
         assert (await client.put(_url(tenant_id, entry, "kinds", kind))).status_code == 422
     # A Map needs its system.
     assert (await client.put(_url(tenant_id, entry, "kinds", "map"))).status_code == 422
-    # A fact holds information, and is no container even beside an item.
-    lore = await _made(client, tenant_id, kinds=["item", "fact"])
+    # A fact alone holds information, not things.
+    lore = await _made(client, tenant_id, kinds=["fact"])
     sword = await _made(client, tenant_id, name="Sword", kinds=["item"])
     inside = await client.post(
         f"/tenants/{tenant_id}/item-instances",
@@ -258,11 +258,11 @@ async def _hold_in(client: AsyncClient, tenant_id: uuid.UUID, container: uuid.UU
         (["item"], True),
         (["event"], False),
         (["fact"], False),
-        # ADR 0557 refuses a fact as a physical container, beside an item too.
-        (["item", "fact"], False),
+        # A letter that is also a box holds things.
+        (["item", "fact"], True),
     ],
 )
-async def test_a_physical_marker_makes_an_event_a_container_and_a_fact_never(
+async def test_a_physical_marker_makes_an_entry_a_container(
     client: AsyncClient, test_user_id: uuid.UUID, kinds: list[str], holds: bool
 ) -> None:
     tenant_id = await make_tenant(test_user_id)
@@ -271,7 +271,7 @@ async def test_a_physical_marker_makes_an_event_a_container_and_a_fact_never(
     await delete_tenant(tenant_id)
 
 
-async def test_a_calendar_is_no_container_even_as_an_item(
+async def test_a_calendar_is_a_container_once_it_is_an_item(
     client: AsyncClient, test_user_id: uuid.UUID
 ) -> None:
     tenant_id = await make_tenant(test_user_id)
@@ -286,7 +286,7 @@ async def test_a_calendar_is_no_container_even_as_an_item(
     calendar = uuid.UUID(made.json()["entity_id"])
     assert await _hold_in(client, tenant_id, calendar) == 422
     assert (await client.put(_url(tenant_id, calendar, "kinds", "item"))).status_code == 201
-    assert await _hold_in(client, tenant_id, calendar) == 422
+    assert await _hold_in(client, tenant_id, calendar) == 201
     await delete_tenant(tenant_id)
 
 
