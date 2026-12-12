@@ -579,6 +579,13 @@ export async function workPage(
       body.removeAttribute('aria-busy');
     }
   };
+  // Details asked for while a part is drawn is the next part's: it is opened, or closed, once that
+  // part is on the page. A part drawn again keeps Details as it was (writing.ts).
+  let detailsAsked = false;
+  const details = () => {
+    if (mounted) mounted.details();
+    else detailsAsked = !detailsAsked;
+  };
   const drawPart = async () => {
     // The part shown stays, inert, until the next one is drawn over it: the page never goes blank
     // while the next part is read.
@@ -589,6 +596,9 @@ export async function workPage(
     } finally {
       previous?.destroy();
     }
+    // Read and the places have no Details.
+    if (detailsAsked && mounted) (mounted as Mounted).details();
+    detailsAsked = false;
   };
   const drawNext = async () => {
     drawHead();
@@ -1212,7 +1222,7 @@ export async function workPage(
               label: 'Details',
               icon: 'layout-inspect',
               keys: `${mod()} Alt I`,
-              run: () => mounted?.details(),
+              run: details,
             },
           ]
         : []),
@@ -1367,7 +1377,7 @@ export async function workPage(
       toggleRail();
     } else if (event.altKey && (key === 'i' || event.code === 'KeyI')) {
       event.preventDefault();
-      mounted?.details();
+      details();
     } else if (event.shiftKey && key === 'f') {
       event.preventDefault();
       toggleFocus();
