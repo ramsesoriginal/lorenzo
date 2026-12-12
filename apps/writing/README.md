@@ -72,9 +72,10 @@ chapter with its notes, numbered through the chapter, and a note's number opens 
 beside its words. **Focus** (Ctrl+Shift+F) hides the chrome, sets Read's type a step larger, turns
 Read's pages with the arrows, Page Up and Down and Space, and leaves by Esc or a "Leave focus" button
 that fades in on any pointer, touch or Tab. **Print** (Ctrl+P) prints Read and nothing else of the
-screen, each chapter on a new page, and goes back to Write when started there. Read has one look,
-Plain, until looks get their own ADR (RFC 0058, S4), and prints what you read: choosing another reader
-needs the API to answer for them (S10). Export, composition
+screen, each chapter on a new page, and goes back to Write when started there. Read and print show the
+work's look ([ADR 0553](../../docs/adr/0553-a-style-is-a-class-block-and-a-look-is-a-setting-of-the-work.md)),
+chosen with **Look…** in ⋯ (Plain, Book, Tome or Scroll) and kept on each Edition, and print what you
+read: choosing another reader needs the API to answer for them (S10). Export, composition
 updates and the repository comparison are dialogs. What each part still lacks is tracked in issues;
 the state of each slice is in the ADR.
 
