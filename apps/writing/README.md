@@ -123,6 +123,11 @@ Read and print set the pieces in outline order on a grid of three columns, under
 - Its byline is set in small capitals, to the left.
 - The Edition's own text, if any, stands above the grid.
 
+Word can't set pieces side by side, so a Newspaper work's Word file sets them one after another in
+continuous sections: a Full width piece across the page, a Lead in two columns, and the Columns and
+Boxes after it in three, a Box's paragraphs ruled round. The export dialog says so. Markdown leaves
+slots out.
+
 ## Moving writing
 
 **Move to another book…**, in a row's menu of the outline, finds an Edition or Chapter by title, chooses a position,

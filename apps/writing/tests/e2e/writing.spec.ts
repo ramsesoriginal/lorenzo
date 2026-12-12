@@ -6286,6 +6286,30 @@ test('a newspaper piece takes a slot on the page, and the Newspaper look sets th
     await page.keyboard.press('ControlOrMeta+e');
     await expect(page.locator('article.ls-content > h2')).toHaveCount(3);
     await expect(page.locator('article .np')).toHaveCount(0);
+    // Word can't set pieces side by side: a Newspaper work's export says so, and its file sets a
+    // Lead in two columns and the pieces after it in three (ADR 0544, N3).
+    await more(page, 'Look…');
+    await sheet.getByRole('radio', { name: /^Newspaper/ }).check();
+    await sheet.getByRole('button', { name: 'Use this look', exact: true }).click();
+    await expect(page.locator('.work')).toHaveAttribute('data-look', 'newspaper');
+    await page.keyboard.press('ControlOrMeta+e');
+    await openDetails(page);
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const exporting = page.getByRole('dialog', { name: 'Export' });
+    await expect(
+      exporting.getByText(
+        'Word sets a Lead in two columns and the pieces after it in three, one after another: pieces side by side are for Read and print.',
+      ),
+    ).toBeVisible();
+    await exporting.getByRole('button', { name: 'Preview saved writing' }).click();
+    const downloading = page.waitForEvent('download');
+    await exporting.getByRole('button', { name: 'Download Word' }).click();
+    const { readFileSync } = await import('node:fs');
+    const { strFromU8, unzipSync } = await import('fflate');
+    const files = unzipSync(new Uint8Array(readFileSync(await (await downloading).path())));
+    const document = strFromU8(files['word/document.xml'] ?? new Uint8Array());
+    expect([...document.matchAll(/<w:cols w:num="(\d)"/g)].map((m) => m[1])).toEqual(['2', '3']);
+    expect(document).toContain('<w:pBdr>');
   } finally {
     await context.close();
   }

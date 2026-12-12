@@ -42,6 +42,15 @@ describe('Markdown out', () => {
     expect(md).toBe('## Whispers\n\n*by Orlea \\*the\\* Vint\\_ and \\[Tam\\]*\n\nGossip.\n');
   });
 
+  it('leaves a piece’s slot out: it is the Newspaper look’s (ADR 0544)', () => {
+    const md = toMarkdown([
+      { kind: 'piece', slot: 'lead' },
+      { kind: 'heading', depth: 2, text: 'Fire' },
+      { kind: 'text', content: 'Smoke.' },
+    ]);
+    expect(md).toBe('## Fire\n\nSmoke.\n');
+  });
+
   it('leaves a single text as it is', () => {
     expect(toMarkdown([{ kind: 'text', content: 'One[^x].\n\n[^x]: n' }])).toContain('[^x]');
   });
