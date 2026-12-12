@@ -146,9 +146,7 @@ async def test_a_part_says_who_wrote_it(
         async with admin_session_factory() as session:
             assert not list(
                 await session.scalars(
-                    select(ManuscriptByline).where(
-                        ManuscriptByline.entity_id == uuid.UUID(chapter)
-                    )
+                    select(ManuscriptByline).where(ManuscriptByline.entity_id == uuid.UUID(chapter))
                 )
             )
 
@@ -259,9 +257,9 @@ async def test_copies_and_updates_carry_bylines(
     target = None
     try:
         orlea = await being(owner, source, "Orlea Vint")
-        chapter = (await owner.post(source + "/writing/chapters", json={"name": "Whispers"})).json()[
-            "id"
-        ]
+        chapter = (
+            await owner.post(source + "/writing/chapters", json={"name": "Whispers"})
+        ).json()["id"]
         assert (
             await set_bylines(
                 raw_client, owner, source, chapter, [{"entity_id": orlea}, {"name": "The Editor"}]
