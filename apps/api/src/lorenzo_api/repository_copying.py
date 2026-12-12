@@ -91,6 +91,7 @@ from lorenzo_api.models import (
     Knowledge,
     LivedBefore,
     LocationPart,
+    ManuscriptByline,
     MapPlacement,
     Ownership,
     Payload,
@@ -1560,6 +1561,26 @@ class _Planner:
                         "look": look,
                     }
                 )
+        for source_id, bylines in c.manuscript_bylines.items():
+            if not copies("entity", source_id):
+                continue
+            for position, byline in enumerate(bylines):
+                named = self._local(c, "entity", byline["entity"]) if byline["entity"] else None
+                if byline["entity"] and named is None:
+                    # As a telling's viewpoint: the entry a byline names comes with it (ADR 0564).
+                    raise InvalidRepositoryUpdateError(
+                        detail="Copy this part together with the entries its bylines name."
+                    )
+                self.rows["manuscript_byline"].append(
+                    {
+                        "id": uuid.uuid4(),
+                        "entity_id": self.local["entity"][source_id],
+                        "tenant_id": tenant_id,
+                        "position": position,
+                        "named_entity_id": named,
+                        "name": byline["name"],
+                    }
+                )
         for source_id, settings in c.manuscript_numbering.items():
             if copies("entity", source_id):
                 self.rows["manuscript_numbering"].append(
@@ -2945,6 +2966,18 @@ async def forget_copy(
         ):
             raise EntityKindInUseError(
                 detail="Local tellings still reference this repository copy."
+            )
+        if await session.scalar(
+            select(ManuscriptByline.id)
+            .where(
+                ManuscriptByline.tenant_id == t,
+                ManuscriptByline.entity_id.not_in(entities),
+                ManuscriptByline.named_entity_id.in_(entities),
+            )
+            .limit(1)
+        ):
+            raise EntityKindInUseError(
+                detail="Local bylines still name entries of this repository copy."
             )
         if await session.scalar(
             select(CarrierCoverage.id)

@@ -27,11 +27,13 @@ from lorenzo_api.entry_visibility import visible_entry_clause
 from lorenzo_api.etag import matches_if_none_match
 from lorenzo_api.exceptions import InvalidOutlineCursorError, OutlineChangedError
 from lorenzo_api.information_visibility import resolve_information_visibility
+from lorenzo_api.manuscript_bylines import Byline, seen
 from lorenzo_api.manuscript_passages import PASSAGE, Passage
 from lorenzo_api.models import (
     Carrier,
     Entity,
     Information,
+    ManuscriptByline,
     ManuscriptPassage,
     ManuscriptPlacement,
     Payload,
@@ -62,6 +64,8 @@ class OutlineEntryTexts(BaseModel):
     parent_id: uuid.UUID | None
     version: str
     texts: list[OutlineText]
+    # Who wrote the part, in the world, as far as the reader may see (ADR 0564).
+    bylines: list[Byline] = []
 
 
 class OutlineTextsPage(BaseModel):
@@ -102,6 +106,14 @@ async def outline_texts(
     carriers = set(
         await session.scalars(select(Carrier.entity_id).where(Carrier.tenant_id == tenant_id))
     )
+    bylines: dict[uuid.UUID, list[ManuscriptByline]] = defaultdict(list)
+    for byline in await session.scalars(
+        select(ManuscriptByline)
+        .where(ManuscriptByline.tenant_id == tenant_id)
+        .order_by(ManuscriptByline.entity_id, ManuscriptByline.position)
+    ):
+        bylines[byline.entity_id].append(byline)
+    names = {id: row.name for id, row in rows.items()}
     manuscripts: dict[uuid.UUID, Information] = {}
     for info in await session.scalars(
         select(Information)
@@ -147,7 +159,7 @@ async def outline_texts(
     }
 
     out: list[OutlineEntryTexts] = []
-    seen: set[uuid.UUID] = set()
+    done: set[uuid.UUID] = set()
     root_link = placed.get(root)
     stack: list[tuple[uuid.UUID, uuid.UUID | None]] = [
         (
@@ -159,9 +171,9 @@ async def outline_texts(
     ]
     while stack:
         id, parent = stack.pop()
-        if id in seen or id not in visible:
+        if id in done or id not in visible:
             continue
-        seen.add(id)
+        done.add(id)
         telling = tellings.get(id)
         source = telling.scene_entity_id if telling and telling.uses_scene_manuscript else id
         text_of = manuscripts.get(source) if source in visible else None
@@ -220,6 +232,7 @@ async def outline_texts(
                     for p in x.payloads
                     if p.id in words
                 ],
+                bylines=seen(bylines.get(id, []), names),
             )
         )
         # Parts in the order the entry's read lists them: those anchored before each of its
