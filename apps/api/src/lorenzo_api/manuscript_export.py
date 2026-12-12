@@ -18,6 +18,7 @@ from lorenzo_api.campaign_access import is_tenant_author
 from lorenzo_api.chapter_numbering import projection
 from lorenzo_api.dependencies import CurrentUser
 from lorenzo_api.exceptions import ManuscriptExportError
+from lorenzo_api.manuscript_bylines import Byline, visible_bylines
 from lorenzo_api.manuscript_contents import contents_tree, visible_contents
 from lorenzo_api.manuscript_passages import PASSAGE
 from lorenzo_api.models import (
@@ -86,6 +87,8 @@ class ExportEntry(BaseModel):
     contents_settings: dict[str, Any] | None = None
     contents: list[dict[str, Any]] | None = None
     passages: list[ExportPassage] = Field(default_factory=list)
+    # Who wrote the part, in the world, as far as the exporter can see (ADR 0564).
+    bylines: list[Byline] = Field(default_factory=list)
 
 
 class ExportSnapshot(BaseModel):
@@ -139,6 +142,7 @@ async def ordinary_entries(
                 shows_title=view.shows_title,
                 joined=view.joined,
                 joined_destination=view.joined_destination,
+                bylines=view.bylines,
             )
         if payload is None:
             for element in reversed(loaded[id].elements):
@@ -217,6 +221,7 @@ async def review_entries(
         raise too_large()
     numbers = await projection(session, tenant, root, reachable, placements)
     presentation, contents = await contents_tree(session, tenant, root, reachable, placements)
+    signed = await visible_bylines(session, tenant, user.id, reachable)
     entries = []
     for item in rows:
         elements: list[Element] = []
@@ -246,6 +251,7 @@ async def review_entries(
                 uses_scene_manuscript=manuscript_sources[item.id] != item.id,
                 shows_title=item.id not in untitled,
                 number=numbers.get(item.id),
+                bylines=signed.get(item.id, []),
                 contents=[row.model_dump(mode="json") for row in selected_contents]
                 if selected_contents is not None
                 else None,

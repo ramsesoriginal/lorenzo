@@ -8,7 +8,10 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lorenzo_api.models import ManuscriptByline
+from lorenzo_api.campaign_access import is_tenant_participant
+from lorenzo_api.entry_visibility import visible_entry_clause
+from lorenzo_api.information_visibility import resolve_information_visibility
+from lorenzo_api.models import Entity, ManuscriptByline
 
 # The kinds of part that carry bylines: a work's author is the library's, so an Edition or a Book
 # has none.
@@ -56,3 +59,27 @@ def seen(rows: Iterable[ManuscriptByline], names: dict[uuid.UUID, str]) -> list[
         elif row.named_entity_id in names:
             result.append(Byline(entity_id=row.named_entity_id, name=names[row.named_entity_id]))
     return result
+
+
+async def visible_bylines(
+    session: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.UUID, parts: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, list[Byline]]:
+    """Each part's bylines as the user may see them, for a read that has the parts already, such
+    as a reviewer's: someone outside the library, who reads none of its entries, sees only the
+    typed names."""
+    rows = await bylines_of(session, tenant_id, parts)
+    ids = set().union(*(named(found) for found in rows.values()))
+    names: dict[uuid.UUID, str] = {}
+    if ids and await is_tenant_participant(session, tenant_id=tenant_id, user_id=user_id):
+        vis = await resolve_information_visibility(session, tenant_id=tenant_id, user_id=user_id)
+        names = {
+            id: name
+            for id, name in await session.execute(
+                select(Entity.id, Entity.name).where(
+                    Entity.tenant_id == tenant_id,
+                    Entity.id.in_(ids),
+                    visible_entry_clause(vis, Entity.id),
+                )
+            )
+        }
+    return {part: seen(found, names) for part, found in rows.items()}

@@ -6708,6 +6708,7 @@ class ExportEntry(BaseModel):
     contents_settings: dict[str, Any] | None = Field(None, title="Contents Settings")
     contents: list[dict[str, Any]] | None = Field(None, title="Contents")
     passages: list[ExportPassage] | None = Field(None, title="Passages")
+    bylines: list[Byline] | None = Field(None, title="Bylines")
 
 
 class ExportSnapshot(BaseModel):

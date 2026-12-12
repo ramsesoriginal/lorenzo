@@ -78,3 +78,37 @@ describe('exportParts', () => {
     });
   });
 });
+
+describe('exportParts, bylines (ADR 0564)', () => {
+  it('writes a part’s bylines under its heading, and at its start when it has none', () => {
+    const snapshot = {
+      root_id: 'ch',
+      entries: [
+        {
+          id: 'ch',
+          name: 'Whispers',
+          elements: [
+            { id: 'a', kind: 'payload' },
+            { id: 'quiet', kind: 'scene_telling' },
+          ],
+          bylines: [{ entity_id: 'o', name: 'Orlea Vint' }, { name: 'The Editor' }],
+        },
+        {
+          id: 'quiet',
+          name: 'Unsigned title',
+          shows_title: false,
+          elements: [{ id: 'b', kind: 'payload' }],
+          bylines: [{ name: 'A friend of the paper' }],
+        },
+      ],
+      payloads: [text('a', 'Gossip.'), text('b', 'More.')],
+    } as unknown as ExportSnapshot;
+    expect(exportParts(snapshot)).toEqual([
+      { kind: 'heading', depth: 1, text: 'Whispers' },
+      { kind: 'byline', text: 'by Orlea Vint and The Editor' },
+      { kind: 'text', content: 'Gossip.' },
+      { kind: 'byline', text: 'by A friend of the paper' },
+      { kind: 'text', content: 'More.' },
+    ]);
+  });
+});

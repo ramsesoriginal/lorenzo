@@ -1,10 +1,13 @@
 // A manuscript as the flat, ordered parts a file format needs: headings, texts and pictures (ADR
 // 0521). It follows the same walk as the printable export, so a Markdown or Word file has the same
 // order, the same numbers and the same selected passages as what is printed.
+import { bylineWords } from '../byline-words';
 import type { ExportSnapshot } from '../manuscript-export';
 
 export type Part =
   | { kind: 'heading'; depth: number; text: string }
+  /** Who wrote the part, in the world, under its heading: "by Orlea Vint" (ADR 0564). */
+  | { kind: 'byline'; text: string }
   | { kind: 'text'; content: string }
   | { kind: 'picture'; mediaType: string; data: string };
 
@@ -41,6 +44,8 @@ export function exportParts(snapshot: ExportSnapshot): Part[] {
         depth: Math.min(task.depth, 6),
         text: `${entry.number ? `${entry.number} ` : ''}${entry.name}`,
       });
+    // Under the heading, or at the part's start when it has none.
+    if (entry.bylines?.length) parts.push({ kind: 'byline', text: bylineWords(entry.bylines) });
     if (entry.joined)
       parts.push({ kind: 'text', content: 'This section was joined to another section.' });
     for (const element of [...entry.elements].reverse()) {

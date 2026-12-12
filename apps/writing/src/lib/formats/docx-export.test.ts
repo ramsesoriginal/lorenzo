@@ -97,6 +97,24 @@ describe('Word out, named styles and looks (ADR 0553)', () => {
   const withText = (document: string, words: string) =>
     paragraphs(document).find((p) => p.includes(`>${words}<`)) ?? '';
 
+  it('writes a byline in its own paragraph style, from Normal, as the look sets it (ADR 0564)', () => {
+    const parts: Part[] = [
+      { kind: 'heading', depth: 1, text: 'Whispers' },
+      { kind: 'byline', text: 'by Orlea Vint' },
+      text('Gossip.'),
+    ];
+    const plain = read(parts);
+    expect(withText(plain.document, 'by Orlea Vint')).toContain('<w:pStyle w:val="Byline"/>');
+    const style = (styles: string) =>
+      /<w:style [^>]*w:styleId="Byline">.*?<\/w:style>/.exec(styles)?.[0] ?? '';
+    const ofPlain = style(plain.get('word/styles.xml'));
+    expect(ofPlain).toContain('<w:name w:val="Byline"/><w:basedOn w:val="Normal"/>');
+    expect(ofPlain).toContain('<w:i/>');
+    const ofTome = style(read(parts, 'tome').get('word/styles.xml'));
+    expect(ofTome).toContain('<w:jc w:val="center"/>');
+    expect(ofTome).toContain('<w:smallCaps/>');
+  });
+
   it('defines a paragraph style of each name, from Normal', () => {
     const styles = read([text('Words.')]).get('word/styles.xml');
     for (const [id, name] of [

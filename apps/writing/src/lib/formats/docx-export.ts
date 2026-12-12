@@ -501,11 +501,19 @@ const headingStyle = (look: Look, level: number) => {
   return `<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="${level === 1 ? 480 : 280}" w:after="120"/>${centred}<w:outlineLvl w:val="${level - 1}"/></w:pPr><w:rPr>${fonts(LOOK_FONTS[look].headings)}${weight}${caps}<w:sz w:val="${sizes[level - 1]}"/></w:rPr></w:style>`;
 };
 
+/** A part's byline (ADR 0564), from Normal: in italic, or in small capitals and centred under a
+ * Book's or a Tome's centred headings. */
+const bylineStyle = (look: Look) => {
+  const centred = look === 'book' || look === 'tome';
+  return `<w:style w:type="paragraph" w:customStyle="1" w:styleId="Byline"><w:name w:val="Byline"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/>${centred ? '<w:jc w:val="center"/>' : ''}</w:pPr><w:rPr>${centred ? '<w:smallCaps/>' : '<w:i/>'}</w:rPr></w:style>`;
+};
+
 const stylesXml = (look: Look) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
 <w:docDefaults><w:rPrDefault><w:rPr>${fonts('Georgia')}<w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="en-US"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="300" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:rPr>${fonts('Georgia')}</w:rPr></w:style>
 ${[1, 2, 3, 4, 5, 6].map((level) => headingStyle(look, level)).join('\n')}
+${bylineStyle(look)}
 <w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="120" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr>${fonts('Courier New')}<w:sz w:val="20"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:i/></w:rPr></w:style>
 ${namedStyles(look)}
@@ -541,6 +549,8 @@ export function toDocx(parts: Part[], options: { look?: Look } = {}): Uint8Array
     if (part.kind === 'heading') {
       base = part.depth;
       builder.para(run(part.text), { style: `Heading${Math.min(Math.max(part.depth, 1), 6)}` });
+    } else if (part.kind === 'byline') {
+      builder.para(run(part.text), { style: 'Byline' });
     } else if (part.kind === 'picture') {
       builder.picture(part.mediaType, part.data);
     } else {

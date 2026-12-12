@@ -93,6 +93,14 @@ Each change can be undone. Read and print set the bylines under the part's title
 styles them. An entry's name opens its card, which lists under "Wrote" every part it signed that
 the reader can see. A reader who can't read an entry sees nothing of that byline.
 
+Exports carry bylines too:
+
+- **Word:** a paragraph in the style "Byline", made from Normal.
+- **Markdown:** a line `*by Orlea Vint*`.
+- **LorenzoScript ZIP:** the manifest lists each part's bylines, with the entry's id or the typed name.
+
+Word and Markdown coming back in leave a byline as its words.
+
 ## Moving writing
 
 **Move to another book…**, in a row's menu of the outline, finds an Edition or Chapter by title, chooses a position,

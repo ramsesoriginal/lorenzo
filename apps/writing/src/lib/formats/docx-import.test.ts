@@ -170,3 +170,18 @@ describe('Word in, named styles (ADR 0553)', () => {
     );
   });
 });
+
+describe('Word in, a byline (ADR 0564)', () => {
+  it('leaves a byline as the words it says, a paragraph of text under the title', () => {
+    const result = fromDocx(
+      'whispers.docx',
+      toDocx([
+        { kind: 'heading', depth: 1, text: 'Whispers' },
+        { kind: 'byline', text: 'by Orlea Vint' },
+        { kind: 'text', content: 'Gossip.' },
+      ]),
+    );
+    expect(result.title).toBe('Whispers');
+    expect(result.content).toBe('by Orlea Vint\n\nGossip.');
+  });
+});

@@ -5231,7 +5231,9 @@ test('a text can be moved to another Chapter from its menu', async ({ browser })
   }
 });
 
-test('the export downloads Markdown with the headings and the source', async ({ browser }) => {
+test('the export downloads Markdown with the headings, the bylines and the source', async ({
+  browser,
+}) => {
   test.setTimeout(120000);
   const { page, context } = await world(browser);
   try {
@@ -5239,10 +5241,18 @@ test('the export downloads Markdown with the headings and the source', async ({ 
       .getByRole('textbox', { name: 'Manuscript', exact: true })
       .fill('The river[^a] remembers.\n\n{{.epigraph\nAll rivers run.\n}}\n\n[^a]: A note.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    // Signed by a name that is no entry (ADR 0564).
+    await page.locator('.byline-chip').click();
+    await page.getByRole('menu', { name: 'Byline' }).getByText('Type a name…').click();
+    const named = page.getByRole('dialog', { name: 'A name that is no entry' });
+    await named.getByRole('textbox', { name: 'Name' }).fill('The *Editor*');
+    await named.getByRole('button', { name: 'Add byline' }).click();
+    await expect(page.locator('.byline-chip')).toHaveText('by The *Editor*');
     await openDetails(page);
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Export' });
     await dialog.getByRole('button', { name: 'Preview saved writing' }).click();
+    await expect(dialog.locator('.read-byline')).toHaveText('by The *Editor*');
     const downloading = page.waitForEvent('download');
     await dialog.getByRole('button', { name: 'Download Markdown' }).click();
     const download = await downloading;
@@ -5250,7 +5260,7 @@ test('the export downloads Markdown with the headings and the source', async ({ 
     const path = await download.path();
     const { readFileSync } = await import('node:fs');
     const text = readFileSync(path, 'utf8');
-    expect(text).toMatch(/^# /);
+    expect(text).toMatch(/^# Across the water\n\n\*by The \\\*Editor\\\*\*\n\n/);
     expect(text).toContain('The river[^a] remembers.');
     // A named style goes out as the fenced div Pandoc writes (ADR 0553).
     expect(text).toContain('::: epigraph\nAll rivers run.\n:::');

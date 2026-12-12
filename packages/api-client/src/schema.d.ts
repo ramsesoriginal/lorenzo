@@ -12250,6 +12250,8 @@ export interface components {
             }[] | null;
             /** Passages */
             passages?: components["schemas"]["ExportPassage"][];
+            /** Bylines */
+            bylines?: components["schemas"]["Byline"][];
         };
         /**
          * ExportPassage

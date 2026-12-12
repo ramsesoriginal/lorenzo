@@ -1,7 +1,11 @@
 """Who wrote a part, in the world: bylines in order, each an entry or a typed name, left out where
-the reader can't read the entry, and carried by copies and repository updates (ADR 0564, B1)."""
+the reader can't read the entry, and carried by copies, repository updates and exports (ADR 0564,
+B1 and B3)."""
 
+import io
+import json
 import uuid
+import zipfile
 
 from _admin_db import admin_session_factory
 from _author_world import Actor, make_world
@@ -325,3 +329,70 @@ async def test_copies_and_updates_carry_bylines(
         if target:
             await delete_tenant(target)
         await delete_tenant(world.tenant_id)
+
+
+async def test_exports_carry_the_bylines_their_reader_can_see(
+    raw_client: AsyncClient, fake_jwks_server: FakeJwksServer
+) -> None:
+    """The export snapshot, and the manifest of its ZIP, list each part's bylines as the exporter
+    sees them, so a round trip can bring them back (ADR 0564, B3); a reviewer who can't read the
+    entry a byline names gets the typed names only."""
+    world = await make_world(raw_client, fake_jwks_server)
+    author = world.author
+    base = f"/tenants/{world.tenant_id}"
+    try:
+        orlea = await being(world.owner, base, "Orlea Vint")
+        book = (await author.post(base + "/writing/books", json={"name": "Herald"})).json()
+        edition = book["editions"][0]["id"]
+        chapter = (await author.post(base + "/writing/chapters", json={"name": "Whispers"})).json()[
+            "id"
+        ]
+        view = await read(author, base, edition)
+        placed = await raw_client.put(
+            base + f"/writing/entries/{edition}/composition",
+            headers={**author.headers, "If-Match": view["version"]},
+            json={"elements": [chapter]},
+        )
+        assert placed.status_code == 200, placed.text
+        before = (await author.get(base + f"/writing/entries/{edition}/export")).json()["version"]
+        signed = await set_bylines(
+            raw_client, author, base, chapter, [{"entity_id": orlea}, {"name": "The Editor"}]
+        )
+        assert signed.status_code == 200, signed.text
+
+        response = await author.get(base + f"/writing/entries/{edition}/export")
+        assert response.status_code == 200, response.text
+        snapshot = response.json()
+        # Who wrote a part is part of what is exported: the version moves with it.
+        assert snapshot["version"] != before
+        bylines = {entry["id"]: entry["bylines"] for entry in snapshot["entries"]}
+        assert bylines == {
+            edition: [],
+            chapter: [
+                {"entity_id": orlea, "name": "Orlea Vint"},
+                {"entity_id": None, "name": "The Editor"},
+            ],
+        }
+        downloaded = await raw_client.get(
+            base + f"/writing/entries/{edition}/export/source",
+            headers={**author.headers, "If-Match": snapshot["version"]},
+        )
+        assert downloaded.status_code == 200, downloaded.text
+        with zipfile.ZipFile(io.BytesIO(downloaded.content)) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+        assert {entry["id"]: entry["bylines"] for entry in manifest["entries"]} == bylines
+
+        # A reviewer outside the library reads the typed name, and nothing of Orlea.
+        review = base + f"/writing/reviews/{edition}"
+        assert (
+            await author.put(review + f"/reviewers/{world.outsider.user_id}")
+        ).status_code == 204
+        reviewed = await world.outsider.get(review + "/export")
+        assert reviewed.status_code == 200, reviewed.text
+        assert orlea not in reviewed.text and "Orlea Vint" not in reviewed.text
+        assert {entry["id"]: entry["bylines"] for entry in reviewed.json()["entries"]} == {
+            edition: [],
+            chapter: [{"entity_id": None, "name": "The Editor"}],
+        }
+    finally:
+        await world.clean_up()

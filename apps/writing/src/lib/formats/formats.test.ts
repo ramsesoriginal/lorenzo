@@ -33,6 +33,15 @@ describe('Markdown out', () => {
     expect(md).not.toContain('[^a]');
   });
 
+  it('writes a byline as an italic line, its words taken literally (ADR 0564)', () => {
+    const md = toMarkdown([
+      { kind: 'heading', depth: 2, text: 'Whispers' },
+      { kind: 'byline', text: 'by Orlea *the* Vint_ and [Tam]' },
+      { kind: 'text', content: 'Gossip.' },
+    ]);
+    expect(md).toBe('## Whispers\n\n*by Orlea \\*the\\* Vint\\_ and \\[Tam\\]*\n\nGossip.\n');
+  });
+
   it('leaves a single text as it is', () => {
     expect(toMarkdown([{ kind: 'text', content: 'One[^x].\n\n[^x]: n' }])).toContain('[^x]');
   });
