@@ -13,7 +13,9 @@ table. What the registry adds is that a table missing from it, or listed as copi
 in the planner that writes it, fails a test instead of being left out of a copy without a word.
 
 A new tenant table is a migration, a model, and one line here. A kind is added by a migration and a
-line here, never by a tenant (RFC 0041 section 2).
+line here, never by a tenant (RFC 0041 section 2). Each line names the kind that owns the table, or
+`entity` or `tenant` (ADR 0558); what a kind writes into an entry's snapshot is in `kind_footprint`,
+and `tests/test_kind_footprint.py` proves no two kinds share a table or a field undeclared.
 """
 
 from __future__ import annotations
@@ -198,6 +200,10 @@ class CopyableTable:
     # Can a repository hold it, so that a library may read it through the gated read (ADR 0118)?
     content: bool
     copy: Copy
+    # The kind whose marker the table belongs to, `entity` for a table every entry may have
+    # whatever its kinds, or `tenant` for one that belongs to no entry (ADR 0558): a footprint
+    # test proves that two kinds own nothing in common.
+    owner: str
     # The table whose planner step writes these rows along with its own, when the table has no
     # step of its own: a `payload_description` rides with its `payload`.
     carried_by: str | None = None
@@ -211,149 +217,164 @@ class CopyableTable:
 def _rows(
     model: type[Base],
     name: str,
+    owner: str,
     *,
     carried_by: str | None = None,
     counted_on_purge: bool = False,
 ) -> CopyableTable:
     return CopyableTable(
-        name, model, True, "rows", carried_by=carried_by, counted_on_purge=counted_on_purge
+        name,
+        model,
+        True,
+        "rows",
+        owner,
+        carried_by=carried_by,
+        counted_on_purge=counted_on_purge,
     )
 
 
 def _link(model: type[Base], name: str, of: LinkOf) -> CopyableTable:
-    return CopyableTable(name, model, True, "link", link_of=of)
+    return CopyableTable(name, model, True, "link", "tenant", link_of=of)
 
 
 # The order is the order a copy inserts its rows in: a table comes after every table it points to.
 REGISTRY: tuple[CopyableTable, ...] = (
-    _rows(Entity, "entity"),
+    _rows(Entity, "entity", "entity"),
     # A system's root is an entry, and a stat group belongs to a system (ADR 0453): the entries come
     # first, then the systems, the groups and stats they hold, and the templates that show them.
-    _rows(System, "system"),
-    _rows(StatGroup, "stat_group"),
-    _rows(StatDefinition, "stat_definition", counted_on_purge=True),
-    _rows(StatDefinitionEnumValue, "stat_definition_enum_value", carried_by="stat_definition"),
-    _rows(Template, "template", counted_on_purge=True),
-    _rows(TemplateSlot, "template_slot", carried_by="template"),
-    _rows(TemplateSlotStat, "template_slot_stat", carried_by="template_slot"),
-    _rows(TemplateSlotExclusion, "template_slot_exclusion", carried_by="template_slot"),
-    _rows(Fact, "fact", carried_by="entity"),
-    _rows(Calendar, "calendar", carried_by="entity"),
-    _rows(Clock, "clock", carried_by="entity"),
-    _rows(Location, "location", carried_by="entity"),
-    _rows(LocationPart, "location_part", counted_on_purge=True),
-    _rows(EntityLocation, "entity_location", counted_on_purge=True),
+    _rows(System, "system", "entity"),
+    _rows(StatGroup, "stat_group", "entity"),
+    _rows(StatDefinition, "stat_definition", "entity", counted_on_purge=True),
+    _rows(
+        StatDefinitionEnumValue,
+        "stat_definition_enum_value",
+        "entity",
+        carried_by="stat_definition",
+    ),
+    _rows(Template, "template", "entity", counted_on_purge=True),
+    _rows(TemplateSlot, "template_slot", "entity", carried_by="template"),
+    _rows(TemplateSlotStat, "template_slot_stat", "entity", carried_by="template_slot"),
+    _rows(TemplateSlotExclusion, "template_slot_exclusion", "entity", carried_by="template_slot"),
+    _rows(Fact, "fact", "fact", carried_by="entity"),
+    _rows(Calendar, "calendar", "calendar", carried_by="entity"),
+    _rows(Clock, "clock", "clock", carried_by="entity"),
+    _rows(Location, "location", "location", carried_by="entity"),
+    _rows(LocationPart, "location_part", "location", counted_on_purge=True),
+    _rows(EntityLocation, "entity_location", "entity", counted_on_purge=True),
     # A designation and a membership of the axes of ADR 0369; both come after every entry.
-    _rows(Frame, "frame", carried_by="entity"),
-    _rows(EntityFrame, "entity_frame", counted_on_purge=True),
-    _rows(Map, "map", carried_by="entity"),
-    _rows(MapPlacement, "map_placement", counted_on_purge=True),
+    _rows(Frame, "frame", "entity", carried_by="entity"),
+    _rows(EntityFrame, "entity_frame", "entity", counted_on_purge=True),
+    _rows(Map, "map", "map", carried_by="entity"),
+    _rows(MapPlacement, "map_placement", "map", counted_on_purge=True),
     # Joins two entries, so it comes after every entry (ADR 0363).
-    _rows(Connection, "connection"),
-    _rows(ClockRelationship, "clock_relationship", counted_on_purge=True),
-    _rows(StoryEvent, "story_event", carried_by="entity"),
+    _rows(Connection, "connection", "connection"),
+    _rows(ClockRelationship, "clock_relationship", "clock", counted_on_purge=True),
+    _rows(StoryEvent, "story_event", "event", carried_by="entity"),
     # A tie between two entries, so it comes after every entry, and after the Events that may
     # bound it in time (ADR 0399, 0405).
-    _rows(Relationship, "relationship"),
+    _rows(Relationship, "relationship", "relationship"),
     # The relationships one holds through, so after every relationship (ADR 0402).
-    _rows(RelationshipThrough, "relationship_through", counted_on_purge=True),
+    _rows(RelationshipThrough, "relationship_through", "relationship", counted_on_purge=True),
     # A saved view of relationships, after every entry and Event it may name (ADR 0406).
-    _rows(SocialWeb, "social_web"),
-    _rows(SocialWebEntry, "social_web_entry", counted_on_purge=True),
-    _rows(SocialWebType, "social_web_type", counted_on_purge=True),
-    _rows(EventClockReading, "event_clock_reading", counted_on_purge=True),
-    _rows(CalendarReckoning, "calendar_reckoning", counted_on_purge=True),
-    _rows(CalendarPeriod, "calendar_period"),
-    _rows(CalendarObservance, "calendar_observance"),
-    _rows(EntryCalendarPeriod, "entry_calendar_period"),
-    _rows(EventRelationship, "event_relationship", counted_on_purge=True),
-    _rows(EntityAudience, "entity_audience", carried_by="entity"),
-    _rows(EntityKnowledge, "entity_knowledge", counted_on_purge=True),
-    _rows(FactAbout, "fact_about", counted_on_purge=True),
-    _rows(Item, "item", carried_by="entity"),
-    _rows(ItemInstance, "item_instance", carried_by="entity"),
+    _rows(SocialWeb, "social_web", "social_web"),
+    _rows(SocialWebEntry, "social_web_entry", "social_web", counted_on_purge=True),
+    _rows(SocialWebType, "social_web_type", "social_web", counted_on_purge=True),
+    _rows(EventClockReading, "event_clock_reading", "event", counted_on_purge=True),
+    _rows(CalendarReckoning, "calendar_reckoning", "calendar", counted_on_purge=True),
+    _rows(CalendarPeriod, "calendar_period", "calendar_period"),
+    _rows(CalendarObservance, "calendar_observance", "observance"),
+    _rows(EntryCalendarPeriod, "entry_calendar_period", "entity"),
+    _rows(EventRelationship, "event_relationship", "event", counted_on_purge=True),
+    _rows(EntityAudience, "entity_audience", "entity", carried_by="entity"),
+    _rows(EntityKnowledge, "entity_knowledge", "entity", counted_on_purge=True),
+    _rows(FactAbout, "fact_about", "fact", counted_on_purge=True),
+    _rows(Item, "item", "item", carried_by="entity"),
+    _rows(ItemInstance, "item_instance", "item_instance", carried_by="entity"),
     # A feature and what a holder has of one (ADR 0454): markers of an entry, like an item.
-    _rows(Feature, "feature", carried_by="entity"),
-    _rows(FeatureInstance, "feature_instance", carried_by="entity"),
-    _rows(Being, "being", carried_by="entity"),
-    _rows(EventParticipant, "event_participant", counted_on_purge=True),
-    _rows(Character, "character", carried_by="entity"),
-    _rows(EntitySlug, "entity_slug", carried_by="entity"),
-    _rows(EntityPrototype, "entity_prototype", counted_on_purge=True),
+    _rows(Feature, "feature", "feature", carried_by="entity"),
+    _rows(FeatureInstance, "feature_instance", "feature_instance", carried_by="entity"),
+    _rows(Being, "being", "being", carried_by="entity"),
+    _rows(EventParticipant, "event_participant", "event", counted_on_purge=True),
+    _rows(Character, "character", "character", carried_by="entity"),
+    _rows(EntitySlug, "entity_slug", "entity", carried_by="entity"),
+    _rows(EntityPrototype, "entity_prototype", "entity", counted_on_purge=True),
     # What a source entitles a holder to, and what a feature needs (ADR 0455): after the entries
     # and stats they name.
-    _rows(GrantRule, "grant_rule", counted_on_purge=True),
-    _rows(GrantRuleCondition, "grant_rule_condition", carried_by="grant_rule"),
-    _rows(GrantRuleOption, "grant_rule_option", carried_by="grant_rule"),
-    _rows(FeaturePrerequisite, "feature_prerequisite", counted_on_purge=True),
+    _rows(GrantRule, "grant_rule", "entity", counted_on_purge=True),
+    _rows(GrantRuleCondition, "grant_rule_condition", "entity", carried_by="grant_rule"),
+    _rows(GrantRuleOption, "grant_rule_option", "entity", carried_by="grant_rule"),
+    _rows(FeaturePrerequisite, "feature_prerequisite", "feature", counted_on_purge=True),
     # How a holder came to have a feature (ADR 0456): after the instance, the rule and the source.
-    _rows(GrantRecord, "grant_record"),
-    _rows(EntityStatGroup, "entity_stat_group", counted_on_purge=True),
-    _rows(EntityStat, "entity_stat", counted_on_purge=True),
-    _rows(ComputedStat, "computed_stat", counted_on_purge=True),
-    _rows(ComputedStatLinear, "computed_stat_linear", carried_by="computed_stat"),
-    _rows(ComputedStatComparison, "computed_stat_comparison", carried_by="computed_stat"),
-    _rows(ComputedStatSum, "computed_stat_sum", carried_by="computed_stat"),
-    _rows(ComputedStatSumTerm, "computed_stat_sum_term", carried_by="computed_stat_sum"),
-    _rows(ComputedStatContents, "computed_stat_contents", carried_by="computed_stat"),
-    _rows(ComputedStatExtremum, "computed_stat_extremum", carried_by="computed_stat"),
+    _rows(GrantRecord, "grant_record", "feature_instance"),
+    _rows(EntityStatGroup, "entity_stat_group", "entity", counted_on_purge=True),
+    _rows(EntityStat, "entity_stat", "entity", counted_on_purge=True),
+    _rows(ComputedStat, "computed_stat", "entity", counted_on_purge=True),
+    _rows(ComputedStatLinear, "computed_stat_linear", "entity", carried_by="computed_stat"),
+    _rows(ComputedStatComparison, "computed_stat_comparison", "entity", carried_by="computed_stat"),
+    _rows(ComputedStatSum, "computed_stat_sum", "entity", carried_by="computed_stat"),
+    _rows(ComputedStatSumTerm, "computed_stat_sum_term", "entity", carried_by="computed_stat_sum"),
+    _rows(ComputedStatContents, "computed_stat_contents", "entity", carried_by="computed_stat"),
+    _rows(ComputedStatExtremum, "computed_stat_extremum", "entity", carried_by="computed_stat"),
     _rows(
         ComputedStatExtremumInput,
         "computed_stat_extremum_input",
+        "entity",
         carried_by="computed_stat_extremum",
     ),
-    _rows(ComputedStatProduct, "computed_stat_product", carried_by="computed_stat"),
+    _rows(ComputedStatProduct, "computed_stat_product", "entity", carried_by="computed_stat"),
     _rows(
         ComputedStatProductFactor,
         "computed_stat_product_factor",
+        "entity",
         carried_by="computed_stat_product",
     ),
-    _rows(ComputedStatRatio, "computed_stat_ratio", carried_by="computed_stat"),
-    _rows(ComputedStatDiceValue, "computed_stat_dice_value", carried_by="computed_stat"),
-    _rows(ComputedStatDice, "computed_stat_dice", carried_by="computed_stat"),
-    _rows(ComputedStatSelect, "computed_stat_select", carried_by="computed_stat"),
+    _rows(ComputedStatRatio, "computed_stat_ratio", "entity", carried_by="computed_stat"),
+    _rows(ComputedStatDiceValue, "computed_stat_dice_value", "entity", carried_by="computed_stat"),
+    _rows(ComputedStatDice, "computed_stat_dice", "entity", carried_by="computed_stat"),
+    _rows(ComputedStatSelect, "computed_stat_select", "entity", carried_by="computed_stat"),
     _rows(
         ComputedStatSelectStep,
         "computed_stat_select_step",
+        "entity",
         carried_by="computed_stat_select",
     ),
-    _rows(Containment, "containment", counted_on_purge=True),
-    _rows(Ownership, "ownership", counted_on_purge=True),
-    _rows(GroupMember, "group_member", counted_on_purge=True),
-    _rows(Book, "book", carried_by="entity"),
-    _rows(ManuscriptContents, "manuscript_contents", carried_by="entity"),
-    _rows(ManuscriptLook, "manuscript_look", carried_by="entity"),
-    _rows(ManuscriptNumbering, "manuscript_numbering", carried_by="entity"),
-    _rows(Carrier, "carrier", carried_by="entity"),
-    _rows(Chapter, "chapter", carried_by="entity"),
-    _rows(WritingBiography, "writing_biography", carried_by="entity"),
-    _rows(Edition, "edition", carried_by="entity"),
-    _rows(Scene, "scene", carried_by="entity"),
-    _rows(SceneTelling, "scene_telling", carried_by="entity"),
-    _rows(SceneFact, "scene_fact", counted_on_purge=True),
-    _rows(SceneEvent, "scene_event", counted_on_purge=True),
-    _rows(SceneBeing, "scene_being", counted_on_purge=True),
-    _rows(Information, "information"),
+    _rows(Containment, "containment", "entity", counted_on_purge=True),
+    _rows(Ownership, "ownership", "entity", counted_on_purge=True),
+    _rows(GroupMember, "group_member", "being", counted_on_purge=True),
+    _rows(Book, "book", "book", carried_by="entity"),
+    _rows(ManuscriptContents, "manuscript_contents", "entity", carried_by="entity"),
+    _rows(ManuscriptLook, "manuscript_look", "entity", carried_by="entity"),
+    _rows(ManuscriptNumbering, "manuscript_numbering", "entity", carried_by="entity"),
+    _rows(Carrier, "carrier", "carrier", carried_by="entity"),
+    _rows(Chapter, "chapter", "chapter", carried_by="entity"),
+    _rows(WritingBiography, "writing_biography", "being", carried_by="entity"),
+    _rows(Edition, "edition", "edition", carried_by="entity"),
+    _rows(Scene, "scene", "scene", carried_by="entity"),
+    _rows(SceneTelling, "scene_telling", "scene_telling", carried_by="entity"),
+    _rows(SceneFact, "scene_fact", "scene", counted_on_purge=True),
+    _rows(SceneEvent, "scene_event", "scene", counted_on_purge=True),
+    _rows(SceneBeing, "scene_being", "scene", counted_on_purge=True),
+    _rows(Information, "information", "entity"),
     # A layer points at the Information that holds its picture, so it comes after it (ADR 0361).
-    _rows(MapLayer, "map_layer"),
-    _rows(LivedBefore, "lived_before", counted_on_purge=True),
-    _rows(EventLearning, "event_learning", counted_on_purge=True),
-    _rows(Payload, "payload"),
-    _rows(PayloadDescription, "payload_description", carried_by="payload"),
-    _rows(PayloadNumber, "payload_number", carried_by="payload"),
-    _rows(PayloadPicture, "payload_picture", carried_by="payload"),
-    _rows(PayloadDocument, "payload_document", carried_by="payload"),
-    _rows(ManuscriptRedirect, "manuscript_redirect", carried_by="entity"),
-    _rows(ManuscriptPlacement, "manuscript_placement", counted_on_purge=True),
+    _rows(MapLayer, "map_layer", "map"),
+    _rows(LivedBefore, "lived_before", "being", counted_on_purge=True),
+    _rows(EventLearning, "event_learning", "event", counted_on_purge=True),
+    _rows(Payload, "payload", "entity"),
+    _rows(PayloadDescription, "payload_description", "entity", carried_by="payload"),
+    _rows(PayloadNumber, "payload_number", "entity", carried_by="payload"),
+    _rows(PayloadPicture, "payload_picture", "entity", carried_by="payload"),
+    _rows(PayloadDocument, "payload_document", "entity", carried_by="payload"),
+    _rows(ManuscriptRedirect, "manuscript_redirect", "entity", carried_by="entity"),
+    _rows(ManuscriptPlacement, "manuscript_placement", "entity", counted_on_purge=True),
     # A restricted passage's place, carried by its Information (ADR 0546).
-    _rows(ManuscriptPassage, "manuscript_passage", carried_by="information"),
-    _rows(CarrierCoverage, "carrier_coverage", counted_on_purge=True),
-    _rows(Knowledge, "knowledge", counted_on_purge=True),
+    _rows(ManuscriptPassage, "manuscript_passage", "entity", carried_by="information"),
+    _rows(CarrierCoverage, "carrier_coverage", "carrier", counted_on_purge=True),
+    _rows(Knowledge, "knowledge", "entity", counted_on_purge=True),
     # ADR 0550: links between two information rows, after both.
-    _rows(InformationVerdict, "information_verdict", counted_on_purge=True),
-    _rows(InformationDerivation, "information_derivation", counted_on_purge=True),
-    _rows(ContentReference, "content_reference", carried_by="payload_description"),
-    _rows(RepositoryCopy, "repository_copy"),
+    _rows(InformationVerdict, "information_verdict", "entity", counted_on_purge=True),
+    _rows(InformationDerivation, "information_derivation", "entity", counted_on_purge=True),
+    _rows(ContentReference, "content_reference", "entity", carried_by="payload_description"),
+    _rows(RepositoryCopy, "repository_copy", "tenant"),
     _link(RepositoryCopyLinkEntity, "repository_copy_link_entity", "entity"),
     _link(RepositoryCopyLinkStatGroup, "repository_copy_link_stat_group", "stat_group"),
     _link(
@@ -363,64 +384,74 @@ REGISTRY: tuple[CopyableTable, ...] = (
     _link(RepositoryCopyLinkTemplate, "repository_copy_link_template", "template"),
     # What a repository published (ADR 0207) and the hashes of it (ADR 0208): read by the
     # libraries it is granted to, never copied.
-    CopyableTable("repository_release", RepositoryRelease, True, "none"),
-    CopyableTable("repository_released_row", RepositoryReleasedRow, True, "none"),
+    CopyableTable("repository_release", RepositoryRelease, True, "none", "tenant"),
+    CopyableTable("repository_released_row", RepositoryReleasedRow, True, "none", "tenant"),
     # What the repository says about itself (ADR 0213): a copy never carries it, but the libraries
     # it is granted to read it.
-    CopyableTable("repository_profile", RepositoryProfile, True, "none"),
+    CopyableTable("repository_profile", RepositoryProfile, True, "none", "tenant"),
     # The entries an Owner features in the preview (ADR 0293): read by whoever looks at the preview
     # through the gated read, never copied.
-    CopyableTable("repository_showcase", RepositoryShowcase, True, "none"),
+    CopyableTable("repository_showcase", RepositoryShowcase, True, "none", "tenant"),
     # The release document of a repository and the files it points at (ADR 0214): written once
     # for a release, read by the libraries the repository is granted to, never copied.
-    CopyableTable("repository_release_document", RepositoryReleaseDocument, True, "none"),
-    CopyableTable("repository_release_blob", RepositoryReleaseBlob, True, "none"),
+    CopyableTable("repository_release_document", RepositoryReleaseDocument, True, "none", "tenant"),
+    CopyableTable("repository_release_blob", RepositoryReleaseBlob, True, "none", "tenant"),
     # Copy bookkeeping of the tenant that copied (ADR 0172), not content a repository holds: what
     # a bridge attached is read from its entities.
     CopyableTable(
-        "repository_copy_link_attachment", RepositoryCopyLinkAttachment, False, "attachment_link"
+        "repository_copy_link_attachment",
+        RepositoryCopyLinkAttachment,
+        False,
+        "attachment_link",
+        "tenant",
     ),
     # Relative to a player, a campaign or tenant administration, none of which a repository has
     # (RFC 0024 section 4).
-    CopyableTable("manuscript_goal", ManuscriptGoal, False, "none"),
-    CopyableTable("writing_review_grant", WritingReviewGrant, False, "none"),
-    CopyableTable("writing_review_note", WritingReviewNote, False, "none"),
-    CopyableTable("audit_log", AuditLog, False, "none"),
-    CopyableTable("campaign", Campaign, False, "none"),
-    CopyableTable("campaign_gm", CampaignGm, False, "none"),
-    CopyableTable("calendar_import", CalendarImport, False, "none"),
-    CopyableTable("event_group_creation", EventGroupCreation, False, "none"),
-    CopyableTable("session_sequence", SessionSequence, False, "none"),
-    CopyableTable("event_presentation", EventPresentation, False, "none"),
-    CopyableTable("story_session", StorySession, False, "none"),
-    CopyableTable("scene_appearance", SceneAppearance, False, "none"),
-    CopyableTable("session_gm", SessionGm, False, "none"),
-    CopyableTable("session_player", SessionPlayer, False, "none"),
-    CopyableTable("session_character", SessionCharacter, False, "none"),
-    CopyableTable("session_fact", SessionFact, False, "none"),
-    CopyableTable("session_event", SessionEvent, False, "none"),
-    CopyableTable("invite", Invite, False, "none"),
-    CopyableTable("campaign_profile_picture", CampaignProfilePicture, False, "none"),
-    CopyableTable("character_player", CharacterPlayer, False, "none"),
-    CopyableTable("entity_change", EntityChange, False, "none"),
-    CopyableTable("entity_stat_change", EntityStatChange, False, "none"),
-    CopyableTable("saved_view", SavedView, False, "none"),
-    CopyableTable("manuscript_join", ManuscriptJoin, False, "none"),
-    CopyableTable("manuscript_move", ManuscriptMove, False, "none"),
-    CopyableTable("manuscript_repository_update", ManuscriptRepositoryUpdate, False, "none"),
-    CopyableTable("manuscript_split", ManuscriptSplit, False, "none"),
-    CopyableTable("manuscript_passage_change", ManuscriptPassageChange, False, "none"),
-    CopyableTable("manuscript_extraction", ManuscriptExtraction, False, "none"),
-    CopyableTable("manuscript_scene_extraction", ManuscriptSceneExtraction, False, "none"),
-    CopyableTable("manuscript_revision", ManuscriptRevision, False, "none"),
-    CopyableTable("membership", Membership, False, "none"),
-    CopyableTable("notification", Notification, False, "none"),
+    CopyableTable("manuscript_goal", ManuscriptGoal, False, "none", "tenant"),
+    CopyableTable("writing_review_grant", WritingReviewGrant, False, "none", "tenant"),
+    CopyableTable("writing_review_note", WritingReviewNote, False, "none", "tenant"),
+    CopyableTable("audit_log", AuditLog, False, "none", "tenant"),
+    CopyableTable("campaign", Campaign, False, "none", "tenant"),
+    CopyableTable("campaign_gm", CampaignGm, False, "none", "tenant"),
+    CopyableTable("calendar_import", CalendarImport, False, "none", "calendar"),
+    CopyableTable("event_group_creation", EventGroupCreation, False, "none", "event"),
+    CopyableTable("session_sequence", SessionSequence, False, "none", "session"),
+    CopyableTable("event_presentation", EventPresentation, False, "none", "event"),
+    CopyableTable("story_session", StorySession, False, "none", "session"),
+    CopyableTable("scene_appearance", SceneAppearance, False, "none", "scene_appearance"),
+    CopyableTable("session_gm", SessionGm, False, "none", "session"),
+    CopyableTable("session_player", SessionPlayer, False, "none", "session"),
+    CopyableTable("session_character", SessionCharacter, False, "none", "session"),
+    CopyableTable("session_fact", SessionFact, False, "none", "session"),
+    CopyableTable("session_event", SessionEvent, False, "none", "session"),
+    CopyableTable("invite", Invite, False, "none", "tenant"),
+    CopyableTable("campaign_profile_picture", CampaignProfilePicture, False, "none", "tenant"),
+    CopyableTable("character_player", CharacterPlayer, False, "none", "character"),
+    CopyableTable("entity_change", EntityChange, False, "none", "entity"),
+    CopyableTable("entity_stat_change", EntityStatChange, False, "none", "entity"),
+    CopyableTable("saved_view", SavedView, False, "none", "tenant"),
+    CopyableTable("manuscript_join", ManuscriptJoin, False, "none", "entity"),
+    CopyableTable("manuscript_move", ManuscriptMove, False, "none", "entity"),
+    CopyableTable(
+        "manuscript_repository_update", ManuscriptRepositoryUpdate, False, "none", "tenant"
+    ),
+    CopyableTable("manuscript_split", ManuscriptSplit, False, "none", "entity"),
+    CopyableTable("manuscript_passage_change", ManuscriptPassageChange, False, "none", "entity"),
+    CopyableTable("manuscript_extraction", ManuscriptExtraction, False, "none", "entity"),
+    CopyableTable(
+        "manuscript_scene_extraction", ManuscriptSceneExtraction, False, "none", "entity"
+    ),
+    CopyableTable("manuscript_revision", ManuscriptRevision, False, "none", "entity"),
+    CopyableTable("membership", Membership, False, "none", "tenant"),
+    CopyableTable("notification", Notification, False, "none", "tenant"),
     # The announcements a repository owes the libraries that hold it (ADR 0301): who copied it,
     # drained by a process that finishes them across repositories; never content, never copied.
-    CopyableTable("release_fanout", ReleaseFanout, False, "none"),
-    CopyableTable("player", Player, False, "none"),
-    CopyableTable("tenant_admin_campaign_opt_out", TenantAdminCampaignOptOut, False, "none"),
-    CopyableTable("tenant_profile_picture", TenantProfilePicture, False, "none"),
+    CopyableTable("release_fanout", ReleaseFanout, False, "none", "tenant"),
+    CopyableTable("player", Player, False, "none", "tenant"),
+    CopyableTable(
+        "tenant_admin_campaign_opt_out", TenantAdminCampaignOptOut, False, "none", "tenant"
+    ),
+    CopyableTable("tenant_profile_picture", TenantProfilePicture, False, "none", "tenant"),
 )
 
 CONTENT_TABLES: frozenset[str] = frozenset(t.name for t in REGISTRY if t.content)
