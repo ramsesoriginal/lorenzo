@@ -19,7 +19,7 @@ from decimal import Decimal
 from typing import Any, Literal
 
 from sqlalchemy import delete, func, insert, select, update
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorenzo_api import dice
@@ -91,7 +91,12 @@ from lorenzo_api.models import (
     TenantKind,
 )
 from lorenzo_api.models.calendar import Calendar
+from lorenzo_api.models.calendar_period import StoryEvent
+from lorenzo_api.models.carrier import Carrier
+from lorenzo_api.models.clock import Clock
 from lorenzo_api.models.fact import EntityAudience, Fact
+from lorenzo_api.models.manuscript import Book, Chapter
+from lorenzo_api.models.story_session import Scene
 from lorenzo_api.repository_access import reading_repository_held
 from lorenzo_api.repository_content import (
     Content,
@@ -175,7 +180,8 @@ _KEY_KIND = {"stats": "stat_definition", "formulas": "stat_definition", "placeme
 _NOT_APPLICABLE = {"value_type"}
 
 # The markers an update may add or remove: an inventory item and a character are made in the
-# library, not by an update.
+# library, not by an update. The kinds that need no data of their own (RFC 0059 slice S3) are here
+# as the kind route adds and removes them.
 _MARKER_MODELS: dict[str, Any] = {
     "item": Item,
     "being": Being,
@@ -183,7 +189,16 @@ _MARKER_MODELS: dict[str, Any] = {
     "location": Location,
     "map": Map,
     "feature": Feature,
+    "event": StoryEvent,
+    "clock": Clock,
+    "scene": Scene,
+    "book": Book,
+    "carrier": Carrier,
+    "chapter": Chapter,
 }
+# Of those, the ones that carry the entry audience: an entry that gains one keeps its audience
+# (ADR 0561), as the kind route has it, so one with no row gets an open one.
+_OPEN_AUDIENCE_KINDS = frozenset({"fact", "event", "clock", "scene", "book", "carrier", "chapter"})
 
 _LINK_MODELS: dict[str, Any] = {
     "entity": (RepositoryCopyLinkEntity, RepositoryCopyLinkEntity.entity_id),
@@ -852,6 +867,9 @@ class _Applier:
     async def apply(self, row: RowChange, chosen: list[FieldChange]) -> set[str]:
         """Applies `chosen`; returns the fields it couldn't apply."""
         failed: set[str] = set()
+        # An entry's kinds first: a field of a kind the update adds (a clock's `ticking`, say) needs
+        # the kind's marker row to be there.
+        chosen = sorted(chosen, key=lambda c: c.field != "kinds")
         for change in chosen:
             ok = await getattr(self, f"_{row.kind}")(row, change)
             if not ok:
@@ -1329,6 +1347,9 @@ class _Applier:
             clock = await s.scalar(
                 select(Clock).where(Clock.entity_id == e, Clock.tenant_id == t).with_for_update()
             )
+            if clock is None and change.upstream is None:
+                # The clock kind went upstream too, and its value with it.
+                return True
             if clock is None:
                 self.skip(row, name, "The local entry is no longer a Clock")
                 return False
@@ -1881,7 +1902,15 @@ class _Applier:
                 ok = False
             else:
                 marker = _MARKER_MODELS[kind]
-                await s.execute(delete(marker).where(marker.entity_id == e, marker.tenant_id == t))
+                try:
+                    async with s.begin_nested():
+                        await s.execute(
+                            delete(marker).where(marker.entity_id == e, marker.tenant_id == t)
+                        )
+                except IntegrityError:
+                    # Something here still refers to the entry as this kind.
+                    self.skip(row, "kinds", f"something here still uses it as a {kind}")
+                    ok = False
         for kind in change.added or []:
             if kind not in _MARKER_MODELS:
                 self.skip(row, "kinds", f"a {kind.replace('_', ' ')} is made in the library itself")
@@ -1915,8 +1944,8 @@ class _Applier:
                         ok = False
                         continue
                 await s.execute(insert(_MARKER_MODELS[kind]).values(**values))
-                if kind == "fact" and await s.get(EntityAudience, e) is None:
-                    s.add(EntityAudience(entity_id=e, tenant_id=t, is_public=False))
+                if kind in _OPEN_AUDIENCE_KINDS and await s.get(EntityAudience, e) is None:
+                    s.add(EntityAudience(entity_id=e, tenant_id=t, is_public=True))
         return ok
 
     # stat group -------------------------------------------------------------

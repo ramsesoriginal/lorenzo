@@ -116,9 +116,9 @@ class EntityCreate(BaseModel):
                 "repeatable and starts_inactive are only for an entry of the kind feature"
             )
         if self.visibility is not None:
-            if set(self.kinds) not in ({"event"}, {"fact"}):
+            if not {"event", "fact"} & set(self.kinds):
                 raise ValueError("Creation visibility is for Events and Facts")
-            if self.visibility == "participants" and self.kinds != ["event"]:
+            if self.visibility == "participants" and "event" not in self.kinds:
                 raise ValueError("Facts have no participants")
         return self
 

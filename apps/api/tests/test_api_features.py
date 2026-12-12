@@ -136,14 +136,14 @@ async def test_a_feature_is_made_read_and_changed(
     await delete_tenant(tenant_id)
 
 
-async def test_a_feature_stands_alone_and_an_instance_is_not_made_by_the_kind_routes(
+async def test_a_feature_combines_and_an_instance_is_not_made_by_the_kind_routes(
     client: AsyncClient, test_user_id: uuid.UUID
 ) -> None:
     tenant_id = await make_tenant(test_user_id)
     both = await client.post(
         f"/tenants/{tenant_id}/entities", json={"name": "Both", "kinds": ["feature", "item"]}
     )
-    assert both.status_code == 422, both.text
+    assert both.status_code == 201, both.text
     columns_on_item = await client.post(
         f"/tenants/{tenant_id}/entities",
         json={"name": "Sword", "kinds": ["item"], "repeatable": True},
@@ -151,18 +151,20 @@ async def test_a_feature_stands_alone_and_an_instance_is_not_made_by_the_kind_ro
     assert columns_on_item.status_code == 422
     sword = await _make(client, tenant_id, {"name": "Sword", "kinds": ["item"]})
     on_item = await client.put(f"/tenants/{tenant_id}/entities/{sword['id']}/kinds/feature")
-    assert on_item.status_code == 422, on_item.text
+    assert on_item.status_code == 201, on_item.text
     feature = await _feature(client, tenant_id, "Darkvision")
     give_item = await client.put(f"/tenants/{tenant_id}/entities/{feature}/kinds/item")
-    assert give_item.status_code == 422, give_item.text
+    assert give_item.status_code == 201, give_item.text
     instance_kind = await client.put(
         f"/tenants/{tenant_id}/entities/{feature}/kinds/feature_instance"
     )
     assert instance_kind.status_code == 422
+    # A feature combines with an item (RFC 0059 slice S3): an item may be a feature and a
+    # feature an item; a feature instance is still made only by awarding.
     # The kind goes when nobody holds the feature.
     removed = await client.delete(f"/tenants/{tenant_id}/entities/{feature}/kinds/feature")
     assert removed.status_code == 200
-    assert removed.json()["kinds"] == []
+    assert removed.json()["kinds"] == ["item"]
     await delete_tenant(tenant_id)
 
 

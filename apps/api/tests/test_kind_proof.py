@@ -9,9 +9,10 @@ and a purge, and after each the oracle holds: for each kind of the entry, the ro
 the registry says that kind owns, as they stand for the entry in the library, equal those of the
 repository, ids translated through the copy links.
 
-The API still refuses most combinations (until slice S3), so a kind is grafted onto an entry
-straight in the database: an entry of that kind alone is made the way the matrix makes one, and
-its marker row is moved over. The 46 rows of `test_kind_matrix.py` stay the golden subset.
+The proof does not lean on the kind route (which lets any sound combination through since slice
+S3): a kind is grafted onto an entry straight in the database: an entry of that kind alone is
+made the way the matrix makes one, and its marker row is moved over.
+The 46 rows of `test_kind_matrix.py` stay the golden subset.
 
 `KIND_PROOF_SEED` and `KIND_PROOF_SUBSETS` change the draw, for a deeper run than CI's.
 """
@@ -456,3 +457,71 @@ async def test_a_drawn_set_of_kinds_round_trips(
     kinds: tuple[str, ...],
 ) -> None:
     await round_trip(raw_client, fake_jwks_server, monkeypatch, [kinds])
+
+
+# The kinds that need no data of their own (RFC 0059 slice S3): the kind route gives one to a copied
+# entry and takes it away again, and an update carries each change into the library.
+FREE_KINDS = ("book", "carrier", "chapter", "clock", "event", "fact", "scene")
+
+
+async def test_a_free_kind_added_and_removed_after_the_copy_round_trips(
+    raw_client: AsyncClient,
+    fake_jwks_server: FakeJwksServer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        entity_kinds,
+        "PUBLISHABLE_KIND_COMBINATIONS",
+        entity_kinds.PUBLISHABLE_KIND_COMBINATIONS
+        | {tuple(sorted(("item", k))) for k in FREE_KINDS},
+    )
+    author = await make_actor(raw_client, fake_jwks_server, "author")
+    gm = await make_actor(raw_client, fake_jwks_server, "gm")
+    repository = await author.create_tenant("Armoury", kind="repository")
+    table = await gm.create_tenant("My Table")
+    base_url = f"/tenants/{table}/repositories/{repository}"
+    try:
+        holders = {
+            k: await _make(author, repository, f"Holder {k}", ("item",), []) for k in FREE_KINDS
+        }
+        await _share(author, repository, table)
+
+        async def publish_and_apply() -> None:
+            response = await author.put(
+                f"/tenants/{repository}/published", json={"acknowledge_breaking": True}
+            )
+            assert response.status_code == 200, response.text
+            found = await gm.get(f"{base_url}/updates")
+            assert found.status_code == 200, found.text
+            actions = [
+                {"kind": "entity", "source_id": str(h), "action": "apply", "confirm": True}
+                for h in holders.values()
+            ]
+            applied = await gm.post(f"{base_url}/updates", json={"actions": actions})
+            assert applied.status_code == 200, applied.text
+            assert applied.json()["not_applied"] == [], applied.json()["not_applied"]
+            assert (await gm.get(f"{base_url}/updates")).json()["changed"] == []
+
+        response = await author.put(
+            f"/tenants/{repository}/published", json={"acknowledge_breaking": True}
+        )
+        assert response.status_code == 200, response.text
+        copied = await gm.post(f"{base_url}/copy", json={})
+        assert copied.status_code == 201, copied.text
+
+        for kind, holder in holders.items():
+            added = await author.put(f"/tenants/{repository}/entities/{holder}/kinds/{kind}")
+            assert added.status_code == 201, added.text
+        await publish_and_apply()
+        await assert_projection(
+            repository, table, {h: tuple(_expected(("item", k))) for k, h in holders.items()}
+        )
+
+        for kind, holder in holders.items():
+            removed = await author.delete(f"/tenants/{repository}/entities/{holder}/kinds/{kind}")
+            assert removed.status_code == 200, removed.text
+        await publish_and_apply()
+        await assert_projection(repository, table, {h: ("item",) for h in holders.values()})
+        assert await _marker_counts(table) == await _marker_counts(repository)
+    finally:
+        await cleanup([table, repository], [author, gm])

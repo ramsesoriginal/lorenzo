@@ -107,6 +107,9 @@ inspect and atomically replace it under `If-Match`. Information audiences are in
 reading requires both gates. `.../entities/{fact}/about` lists explicit subjects; `PUT`/`DELETE`
 on `about/{subject}` manage each edge, and `.../entities/{subject}/facts` lists visible facts.
 Ancestry and LorenzoScript links remain independent of About ([ADR 0305](../../docs/adr/0305-facts-and-entry-audiences.md)).
+An entry of other kinds may also be a fact, an Event or a Clock: `PUT .../entities/{id}/kinds/{kind}`
+adds the kind and keeps the audience the entry has, opening a new row for one that had none
+([ADR 0561](../../docs/adr/0561-audience-of-a-gained-kind.md), [docs/domain/kinds.md](../../docs/domain/kinds.md)).
 
 ## Authored calendars and dated entries
 
