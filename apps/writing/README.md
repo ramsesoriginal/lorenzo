@@ -101,6 +101,28 @@ Exports carry bylines too:
 
 Word and Markdown coming back in leave a byline as its words.
 
+## Newspaper slots
+
+An Edition can take the **Newspaper** look, in the Look sheet: "Pieces side by side on a three-column
+page, each in its slot" ([ADR 0544](../../docs/adr/0544-a-newspaper-piece-takes-a-slot-on-the-page.md)).
+Its pieces are the parts placed directly in it. Under a piece's title, beside its byline, the chip
+"On the page: Column" opens the slot menu:
+
+- **Lead:** two columns wide;
+- **Column:** one column, the plain setting;
+- **Box:** one column, ruled round;
+- **Full width:** across the page.
+
+Each change can be undone. In another look, the menu says that slots show in the Newspaper look.
+
+Read and print set the pieces in outline order on a grid of three columns, under the issue's name:
+
+- On a narrower reading column the grid has two columns, and on a phone one.
+- Print always has three.
+- Each piece ends with its own notes.
+- Its byline is set in small capitals, to the left.
+- The Edition's own text, if any, stands above the grid.
+
 ## Moving writing
 
 **Move to another book…**, in a row's menu of the outline, finds an Edition or Chapter by title, chooses a position,

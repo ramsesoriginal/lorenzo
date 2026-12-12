@@ -10,7 +10,11 @@ const startsChapter = (element: Element) => element.tagName === 'H2';
  * references and their ways back renumbered to match. Answers the notes taken out of each text, so
  * that what counts a text's words can still count its notes with it.
  */
-export function gatherNotes(article: HTMLElement): Map<HTMLElement, HTMLElement[]> {
+export function gatherNotes(
+  article: HTMLElement,
+  /** Set apart the ids of one piece's notes from another's, on a page of several (ADR 0544). */
+  key = '',
+): Map<HTMLElement, HTMLElement[]> {
   const taken = new Map<HTMLElement, HTMLElement[]>();
   const chapters: Element[][] = [[]];
   for (const child of [...article.children]) {
@@ -29,7 +33,7 @@ export function gatherNotes(article: HTMLElement): Map<HTMLElement, HTMLElement[
         const local = item.id.slice('ls-fn-'.length);
         const n = ++count;
         numbers.set(local, n);
-        item.id = `note-${c}-${n}`;
+        item.id = `note-${key}${c}-${n}`;
         notes.push(item);
       }
       // The references, in the text and in its notes, and each note's way back to them.
@@ -39,8 +43,8 @@ export function gatherNotes(article: HTMLElement): Map<HTMLElement, HTMLElement[
         const n = numbers.get(link.hash.slice('#ls-fn-'.length));
         if (!n) continue;
         const again = link.id.match(/^ls-fnref-\d+-(\d+)$/)?.[1];
-        link.href = `#note-${c}-${n}`;
-        link.id = again ? `ref-${c}-${n}-${again}` : `ref-${c}-${n}`;
+        link.href = `#note-${key}${c}-${n}`;
+        link.id = again ? `ref-${key}${c}-${n}-${again}` : `ref-${key}${c}-${n}`;
         link.textContent = String(n);
         link.setAttribute('aria-label', `Note ${n}`);
       }
@@ -49,7 +53,7 @@ export function gatherNotes(article: HTMLElement): Map<HTMLElement, HTMLElement[
       )) {
         const n = numbers.get(back.hash.slice('#ls-fnref-'.length));
         if (!n) continue;
-        back.href = `#ref-${c}-${n}`;
+        back.href = `#ref-${key}${c}-${n}`;
         back.setAttribute('aria-label', `Back to note ${n} in the text`);
       }
       // An in-world document keeps its own notes, at its foot, as the page the characters hold
@@ -83,7 +87,7 @@ export function gatherNotes(article: HTMLElement): Map<HTMLElement, HTMLElement[
     if (!list.children.length || !last) continue;
     const notes = document.createElement('section');
     notes.className = 'read-notes';
-    const heading = document.createElement(c === 0 ? 'h2' : 'h3');
+    const heading = document.createElement(c === 0 && !key ? 'h2' : 'h3');
     heading.textContent = 'Notes';
     notes.append(heading, list);
     last.after(notes);
