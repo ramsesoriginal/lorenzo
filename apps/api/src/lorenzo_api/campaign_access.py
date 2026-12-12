@@ -7,8 +7,9 @@ than duplicated there.
 
 import uuid
 from collections.abc import Iterable
+from typing import Any
 
-from sqlalchemy import ColumnElement, exists, func, or_, select
+from sqlalchemy import ColumnElement, exists, func, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorenzo_api.db import hold
@@ -109,7 +110,8 @@ async def entry_in_author_reach(
     """Whether an Author's role reaches this entry (ADR 0219): every entry of a repository,
     which has no campaigns, players or owners of entries; in a library, the catalog, the
     entries that are items. Beings, item instances and what a campaign owns stay with the
-    library's administrators and GMs.
+    library's administrators and GMs. On an entry with several kinds the strictest decides
+    (ADR 0562): an item that is also a being is not an Author's. One statement for all kinds.
     """
     tenant = await session.get(Tenant, tenant_id)
     if tenant is None:
@@ -128,53 +130,67 @@ async def entry_in_author_reach(
         CalendarPeriod,
         Carrier,
         Chapter,
+        Character,
         Clock,
         Connection,
         Edition,
         Fact,
         Feature,
+        FeatureInstance,
+        ItemInstance,
         Location,
         Map,
         Relationship,
         Scene,
+        SceneAppearance,
         SceneTelling,
         SocialWeb,
         StoryEvent,
+        StorySession,
         WritingBiography,
     )
 
-    return any(
-        [
-            await session.scalar(
-                select(model.entity_id).where(
-                    model.entity_id == entity_id, model.tenant_id == tenant_id
+    reachable = (
+        Item,
+        Fact,
+        Feature,
+        Calendar,
+        Clock,
+        Location,
+        Map,
+        Connection,
+        Relationship,
+        SocialWeb,
+        CalendarPeriod,
+        StoryEvent,
+        CalendarObservance,
+        Scene,
+        Book,
+        Carrier,
+        Chapter,
+        SceneTelling,
+        WritingBiography,
+        Edition,
+    )
+    # The kinds an Author does not reach in a library: an entry with any of them is not theirs,
+    # whatever else it is (ADR 0562, the strictest kind decides).
+    beyond = (Being, Character, ItemInstance, FeatureInstance, StorySession, SceneAppearance)
+    kinds: list[tuple[bool, Any]] = [(True, model) for model in reachable] + [
+        (False, model) for model in beyond
+    ]
+    reached = (
+        await session.scalars(
+            union_all(
+                *(
+                    select(literal(flag).label("reached")).where(
+                        model.entity_id == entity_id, model.tenant_id == tenant_id
+                    )
+                    for flag, model in kinds
                 )
             )
-            is not None
-            for model in (
-                Item,
-                Fact,
-                Feature,
-                Calendar,
-                Clock,
-                Location,
-                Map,
-                Connection,
-                Relationship,
-                SocialWeb,
-                CalendarPeriod,
-                StoryEvent,
-                CalendarObservance,
-                Scene,
-                Book,
-                Carrier,
-                Chapter,
-                SceneTelling,
-                WritingBiography,
-                Edition,
-            )
-        ]
-    )
+        )
+    ).all()
+    return bool(reached) and all(reached)
 
 
 async def can_author_entry(
