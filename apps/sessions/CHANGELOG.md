@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.1.0](https://github.com/ramsesoriginal/lorenzo/compare/sessions-v1.0.0...sessions-v1.1.0) (2026-12-12)
+
+
+### Features
+
+* **account-hub:** a campaign's Players and Links are real tables ([c2638d0](https://github.com/ramsesoriginal/lorenzo/commit/c2638d0368a657fae189f4061c9cb293b591b40e))
+* **api-client:** the bell and the library switcher in every app (UI-H H7) ([ec27db1](https://github.com/ramsesoriginal/lorenzo/commit/ec27db1cbecef8bcecbdb73f49256afeda75fde3))
+* **api:** a Session names its starting period, so Home reads none per row (ADR 0534) ([e7b76da](https://github.com/ramsesoriginal/lorenzo/commit/e7b76dafee4bd35651c1a9757cc4f401025e3e6d))
+* **page-dom:** empty, loading and failed states follow ADR 0413 and D24 (UI-H H8) ([58bba45](https://github.com/ramsesoriginal/lorenzo/commit/58bba4575ef95a49cfdcefbe51244ab5c62177ab))
+* **read-cache:** retry failed reads by themselves and say so ([a700924](https://github.com/ramsesoriginal/lorenzo/commit/a700924ebc227f8a5a1cffb2346126d04ad5637f))
+* **sessions:** a player sets their character's confidence where they read a note (ADR 0548) ([604f4e7](https://github.com/ramsesoriginal/lorenzo/commit/604f4e793869bf8802ad05646c75563549170c0e))
+* **sessions:** a Scene's page says where it is told in Writing ([6f90049](https://github.com/ramsesoriginal/lorenzo/commit/6f900494bf250b2e3a45960f01c950fbb7936963))
+* **sessions:** kind and certainty in the note editor (RFC 0029) ([bad7db0](https://github.com/ramsesoriginal/lorenzo/commit/bad7db09efa65e7fc1daad04d581946890f12a7d))
+* **sessions:** verdicts and retellings in the Kind and certainty section ([42a6265](https://github.com/ramsesoriginal/lorenzo/commit/42a6265e24db1252e848e1f6fdf7b484ea5e8b3a))
+* **social:** verdicts and retellings in the Kind and certainty section ([3d3ee3c](https://github.com/ramsesoriginal/lorenzo/commit/3d3ee3cca5ed4f4b2791ce77f6b15cad64b556f9))
+
+
+### Bug Fixes
+
+* **sessions:** keep the read-view rule for Kind and certainty (ADR 0548 addendum) ([b6c35e1](https://github.com/ramsesoriginal/lorenzo/commit/b6c35e15d196f69d7356f5bf31ee08475eb92c48))
+* **sessions:** the Kind and certainty summary is a full touch target ([743ea86](https://github.com/ramsesoriginal/lorenzo/commit/743ea8662b7b7bb74dabd8f30c165ef68be372d0))
+
 ## 1.0.0 (2026-10-29)
 
 

@@ -1,5 +1,55 @@
 # Changelog
 
+## [1.1.0](https://github.com/ramsesoriginal/lorenzo/compare/api-v1.0.0...api-v1.1.0) (2026-12-12)
+
+
+### Features
+
+* **account-hub:** a campaign's Players and Links are real tables ([c2638d0](https://github.com/ramsesoriginal/lorenzo/commit/c2638d0368a657fae189f4061c9cb293b591b40e))
+* **account-hub:** library cards count people, campaigns, repositories and updates ([8015caf](https://github.com/ramsesoriginal/lorenzo/commit/8015caf1e3d685d9160940e62b1afd07deff53a0))
+* **api:** a knower's confidence ([ec4e92b](https://github.com/ramsesoriginal/lorenzo/commit/ec4e92baf595a4b65e2dc3bdf10ad4d09220f1c9))
+* **api:** a library says which relationship type means membership (ADR 0533) ([2dd7ce4](https://github.com/ramsesoriginal/lorenzo/commit/2dd7ce43e41ed70ffb3b9e7c879772c45622875a))
+* **api:** a look kept on each Edition (ADR 0553 L1) ([bd69719](https://github.com/ramsesoriginal/lorenzo/commit/bd697196e459c809078a12581ef5e3e30a0654a5))
+* **api:** a Session names its starting period, so Home reads none per row (ADR 0534) ([e7b76da](https://github.com/ramsesoriginal/lorenzo/commit/e7b76dafee4bd35651c1a9757cc4f401025e3e6d))
+* **api:** a structural undo refuses only when its own text changed ([bdf42ab](https://github.com/ramsesoriginal/lorenzo/commit/bdf42abce35e448246bee9a2472f65da6c187f5a)), closes [#1466](https://github.com/ramsesoriginal/lorenzo/issues/1466)
+* **api:** a telling shows its title or not (ADR 0552 N1) ([feb6abe](https://github.com/ramsesoriginal/lorenzo/commit/feb6abeb58f0c098d74daabadbf1ebf3aa74a1cb))
+* **api:** a tenant-wide information list and epistemic filters ([35a87d9](https://github.com/ramsesoriginal/lorenzo/commit/35a87d92c5e538ad671c2cd50569b07f9c336f71))
+* **api:** an entry read says the way up to its work ([a278adf](https://github.com/ramsesoriginal/lorenzo/commit/a278adffe6e5628eac5a3b6ebce082839384e2a3))
+* **api:** information can say what kind of claim it is ([5b505e1](https://github.com/ramsesoriginal/lorenzo/commit/5b505e1c88b77ba2a7225ede06c33f449b943a7d))
+* **api:** make a restricted passage and return it to the text (ADR 0546 R2) ([f88e669](https://github.com/ramsesoriginal/lorenzo/commit/f88e66988f847cd01d53fe2ae77be98ed2386b95))
+* **api:** make a restricted passage and return it to the text (ADR 0546 R2) ([cddf6b0](https://github.com/ramsesoriginal/lorenzo/commit/cddf6b09db921bea2ee6e29c4009319033414b22))
+* **api:** manuscript join, extract and move copy verdicts to the new row ([45c5a52](https://github.com/ramsesoriginal/lorenzo/commit/45c5a521c4a4ae581b064c7bc4c66e034259f376))
+* **api:** read the texts of a whole outline at once ([79896f5](https://github.com/ramsesoriginal/lorenzo/commit/79896f528f9850490554e4daf97523776d483c1d)), closes [#1465](https://github.com/ramsesoriginal/lorenzo/issues/1465)
+* **api:** repository updates carry restricted passages (ADR 0546) ([57147b4](https://github.com/ramsesoriginal/lorenzo/commit/57147b440849182cb1a7ec8ecdcc0f31aee294ff))
+* **api:** repository updates carry restricted passages (ADR 0546) ([67fa211](https://github.com/ramsesoriginal/lorenzo/commit/67fa211c0735e2a9f7a56540a7072878a0365711)), closes [#1513](https://github.com/ramsesoriginal/lorenzo/issues/1513)
+* **api:** restricted passages in the model (ADR 0546 R1) ([b58a34a](https://github.com/ramsesoriginal/lorenzo/commit/b58a34a327a6e9c1d7d981003dedd8ef7f707321))
+* **api:** restricted passages in the model (ADR 0546 R1) ([5aeaf50](https://github.com/ramsesoriginal/lorenzo/commit/5aeaf509dff108fa014f97598ba4ed63f9dddfcd))
+* **api:** verdicts and derivations between information rows ([d223f6e](https://github.com/ramsesoriginal/lorenzo/commit/d223f6e2888d3b9dda03723e09f221d6d543caa6))
+* **sessions:** a Scene's page says where it is told in Writing ([6f90049](https://github.com/ramsesoriginal/lorenzo/commit/6f900494bf250b2e3a45960f01c950fbb7936963))
+* **social:** verdicts and retellings in the Kind and certainty section ([3d3ee3c](https://github.com/ramsesoriginal/lorenzo/commit/3d3ee3cca5ed4f4b2791ce77f6b15cad64b556f9))
+* **writing:** Home with Write a book, Continue first, and Shared with you below ([09145b7](https://github.com/ramsesoriginal/lorenzo/commit/09145b782e7b1527bceebc129834723deb732939))
+* **writing:** named styles and looks in Word and Markdown, out and in ([b273144](https://github.com/ramsesoriginal/lorenzo/commit/b27314486370bb221b30cd2c795a32ccefedea8d))
+* **writing:** Share in the head names and chooses the work's readers (ADR 0546 R3) ([7241692](https://github.com/ramsesoriginal/lorenzo/commit/72416924646eac53c80a7b448eec5dfd2fa8abca))
+* **writing:** use a Scene again where it is wanted, with the text chosen (ADR 0552 N4) ([f5b2a7b](https://github.com/ramsesoriginal/lorenzo/commit/f5b2a7b4838974bd457779aac36c799efaf3589b))
+* **writing:** Who can see this… makes passages and draws them in place (ADR 0546 R4) ([0fb6274](https://github.com/ramsesoriginal/lorenzo/commit/0fb62743c007e561973f1bb4b7aabc1da89aef5f))
+
+
+### Bug Fixes
+
+* **api:** a map kind added or removed in a source reaches the library ([998cebb](https://github.com/ramsesoriginal/lorenzo/commit/998cebbab4a37a1fd1921df4a849b2908cd1fd2a))
+* **api:** an entry's delete keeps ADR 0549's verdict check ([ee93344](https://github.com/ramsesoriginal/lorenzo/commit/ee933448ad535ffc69724be2dacd88c5b62dc0fc))
+* **api:** an instance of a hidden prototype is still read ([5539c25](https://github.com/ramsesoriginal/lorenzo/commit/5539c25acf3d846170954e436ec2469e1264419b))
+* **api:** every kind has a word for the publish refusal ([a67be56](https://github.com/ramsesoriginal/lorenzo/commit/a67be5696cbb4542606aa625ae2953393ded51c0))
+* **api:** five defects in entries of several kinds ([712ffa3](https://github.com/ramsesoriginal/lorenzo/commit/712ffa3abf47a30d99a73fb94ce418a8a11d2d3c))
+* **api:** item reads apply the entry audience gate ([433083c](https://github.com/ramsesoriginal/lorenzo/commit/433083c3cb9e97de6f4b3f5c6b2e5afe8d22a55b))
+* **api:** removing one kind keeps the entry's audience row ([9314929](https://github.com/ramsesoriginal/lorenzo/commit/931492916160eb6d8196309b4ecf1b2fea13fa56))
+* **api:** starts_inactive is kept per marker ([f0aadd0](https://github.com/ramsesoriginal/lorenzo/commit/f0aadd07392d9fdd8b0b9ed60c3659300a28b714))
+
+
+### Performance Improvements
+
+* **api:** an outline read and a composition write work for the part ([bed1878](https://github.com/ramsesoriginal/lorenzo/commit/bed187820ec5330d2335ba287de93e06e3f8452e))
+
 ## [1.0.0](https://github.com/ramsesoriginal/lorenzo/compare/api-v0.7.0...api-v1.0.0) (2026-10-29)
 
 

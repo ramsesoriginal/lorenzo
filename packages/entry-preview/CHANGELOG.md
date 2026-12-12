@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.0](https://github.com/ramsesoriginal/lorenzo/compare/entry-preview-v1.0.0...entry-preview-v1.1.0) (2026-12-12)
+
+
+### Features
+
+* **entry-preview:** open a card from a trigger that cannot take focus ([162796a](https://github.com/ramsesoriginal/lorenzo/commit/162796a10b9659a771d6104557a8cee281ab9758))
+
+
+### Bug Fixes
+
+* **writing:** look, behave and respond like the rework prototype ([a5759b5](https://github.com/ramsesoriginal/lorenzo/commit/a5759b53534af0a387c18d662ef0d4a03afab08d))
+
 ## 1.0.0 (2026-10-29)
 
 

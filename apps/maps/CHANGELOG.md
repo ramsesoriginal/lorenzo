@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.1.0](https://github.com/ramsesoriginal/lorenzo/compare/maps-v1.0.0...maps-v1.1.0) (2026-12-12)
+
+
+### Features
+
+* **account-hub:** a campaign's Players and Links are real tables ([c2638d0](https://github.com/ramsesoriginal/lorenzo/commit/c2638d0368a657fae189f4061c9cb293b591b40e))
+* **api-client:** the bell and the library switcher in every app (UI-H H7) ([ec27db1](https://github.com/ramsesoriginal/lorenzo/commit/ec27db1cbecef8bcecbdb73f49256afeda75fde3))
+* **page-dom:** empty, loading and failed states follow ADR 0413 and D24 (UI-H H8) ([58bba45](https://github.com/ramsesoriginal/lorenzo/commit/58bba4575ef95a49cfdcefbe51244ab5c62177ab))
+
 ## 1.0.0 (2026-10-29)
 
 

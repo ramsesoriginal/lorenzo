@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.1.0](https://github.com/ramsesoriginal/lorenzo/compare/calendars-v1.0.0...calendars-v1.1.0) (2026-12-12)
+
+
+### Features
+
+* **account-hub:** a campaign's Players and Links are real tables ([c2638d0](https://github.com/ramsesoriginal/lorenzo/commit/c2638d0368a657fae189f4061c9cb293b591b40e))
+* **calendars:** a player sets their character's confidence where they read a note (ADR 0548) ([4190e23](https://github.com/ramsesoriginal/lorenzo/commit/4190e2385f3d0b4ea85fff17d56cae10af72ddb3))
+* **calendars:** kind and certainty in the note editor (RFC 0029) ([b936915](https://github.com/ramsesoriginal/lorenzo/commit/b936915badf05182142b0337a88c9f187b9979cc))
+* **calendars:** verdicts and retellings in the Kind and certainty section ([ca8e329](https://github.com/ramsesoriginal/lorenzo/commit/ca8e32983b6335e35ba2599cf9c4e6454f6c1437))
+* **page-dom:** empty, loading and failed states follow ADR 0413 and D24 (UI-H H8) ([58bba45](https://github.com/ramsesoriginal/lorenzo/commit/58bba4575ef95a49cfdcefbe51244ab5c62177ab))
+* **social:** verdicts and retellings in the Kind and certainty section ([3d3ee3c](https://github.com/ramsesoriginal/lorenzo/commit/3d3ee3cca5ed4f4b2791ce77f6b15cad64b556f9))
+
+
+### Bug Fixes
+
+* **web-auth:** the remembered library can be imported without the sign-in SDK ([f0884db](https://github.com/ramsesoriginal/lorenzo/commit/f0884db5155741e4f00a808c248d214efeea627b))
+* **web-auth:** the remembered library has its own entry, without the sign-in SDK ([0ac91eb](https://github.com/ramsesoriginal/lorenzo/commit/0ac91eb22a2f0e4030040ac5aa919bb46dc697bc))
+
 ## 1.0.0 (2026-10-29)
 
 
