@@ -647,7 +647,11 @@ async function manuscript(
   const drawer = element('aside', '', 'side-drawer');
   drawer.id = 'side-views';
   drawer.setAttribute('aria-label', 'Details');
-  drawer.dataset.open = 'false';
+  drawer.dataset.part = part;
+  // A part drawn again in place, as when a read answers otherwise (ADR 0556), keeps Details as the
+  // writer left it: the drawer it replaces is still on the page until this one is.
+  const before = host.querySelector<HTMLElement>(':scope > .work-frame > .side-drawer');
+  drawer.dataset.open = String(before?.dataset.part === part && before.dataset.open === 'true');
   let openedFrom: HTMLElement | null = null;
   const showDetails = (open: boolean, focus?: HTMLElement | null) => {
     drawer.dataset.open = String(open);
