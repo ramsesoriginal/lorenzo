@@ -27,7 +27,7 @@ structurally unsound, and proves soundness by each kind's footprint rather than 
 ## Design
 
 - **Any set of kinds** ([ADR 0557](../adr/0557-any-kind-on-any-entry.md)). Refused only: missing required data, the
-  character to being cascade, an inventory item that is also `item`, Fact and the calendar family as physical containers,
+  character to being cascade, an inventory item that is also `item`, an entry with no physical kind as a physical container,
   and a relationship end that is a relationship. Removing a kind is allowed while what remains is sound; the audience row
   stays while any kind remains.
 - **Proof by footprint** ([ADR 0558](../adr/0558-proof-by-footprint-not-matrix.md)). Each registry line names its kind owner;
