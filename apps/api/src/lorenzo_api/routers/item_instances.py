@@ -3160,20 +3160,29 @@ async def bulk_move_item_instances(
 
 
 async def require_physical_container(session: SessionDep, entity_id: uuid.UUID) -> None:
-    from lorenzo_api.models import Calendar, CalendarObservance, CalendarPeriod, StoryEvent
+    from lorenzo_api.models import (
+        Being,
+        Calendar,
+        CalendarObservance,
+        CalendarPeriod,
+        Item,
+        ItemInstance,
+        StoryEvent,
+    )
 
+    def has(*models: Any) -> Any:
+        return or_(*(exists().where(model.entity_id == entity_id) for model in models))
+
+    # A fact, an Event and the calendar family hold no physical things on their own; beside a
+    # physical kind (an item, an inventory item or a being) the entry is a container (ADR 0557).
     if await session.scalar(
         select(
-            or_(
-                *(
-                    exists().where(model.entity_id == entity_id)
-                    for model in (Fact, Calendar, CalendarPeriod, StoryEvent, CalendarObservance)
-                )
-            )
+            has(Fact, StoryEvent, Calendar, CalendarPeriod, CalendarObservance)
+            & ~has(Item, ItemInstance, Being)
         )
     ):
         from lorenzo_api.exceptions import InvalidKindRequestError
 
         raise InvalidKindRequestError(
-            detail="A fact holds information. Choose an entry that can contain physical things."
+            detail="This entry holds no physical things until it is also an item or a being."
         )

@@ -505,6 +505,7 @@ async def create_entity(
         entity_id=body.id,
         repeatable=bool(body.repeatable),
         starts_inactive=bool(body.starts_inactive),
+        system=body.system,
     )
     if body.visibility is not None:
         audience = await session.get(EntityAudience, entity.id)
@@ -556,7 +557,11 @@ async def add_entity_kind(
 ) -> EntityDetailOut:
     """Gives the entry a kind (ADR 0217): `201` the first time, `200` when it already had it, as
     `PUT /characters/{id}` does. `item` may carry its own column, `in_public_catalog`. An
-    inventory item never takes `item` (`409`); it may take `being`. Touches the entry, so its
+    inventory item never takes `item` (`409`); it may take `being`. Any entry takes any of the kinds
+    that need no data of their own (`fact`, `event`, `clock`, `scene`, `book`, `carrier`, `chapter`)
+    beside its others (ADR 0557), and keeps the audience it has (ADR 0561): one without an audience
+    row gets an open one. `connection`, `relationship` and `social_web` are made by their own routes
+    (`422`), and so is a `map` without its `system`. Touches the entry, so its
     ETag moves, and is one activity entry. Both honour `If-Match`.
     """
     entity = await get_entity_or_404(session, entity_id, tenant_id)
@@ -620,6 +625,9 @@ async def remove_entity_kind(
     """Takes a kind away from the entry and answers `200` with the entry, which survives
     (ADR 0217), whether or not it had the kind. `409` for `item` while an inventory item inherits
     from the entry directly, and for `being` while the entry is a character: demote it first.
+    `409` too for a kind something still refers to the entry as (an Event's participants, a
+    clock's readings, a book's Editions, a scene's appearances, a manuscript's placements). The
+    audience row stays while any kind remains (ADR 0557).
     Honours `If-Match`, touches the entry and is one activity entry.
     """
     entity = await get_entity_or_404(session, entity_id, tenant_id)

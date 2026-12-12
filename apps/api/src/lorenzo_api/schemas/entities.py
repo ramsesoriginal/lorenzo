@@ -96,7 +96,29 @@ class EntityCreate(BaseModel):
     id: uuid.UUID | None = None
     name: str
     slug: Slug | None = None
-    kinds: list[Literal["item", "being", "fact", "event", "feature"]] = []
+    # Every kind the kind route gives (RFC 0059 slice S3), so an entry is all its kinds from the
+    # start; connection, relationship and social_web are refused, made by their own routes.
+    kinds: list[
+        Literal[
+            "item",
+            "being",
+            "fact",
+            "event",
+            "location",
+            "map",
+            "connection",
+            "relationship",
+            "social_web",
+            "feature",
+            "clock",
+            "scene",
+            "book",
+            "carrier",
+            "chapter",
+        ]
+    ] = []
+    # A Map's system (ADR 0336), required with `map` and only with it.
+    system: dict[str, Any] | None = None
     parents: list[uuid.UUID] = []
     in_public_catalog: bool | None = None
     # The columns of a `feature` (ADR 0454): a holder may hold it twice; its instances begin
@@ -109,6 +131,8 @@ class EntityCreate(BaseModel):
     def _catalog_needs_item(self) -> EntityCreate:
         if self.in_public_catalog is not None and "item" not in self.kinds:
             raise ValueError("in_public_catalog is only for an entry of the kind item")
+        if self.system is not None and "map" not in self.kinds:
+            raise ValueError("system is only for an entry of the kind map")
         if (
             self.repeatable is not None or self.starts_inactive is not None
         ) and "feature" not in self.kinds:
@@ -116,9 +140,9 @@ class EntityCreate(BaseModel):
                 "repeatable and starts_inactive are only for an entry of the kind feature"
             )
         if self.visibility is not None:
-            if set(self.kinds) not in ({"event"}, {"fact"}):
+            if not {"event", "fact"} & set(self.kinds):
                 raise ValueError("Creation visibility is for Events and Facts")
-            if self.visibility == "participants" and self.kinds != ["event"]:
+            if self.visibility == "participants" and "event" not in self.kinds:
                 raise ValueError("Facts have no participants")
         return self
 
