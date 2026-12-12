@@ -168,21 +168,59 @@ export async function outlineRail(
 
   const fresh = (id: string) => outlineOf(tenant, id);
 
-  /** Run a change to the outline: save the page, make it, read again, focus `id`'s row. */
+  /** Run a change to the outline: save the page, make it, read again, focus `id`'s row. One the
+   * rail already `shown` is put back as the server has it when it is refused (ADR 0556). */
   const change = async (
     id: string,
     run: () => Promise<{ title: string; undo?: () => Promise<void> } | null>,
     place: FocusPlace = { kind: 'row', entry: id },
+    shown = false,
   ) => {
     try {
       await hooks.settle();
       const made = await run();
-      if (!made) return;
+      if (!made) {
+        if (shown) await hooks.refresh(place);
+        return;
+      }
       await hooks.refresh(place);
       hooks.done(made.title, made.undo);
     } catch (error) {
       hooks.refuse(error instanceof Error ? error.message : 'This change could not be made.');
+      if (shown) await hooks.refresh(place).catch(() => {});
     }
+  };
+
+  /** The row `id` and the rows of what it holds, drawn one after another. */
+  const blockOf = (id: string) => {
+    const item = itemOf(id);
+    if (!item) return [];
+    const level = Number(item.getAttribute('aria-level'));
+    const block = [item];
+    for (
+      let next = item.nextElementSibling;
+      next instanceof HTMLElement && Number(next.getAttribute('aria-level')) > level;
+      next = next.nextElementSibling
+    )
+      block.push(next);
+    return block;
+  };
+  /** Show `id`'s row, with what it holds, before its sibling `before` (after the last when null)
+   * at once, as the server is still to make the move (ADR 0556). */
+  const showRow = (id: string, before: string | null) => {
+    const moving = blockOf(id);
+    const parent = byId.get(id)?.parent;
+    const first = moving[0];
+    if (!first || !parent) return false;
+    const last = (byId.get(parent)?.children ?? []).filter((x) => x !== id).at(-1);
+    const anchor = before
+      ? itemOf(before)
+      : (blockOf(last ?? '').at(-1)?.nextElementSibling ?? null);
+    if ((before && !anchor) || (!before && !last) || anchor === first) return false;
+    const focused = first.contains(document.activeElement);
+    for (const item of moving) tree.insertBefore(item, anchor);
+    if (focused) first.focus();
+    return true;
   };
 
   /** Put the outline of `parent` in the order `ids`, written as the page writes it. */
@@ -223,8 +261,17 @@ export async function outlineRail(
     return { parent, before: ids[ids.indexOf(id) + 1] ?? null };
   };
 
-  const reorder = (id: string, step: -1 | 1, place?: FocusPlace) =>
-    change(
+  const reorder = (id: string, step: -1 | 1, place?: FocusPlace) => {
+    // Among its sibling parts, it shows in its new place at once.
+    const parent = byId.get(id)?.parent;
+    const kin = parent ? (byId.get(parent)?.children ?? []) : [];
+    const at = kin.indexOf(id);
+    const shown =
+      at >= 0 &&
+      at + step >= 0 &&
+      at + step < kin.length &&
+      showRow(id, step < 0 ? (kin[at - 1] as string) : (kin[at + 2] ?? null));
+    return change(
       id,
       async () => {
         const row = byId.get(id);
@@ -263,7 +310,9 @@ export async function outlineRail(
         };
       },
       place,
+      shown,
     );
+  };
 
   const nest = (id: string) =>
     change(id, async () => {
@@ -375,6 +424,7 @@ export async function outlineRail(
         : where === 'after'
           ? (list[list.indexOf(target) + 1] ?? null)
           : null;
+    const shown = parent === source && before !== dragged && showRow(dragged, before);
     void change(
       dragged,
       async () => {
@@ -396,6 +446,7 @@ export async function outlineRail(
         };
       },
       place,
+      shown,
     );
   };
 

@@ -2748,6 +2748,22 @@ class PassageChange(BaseModel):
     )
 
 
+class Kind28(StrEnum):
+    book = "book"
+    edition = "edition"
+    chapter = "chapter"
+    scene = "scene"
+    scene_telling = "scene_telling"
+    biography = "biography"
+    carrier = "carrier"
+
+
+class PathStep(BaseModel):
+    id: UUID = Field(..., title="Id")
+    name: str = Field(..., title="Name")
+    kind: Kind28 = Field(..., title="Kind")
+
+
 class PayloadDescriptionOut(BaseModel):
     id: UUID = Field(..., title="Id")
     order: int = Field(..., title="Order")
@@ -2939,11 +2955,39 @@ class PlacementIn(BaseModel):
     z: int | None = Field(0, title="Z")
 
 
+class Kind29(StrEnum):
+    item = "item"
+    item_instance = "item_instance"
+    being = "being"
+    character = "character"
+    fact = "fact"
+    calendar = "calendar"
+    clock = "clock"
+    location = "location"
+    map = "map"
+    connection = "connection"
+    relationship = "relationship"
+    social_web = "social_web"
+    feature = "feature"
+    feature_instance = "feature_instance"
+    calendar_period = "calendar_period"
+    event = "event"
+    observance = "observance"
+    book = "book"
+    carrier = "carrier"
+    edition = "edition"
+    chapter = "chapter"
+    scene_telling = "scene_telling"
+    scene = "scene"
+    scene_appearance = "scene_appearance"
+    session = "session"
+
+
 class PlacementOut(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
     slug: str | None = Field(None, title="Slug")
-    kinds: list[Kind21] = Field(..., title="Kinds")
+    kinds: list[Kind29] = Field(..., title="Kinds")
     geometry: dict[str, Any] = Field(..., title="Geometry")
     role: str | None = Field(None, title="Role")
     style: dict[str, Any] | None = Field(None, title="Style")
@@ -3105,7 +3149,7 @@ class PreviewDescriptionOut(BaseModel):
     content: str = Field(..., title="Content")
 
 
-class Kind29(StrEnum):
+class Kind30(StrEnum):
     item = "item"
     item_instance = "item_instance"
     being = "being"
@@ -3248,7 +3292,7 @@ class RecurrenceRule(BaseModel):
     when: Periodic | None = Field({"every": 1, "offset": 0}, validate_default=True)
 
 
-class Kind30(StrEnum):
+class Kind31(StrEnum):
     facts = "facts"
     events = "events"
     beings = "beings"
@@ -3257,7 +3301,7 @@ class Kind30(StrEnum):
 class ReferenceOut(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
-    kind: Kind30 = Field(..., title="Kind")
+    kind: Kind31 = Field(..., title="Kind")
     is_shared: bool = Field(..., title="Is Shared")
 
 
@@ -3309,7 +3353,7 @@ class RelationshipDeleteOperation(BaseModel):
     if_match: str = Field(..., title="If Match")
 
 
-class Kind31(StrEnum):
+class Kind32(StrEnum):
     item = "item"
     item_instance = "item_instance"
     being = "being"
@@ -3349,7 +3393,7 @@ class RelationshipEntryOut(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
     slug: str | None = Field(None, title="Slug")
-    kinds: list[Kind31] = Field(..., title="Kinds")
+    kinds: list[Kind32] = Field(..., title="Kinds")
     end_a: EntryStub
     end_b: EntryStub
     one_way: bool = Field(..., title="One Way")
@@ -3362,7 +3406,7 @@ class RelationshipEntryOut(BaseModel):
     as_of: AsOf | None = Field(None, title="As Of")
 
 
-class Kind32(StrEnum):
+class Kind33(StrEnum):
     order = "order"
     causes = "causes"
 
@@ -3377,20 +3421,20 @@ class RelationshipOut(BaseModel):
     to_event_id: UUID = Field(..., title="To Event Id")
     from_name: str = Field(..., title="From Name")
     to_name: str = Field(..., title="To Name")
-    kind: Kind32 = Field(..., title="Kind")
+    kind: Kind33 = Field(..., title="Kind")
     is_shared: bool | None = Field(False, title="Is Shared")
     evidence: Evidence | None = Field("assertion", title="Evidence")
     being_entity_id: UUID | None = Field(None, title="Being Entity Id")
     being_name: str | None = Field(None, title="Being Name")
 
 
-class Kind33(StrEnum):
+class Kind34(StrEnum):
     through_ends_do_not_meet = "through_ends_do_not_meet"
     member_not_in_group = "member_not_in_group"
 
 
 class RelationshipProblem(BaseModel):
-    kind: Kind33 = Field(..., title="Kind")
+    kind: Kind34 = Field(..., title="Kind")
     relationship: EntryStub
     detail: str = Field(..., title="Detail")
 
@@ -3421,7 +3465,7 @@ class RelationshipSetOperation(BaseModel):
     if_match: str = Field(..., title="If Match")
 
 
-class Kind34(StrEnum):
+class Kind35(StrEnum):
     order = "order"
     causes = "causes"
 
@@ -3435,7 +3479,7 @@ class RelationshipSharingWrite(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Kind34 = Field(..., title="Kind")
+    kind: Kind35 = Field(..., title="Kind")
     direction: Direction1 | None = Field("outgoing", title="Direction")
     is_shared: bool = Field(..., title="Is Shared")
 
@@ -3459,7 +3503,7 @@ class RelationshipThroughPut(BaseModel):
     via: list[UUID] = Field(..., max_length=12, title="Via")
 
 
-class Kind35(StrEnum):
+class Kind36(StrEnum):
     item = "item"
     item_instance = "item_instance"
     being = "being"
@@ -3491,7 +3535,7 @@ class RelationshipTypeOut(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
     slug: str | None = Field(None, title="Slug")
-    kinds: list[Kind35] = Field(..., title="Kinds")
+    kinds: list[Kind36] = Field(..., title="Kinds")
     parent_ids: list[UUID] = Field(..., title="Parent Ids")
     directed: bool | None = Field(..., title="Directed")
     reads_as: str | None = Field(..., title="Reads As")
@@ -3503,7 +3547,7 @@ class RelationshipTypesOut(BaseModel):
     items: list[RelationshipTypeOut] = Field(..., title="Items")
 
 
-class Kind36(StrEnum):
+class Kind37(StrEnum):
     order = "order"
     causes = "causes"
 
@@ -3512,7 +3556,7 @@ class RelationshipWrite(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Kind36 = Field(..., title="Kind")
+    kind: Kind37 = Field(..., title="Kind")
     direction: Direction1 | None = Field("outgoing", title="Direction")
 
 
@@ -3569,7 +3613,7 @@ class RepositoryDependencyOut(BaseModel):
     protected: bool | None = Field(False, title="Protected")
 
 
-class Kind37(StrEnum):
+class Kind38(StrEnum):
     item = "item"
     item_instance = "item_instance"
     being = "being"
@@ -3584,7 +3628,7 @@ class Kind37(StrEnum):
 class RepositoryEntityOut(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
-    kinds: list[Kind37] = Field(..., title="Kinds")
+    kinds: list[Kind38] = Field(..., title="Kinds")
     prototype_ids: list[UUID] = Field(..., title="Prototype Ids")
 
 
@@ -3605,7 +3649,7 @@ class RepositorySummaryOut(BaseModel):
     published_at: AwareDatetime | None = Field(..., title="Published At")
 
 
-class Kind38(StrEnum):
+class Kind39(StrEnum):
     stat_group = "stat_group"
     stat_definition = "stat_definition"
     stat_role = "stat_role"
@@ -3620,13 +3664,13 @@ class Action1(StrEnum):
 
 
 class ResolutionIn(BaseModel):
-    kind: Kind38 = Field(..., title="Kind")
+    kind: Kind39 = Field(..., title="Kind")
     source_id: UUID = Field(..., title="Source Id")
     action: Action1 = Field(..., title="Action")
     name: str | None = Field(None, title="Name")
 
 
-class Kind39(StrEnum):
+class Kind40(StrEnum):
     item = "item"
     item_instance = "item_instance"
     being = "being"
@@ -3658,14 +3702,14 @@ class ResolvedSlugOut(BaseModel):
     slug: str = Field(..., title="Slug")
     entity_id: UUID = Field(..., title="Entity Id")
     name: str = Field(..., title="Name")
-    kinds: list[Kind39] = Field(..., title="Kinds")
+    kinds: list[Kind40] = Field(..., title="Kinds")
 
 
 class ReturnPassage(BaseModel):
     passage_id: UUID = Field(..., title="Passage Id")
 
 
-class Kind40(StrEnum):
+class Kind41(StrEnum):
     text = "text"
     picture = "picture"
     entry = "entry"
@@ -3673,7 +3717,7 @@ class Kind40(StrEnum):
 
 class ReviewElement(BaseModel):
     id: UUID = Field(..., title="Id")
-    kind: Kind40 = Field(..., title="Kind")
+    kind: Kind41 = Field(..., title="Kind")
     content: str | None = Field(None, title="Content")
     url: str | None = Field(None, title="Url")
 
@@ -3737,7 +3781,7 @@ class RoundMode(StrEnum):
     truncate = "truncate"
 
 
-class Kind41(StrEnum):
+class Kind42(StrEnum):
     entity = "entity"
     stat_group = "stat_group"
     stat_definition = "stat_definition"
@@ -3750,7 +3794,7 @@ class State8(StrEnum):
     edited = "edited"
 
 
-class Kind42(StrEnum):
+class Kind43(StrEnum):
     entity = "entity"
     stat_group = "stat_group"
     stat_definition = "stat_definition"
@@ -3758,14 +3802,14 @@ class Kind42(StrEnum):
 
 
 class RowNameOut(BaseModel):
-    kind: Kind42 = Field(..., title="Kind")
+    kind: Kind43 = Field(..., title="Kind")
     row_id: UUID = Field(..., title="Row Id")
     parent_id: UUID | None = Field(..., title="Parent Id")
     name: str = Field(..., title="Name")
     parent_name: str | None = Field(..., title="Parent Name")
 
 
-class Kind43(StrEnum):
+class Kind44(StrEnum):
     entity = "entity"
     stat_group = "stat_group"
     stat_definition = "stat_definition"
@@ -3849,7 +3893,7 @@ class SceneUpdate(BaseModel):
     is_public: bool | None = Field(None, title="Is Public")
 
 
-class Kind44(StrEnum):
+class Kind45(StrEnum):
     month = "month"
     festival = "festival"
 
@@ -3861,7 +3905,7 @@ class Segment(BaseModel):
     key: constr(pattern=r"^[a-z][a-z0-9-]{0,63}$") = Field(..., title="Key")
     name: constr(min_length=1, max_length=200) = Field(..., title="Name")
     days: conint(ge=1, le=1000) = Field(..., title="Days")
-    kind: Kind44 | None = Field("month", title="Kind")
+    kind: Kind45 | None = Field("month", title="Kind")
     in_week: bool | None = Field(True, title="In Week")
     when: Periodic | None = None
 
@@ -3872,7 +3916,7 @@ class SegmentPreview(BaseModel):
     )
     key: str = Field(..., title="Key")
     name: str = Field(..., title="Name")
-    kind: Kind44 = Field(..., title="Kind")
+    kind: Kind45 = Field(..., title="Kind")
     month_ordinal: int | None = Field(..., title="Month Ordinal")
     days: list[DayPreview] = Field(..., title="Days")
 
@@ -4051,7 +4095,7 @@ class SocialWebCreate(BaseModel):
     is_public: bool | None = Field(False, title="Is Public")
 
 
-class Kind46(StrEnum):
+class Kind47(StrEnum):
     item = "item"
     item_instance = "item_instance"
     being = "being"
@@ -4089,7 +4133,7 @@ class SocialWebOut(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
     slug: str | None = Field(None, title="Slug")
-    kinds: list[Kind46] = Field(..., title="Kinds")
+    kinds: list[Kind47] = Field(..., title="Kinds")
     layout: str = Field(..., title="Layout")
     layout_seed: int = Field(..., title="Layout Seed")
     theme_hint: str | None = Field(..., title="Theme Hint")
@@ -4385,6 +4429,19 @@ class TagValueOut(BaseModel):
     value: bool | None = Field(..., title="Value")
 
 
+class Kind49(StrEnum):
+    book = "book"
+    edition = "edition"
+    chapter = "chapter"
+    scene_telling = "scene_telling"
+
+
+class TellingPlace(BaseModel):
+    id: UUID = Field(..., title="Id")
+    name: str = Field(..., title="Name")
+    kind: Kind49 = Field(..., title="Kind")
+
+
 class TemplateCellOut(BaseModel):
     stat_definition_id: UUID = Field(..., title="Stat Definition Id")
     value: int | str | float | bool | None = Field(None, title="Value")
@@ -4439,7 +4496,7 @@ class RequiredKind(StrEnum):
     session = "session"
 
 
-class Kind48(StrEnum):
+class Kind50(StrEnum):
     stats = "stats"
     information = "information"
     held = "held"
@@ -4646,7 +4703,7 @@ class UnprovenKindOut(BaseModel):
     kinds: list[str] = Field(..., title="Kinds")
 
 
-class Kind51(StrEnum):
+class Kind53(StrEnum):
     entity = "entity"
     stat_group = "stat_group"
     stat_definition = "stat_definition"
@@ -4739,7 +4796,7 @@ class WhereaboutsOut(BaseModel):
     place: PlaceOut | None = None
 
 
-class Kind52(StrEnum):
+class Kind54(StrEnum):
     book = "book"
     edition = "edition"
     chapter = "chapter"
@@ -4759,7 +4816,7 @@ class Look2(StrEnum):
 class WritingEntry(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
-    kind: Kind52 = Field(..., title="Kind")
+    kind: Kind54 = Field(..., title="Kind")
     book_id: UUID | None = Field(None, title="Book Id")
     parent_id: UUID | None = Field(None, title="Parent Id")
     scene_id: UUID | None = Field(None, title="Scene Id")
@@ -4772,6 +4829,7 @@ class WritingEntry(BaseModel):
     joined_destination: JoinedDestination | None = None
     editions: list[ManuscriptSummary] | None = Field([], title="Editions", validate_default=True)
     elements: list[Element] | None = Field([], title="Elements", validate_default=True)
+    path: list[PathStep] | None = Field([], title="Path", validate_default=True)
     version: str = Field(..., title="Version")
 
 
@@ -6157,7 +6215,7 @@ class RevokedOut(BaseModel):
 
 
 class RowChangeOut(BaseModel):
-    kind: Kind41 = Field(..., title="Kind")
+    kind: Kind42 = Field(..., title="Kind")
     source_id: UUID = Field(..., title="Source Id")
     local_id: UUID = Field(..., title="Local Id")
     name: str = Field(..., title="Name")
@@ -6167,12 +6225,20 @@ class RowChangeOut(BaseModel):
 
 
 class RowRefOut(BaseModel):
-    kind: Kind43 = Field(..., title="Kind")
+    kind: Kind44 = Field(..., title="Kind")
     source_id: UUID = Field(..., title="Source Id")
     local_id: UUID | None = Field(..., title="Local Id")
     name: str = Field(..., title="Name")
     state: State8 | None = Field(..., title="State")
     breaking: list[BreakingNoteOut] = Field(..., title="Breaking")
+
+
+class SceneTellingSummary(BaseModel):
+    id: UUID = Field(..., title="Id")
+    name: str = Field(..., title="Name")
+    own_text: bool = Field(..., title="Own Text")
+    viewpoint: ManuscriptSummary | None = None
+    within: list[TellingPlace] | None = Field([], title="Within", validate_default=True)
 
 
 class SelectFormulaBodyInput(BaseModel):
@@ -6202,7 +6268,7 @@ class SocialWebDetail(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
     slug: str | None = Field(None, title="Slug")
-    kinds: list[Kind46] = Field(..., title="Kinds")
+    kinds: list[Kind47] = Field(..., title="Kinds")
     layout: str = Field(..., title="Layout")
     layout_seed: int = Field(..., title="Layout Seed")
     theme_hint: str | None = Field(..., title="Theme Hint")
@@ -6307,7 +6373,7 @@ class TemplateFeatureGroupOut(BaseModel):
 
 
 class TemplateSlotIn(BaseModel):
-    kind: Kind48 = Field(..., title="Kind")
+    kind: Kind50 = Field(..., title="Kind")
     label: constr(min_length=1, max_length=200) | None = Field(None, title="Label")
     stat_group_id: UUID | None = Field(None, title="Stat Group Id")
     stats: list[TemplateStatIn] | None = Field(None, max_length=200, title="Stats")
@@ -6321,7 +6387,7 @@ class TemplateSlotIn(BaseModel):
 class TemplateSlotOut(BaseModel):
     id: UUID = Field(..., title="Id")
     position: int = Field(..., title="Position")
-    kind: Kind48 = Field(..., title="Kind")
+    kind: Kind50 = Field(..., title="Kind")
     label: str | None = Field(..., title="Label")
     stat_group_id: UUID | None = Field(..., title="Stat Group Id")
     stats: list[TemplateSlotStatOut] = Field(..., title="Stats")
@@ -6332,7 +6398,7 @@ class TemplateSlotOut(BaseModel):
 
 class TemplateViewSlotOut(BaseModel):
     position: int = Field(..., title="Position")
-    kind: Kind48 = Field(..., title="Kind")
+    kind: Kind50 = Field(..., title="Kind")
     label: str | None = Field(..., title="Label")
     stats: list[TemplateStatOut] | None = Field(None, title="Stats")
     information: list[InformationOut] | None = Field(None, title="Information")
@@ -6350,7 +6416,7 @@ class TenantCreate(BaseModel):
 
 
 class UpdateActionIn(BaseModel):
-    kind: Kind51 = Field(..., title="Kind")
+    kind: Kind53 = Field(..., title="Kind")
     source_id: UUID = Field(..., title="Source Id")
     action: Action2 = Field(..., title="Action")
     keep_local: list[str] | None = Field(None, title="Keep Local")
@@ -6674,7 +6740,7 @@ class PageStatDefinitionOut(BaseModel):
 class PreviewEntityOut(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
-    kinds: list[Kind29] = Field(..., title="Kinds")
+    kinds: list[Kind30] = Field(..., title="Kinds")
     parents: list[PreviewParentOut] = Field(..., title="Parents")
     featured: bool = Field(..., title="Featured")
     text_visible: bool = Field(..., title="Text Visible")

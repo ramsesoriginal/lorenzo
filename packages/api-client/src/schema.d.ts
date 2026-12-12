@@ -3122,6 +3122,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/writing/scenes/{scene_id}/tellings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scene Tellings
+         * @description The tellings of a Scene the reader can see, each with where it stands (ADR 0555).
+         */
+        get: operations["scene_tellings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/writing/carriers": {
         parameters: {
             query?: never;
@@ -16242,6 +16262,24 @@ export interface components {
              */
             version: string;
         };
+        /**
+         * PathStep
+         * @description An entry the part is placed in, on the way up to its work (ADR 0556).
+         */
+        PathStep: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "book" | "edition" | "chapter" | "scene" | "scene_telling" | "biography" | "carrier";
+        };
         /** PayloadDescriptionOut */
         PayloadDescriptionOut: {
             /**
@@ -18751,6 +18789,27 @@ export interface components {
             /** Can Manage */
             can_manage: boolean;
         };
+        /**
+         * SceneTellingSummary
+         * @description Where a Scene is told (ADR 0555): a telling, whose text it has, and the work it is in.
+         */
+        SceneTellingSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Own Text */
+            own_text: boolean;
+            viewpoint?: components["schemas"]["ManuscriptSummary"] | null;
+            /**
+             * Within
+             * @default []
+             */
+            within: components["schemas"]["TellingPlace"][];
+        };
         /** SceneUpdate */
         SceneUpdate: {
             /** Name */
@@ -20056,6 +20115,21 @@ export interface components {
             /** Value */
             value: boolean | null;
         };
+        /** TellingPlace */
+        TellingPlace: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "book" | "edition" | "chapter" | "scene_telling";
+        };
         /**
          * TemplateCellOut
          * @description One cell of a held row, in the order of the columns: the typed value, or null when the
@@ -20964,6 +21038,11 @@ export interface components {
              * @default []
              */
             elements: components["schemas"]["Element"][];
+            /**
+             * Path
+             * @default []
+             */
+            path: components["schemas"]["PathStep"][];
             /** Version */
             version: string;
         };
@@ -32653,6 +32732,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WritingEntry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    scene_tellings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneTellingSummary"][];
                 };
             };
             /** @description Validation Error */

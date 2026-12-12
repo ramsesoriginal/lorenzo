@@ -16,7 +16,7 @@ import {
 } from '@lorenzo/lorenzoscript-editor';
 import { canFormat, type Field, formattedField } from './field';
 import { History } from './history';
-import { caretInSource, definitionsFor, type Segment, segmentsOf } from './segments';
+import { definitionsFor, placeInSource, type Segment, segmentsOf, stepInSource } from './segments';
 
 export type LiveOptions = EditorOptions & {
   /**
@@ -43,6 +43,8 @@ export type LiveEditor = Editor & {
 
 const PROSE = new Set(['paragraph', 'heading']);
 const HEADING_LEVEL = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
+/** What the renderer adds to a block that is not in its source: footnote numbers, the notes. */
+const ADDED = '.ls-fnref, .ls-footnotes';
 
 const HISTORY_TITLES = { undo: 'Undo', redo: 'Redo' } as const;
 
@@ -92,7 +94,11 @@ export function createEditor(options: Options): LiveEditor {
   let afterEscape = false;
   let groupTimer: ReturnType<typeof setTimeout> | undefined;
   let grouping = false;
-  let snapped: { first: number; last: number } | null = null;
+  /**
+   * A selection made on the formatted blocks, across several or in one not open, as a range of
+   * the whole text: typing, deleting, pasting and the toolbar act on it here (ADR 0554).
+   */
+  let across: { from: number; to: number } | null = null;
 
   /** Everything that writes the text goes through here: the original text area, and its events. */
   function write(next: string, event = true) {
@@ -295,7 +301,7 @@ export function createEditor(options: Options): LiveEditor {
       active.field.focus();
       syncCaret();
     }
-    snapped = null;
+    across = null;
   }
 
   function onFieldKey(e: KeyboardEvent) {
@@ -584,13 +590,30 @@ export function createEditor(options: Options): LiveEditor {
     const seg = segments[index];
     if (!seg) return;
     const { from, to } = span(seg);
-    const own = source.slice(from, to);
     const hit = point(e.clientX, e.clientY);
-    const at =
-      hit && hit.node.nodeType === 3
-        ? caretInSource(own, hit.node.textContent ?? '', hit.offset)
-        : own.length;
-    open(index, at);
+    const at = hit && block.contains(hit.node) ? sourceAt(hit.node, hit.offset) : null;
+    open(index, at === null ? to - from : at - from);
+  });
+  // A double click on a block not open: its first click opened it, so the word is chosen here,
+  // and a triple click its whole text, where the browser had nothing left to choose in.
+  surface.addEventListener('click', (e) => {
+    if (e.detail < 2 || !active || !doc.getSelection()?.isCollapsed) return;
+    const { field } = active;
+    if (!field.element.contains(e.target as Node) && field.element !== e.target) return;
+    const { text, start } = field.read();
+    if (e.detail > 2) {
+      field.write({ text, start: 0, end: text.length });
+      syncCaret();
+      return;
+    }
+    const word = /[\p{L}\p{N}_'’-]/u;
+    let a = start;
+    let z = start;
+    while (a > 0 && word.test(text[a - 1] as string)) a--;
+    while (z < text.length && word.test(text[z] as string)) z++;
+    if (a === z) return;
+    field.write({ text, start: a, end: z });
+    syncCaret();
   });
   // Alt and an arrow move the block written in, or the one focused, past its neighbour. At the
   // first or last block the keys go on to whatever holds the editor.
@@ -622,46 +645,252 @@ export function createEditor(options: Options): LiveEditor {
       step(!e.shiftKey);
       return;
     }
-    // A selection that spans paragraphs snaps to whole paragraphs, and typing over it does nothing.
-    if (snapped && (e.key.length === 1 || ['Enter', 'Backspace', 'Delete'].includes(e.key))) {
-      if (!(e.ctrlKey || e.metaKey)) e.preventDefault();
-    }
   });
+
+  // A selection on the formatted blocks (ADR 0554). The rendered text is mapped back to the
+  // source; a selection in one paragraph opens it with the words selected, and one across blocks
+  // is edited as one range of the text.
+  /** The rendered text of a closed block up to a point in it, without what the renderer adds. */
+  function renderedUpTo(host: HTMLElement, node: Node, offset: number): string {
+    const mark = doc.createRange();
+    mark.setStart(node, offset);
+    const walker = doc.createTreeWalker(host, 4 /* NodeFilter.SHOW_TEXT */);
+    let out = '';
+    for (let t = walker.nextNode() as Text | null; t; t = walker.nextNode() as Text | null) {
+      if (t.parentElement?.closest(ADDED)) continue;
+      if (t === node) return out + t.data.slice(0, offset);
+      if (mark.comparePoint(t, t.data.length) > 0) break;
+      out += t.data;
+    }
+    return out;
+  }
+
+  const blockOf = (node: Node | null) => {
+    const el = node?.nodeType === 1 ? (node as Element) : (node?.parentElement ?? null);
+    const block = el?.closest<HTMLElement>('.ls-block');
+    return block && surface.contains(block) ? block : null;
+  };
+
+  /** Where a point of the page is in the whole text, when it is in one of the blocks. */
+  function sourceAt(node: Node, offset: number): number | null {
+    if (node === surface) {
+      const child = surface.children[offset] as HTMLElement | undefined;
+      const seg =
+        segments[
+          Number((child ?? (surface.lastElementChild as HTMLElement | null))?.dataset.index)
+        ];
+      if (!seg) return null;
+      return child ? span(seg).from : span(seg).to;
+    }
+    const block = blockOf(node);
+    const seg = block && segments[Number(block.dataset.index)];
+    if (!block || !seg) return null;
+    const own = span(seg);
+    if (active && block.classList.contains('ls-block-open')) {
+      // The formatted field holds the source itself; a text area, only its start or its end.
+      const field = active.field.element;
+      if (field.localName !== 'textarea' && field.contains(node)) {
+        const range = doc.createRange();
+        range.selectNodeContents(field);
+        range.setEnd(node, offset);
+        return own.from + Math.min(range.toString().length, own.to - own.from);
+      }
+      const around = doc.createRange();
+      around.selectNode(field);
+      return around.comparePoint(node, offset) < 0 ? own.from : own.to;
+    }
+    const at =
+      seg.from + placeInSource(source.slice(seg.from, seg.to), renderedUpTo(block, node, offset));
+    return Math.min(Math.max(at, own.from), own.to);
+  }
+
+  /** Whether the selection is all in the open block's own field, which handles it. */
+  const inOpenField = (selection: Selection) => {
+    const field = active?.field.element;
+    return (
+      !!field &&
+      !!selection.anchorNode &&
+      !!selection.focusNode &&
+      (field === selection.anchorNode || field.contains(selection.anchorNode)) &&
+      (field === selection.focusNode || field.contains(selection.focusNode))
+    );
+  };
 
   const onSelection = () => {
     const selection = doc.getSelection();
-    if (!selection || selection.isCollapsed || !selection.anchorNode || !selection.focusNode) {
-      if (snapped) clearSnap();
+    across = null;
+    if (!selection || selection.isCollapsed || !selection.anchorNode || !selection.focusNode)
       return;
-    }
-    const a = (selection.anchorNode as Node).parentElement?.closest<HTMLElement>('.ls-block');
-    const b = (selection.focusNode as Node).parentElement?.closest<HTMLElement>('.ls-block');
-    if (!a || !b || a === b || !surface.contains(a) || !surface.contains(b)) {
-      if (snapped) clearSnap();
-      return;
-    }
-    const first = Math.min(Number(a.dataset.index), Number(b.dataset.index));
-    const last = Math.max(Number(a.dataset.index), Number(b.dataset.index));
-    snapped = { first, last };
-    for (const node of surface.querySelectorAll<HTMLElement>('.ls-block')) {
-      const i = Number(node.dataset.index);
-      node.toggleAttribute('data-selected', i >= first && i <= last);
-    }
+    if (inOpenField(selection)) return;
+    const a = sourceAt(selection.anchorNode, selection.anchorOffset);
+    const z = sourceAt(selection.focusNode, selection.focusOffset);
+    if (a === null || z === null || a === z) return;
+    across = { from: Math.min(a, z), to: Math.max(a, z) };
+    // The app reads the selection from the text area, as it does in an open block.
+    textarea.setSelectionRange(across.from, across.to);
   };
-  const clearSnap = () => {
-    snapped = null;
-    for (const node of surface.querySelectorAll('.ls-block[data-selected]'))
-      node.removeAttribute('data-selected');
+
+  /** A selection let go of in one paragraph that is not open: open it, the same words selected. */
+  function settle() {
+    const selection = doc.getSelection();
+    if (!across || !selection?.anchorNode) return;
+    const block = blockOf(selection.anchorNode);
+    if (!block || block !== blockOf(selection.focusNode)) return;
+    if (block.classList.contains('ls-block-open')) return;
+    const index = Number(block.dataset.index);
+    const seg = segments[index];
+    if (!seg || !formats(seg)) return;
+    const { from, to } = across;
+    selectRange(from, to);
+  }
+  /** The place in a closed block's rendered text that is `at` of the whole text, or null. */
+  function pageAt(at: number): { node: Node; offset: number } | null {
+    const index = segments.findIndex((s) => s.type !== 'definition' && s.from <= at && at <= s.to);
+    const seg = segments[index];
+    const host = surface.querySelector<HTMLElement>(`.ls-block[data-index="${index}"]`);
+    if (!seg || !host || host.classList.contains('ls-block-open')) return null;
+    const own = source.slice(seg.from, seg.to);
+    const walker = doc.createTreeWalker(host, 4 /* NodeFilter.SHOW_TEXT */);
+    let place = 0;
+    let last: { node: Node; offset: number } | null = null;
+    for (let t = walker.nextNode() as Text | null; t; t = walker.nextNode() as Text | null) {
+      if (t.parentElement?.closest(ADDED)) continue;
+      for (let i = 0; i < t.data.length; i++) {
+        if (seg.from + place >= at) return { node: t, offset: i };
+        place = stepInSource(own, place, t.data[i] as string);
+      }
+      last = { node: t, offset: t.data.length };
+    }
+    return last;
+  }
+
+  // A drag that starts in the open block and goes on into another: the open block closes, and
+  // the selection goes on across the blocks, as on a page.
+  let pressed = false;
+  let dragFrom: number | null = null;
+  const onDown = (e: MouseEvent) => {
+    pressed = e.button === 0;
+    dragFrom = null;
+  };
+  const onMove = (e: MouseEvent) => {
+    if (!pressed || !(e.buttons & 1)) return;
+    const selection = doc.getSelection();
+    if (dragFrom === null) {
+      const over = blockOf(e.target as Node);
+      if (!active || !over || over.classList.contains('ls-block-open')) return;
+      if (!selection?.anchorNode || !inOpenField(selection)) return;
+      const from = sourceAt(selection.anchorNode, selection.anchorOffset);
+      if (from === null) return;
+      dragFrom = from;
+      const { index } = active;
+      leave();
+      // Focus stays in the editor, on the block that was open: its field is gone, and with focus
+      // on the page the keys typed over the selection would not reach the editor.
+      surface.querySelector<HTMLElement>(`[data-index="${index}"]`)?.focus({ preventScroll: true });
+    }
+    const anchor = pageAt(dragFrom);
+    const hit = point(e.clientX, e.clientY);
+    if (!anchor || !hit || !blockOf(hit.node)) return;
+    e.preventDefault();
+    selection?.setBaseAndExtent(anchor.node, anchor.offset, hit.node, hit.offset);
+  };
+  const onUp = () => {
+    if (!pressed) return;
+    pressed = false;
+    dragFrom = null;
+    // After the click, which leaves a selection alone.
+    setTimeout(settle, 0);
+  };
+
+  /** Put `insert` in place of the selection across blocks, and write on after it. */
+  function replaceAcross(insert: string) {
+    if (!across) return;
+    const { from, to } = across;
+    across = null;
+    let before = source.slice(0, from);
+    let after = source.slice(to);
+    // Whole blocks taken out leave one blank line between what is left, not two.
+    if (!insert && /(?:^|\n\n)$/.test(before)) {
+      if (after.trim()) after = after.replace(/^\n+/, '');
+      else {
+        before = before.replace(/\n+$/, '');
+        after = '';
+      }
+    }
+    remember();
+    write(before + insert + after);
+    if (!source.trim()) {
+      active = null;
+      segments = [];
+      addBlockAtEnd();
+      return;
+    }
+    openAt(before.length + insert.length);
+  }
+
+  /** Whether an event is for this editor: from in it, or from the page with nothing focused. */
+  const ours = (e: Event) => {
+    const target = e.target as Node | null;
+    return !!target && (root.contains(target) || target === doc.body || target === doc);
+  };
+  const onKeyAcross = (e: KeyboardEvent) => {
+    if (!across || e.defaultPrevented || e.isComposing || !ours(e)) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+    const altGr = e.getModifierState?.('AltGraph');
+    let insert: string | null = null;
+    if (e.key === 'Backspace' || e.key === 'Delete') insert = '';
+    else if (e.key === 'Enter' && !ctrl && !e.altKey) insert = e.shiftKey ? '\n' : '\n\n';
+    else if (e.key.length === 1 && (!ctrl || altGr)) insert = e.key;
+    if (insert === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    replaceAcross(insert);
+  };
+  const onClipboard = (e: ClipboardEvent) => {
+    if (!across || !ours(e)) return;
+    e.preventDefault();
+    if (e.type === 'paste') return replaceAcross(e.clipboardData?.getData('text/plain') ?? '');
+    e.clipboardData?.setData('text/plain', source.slice(across.from, across.to));
+    if (e.type === 'cut') replaceAcross('');
   };
   doc.addEventListener('selectionchange', onSelection);
-  surface.addEventListener('copy', (e) => {
-    if (!snapped) return;
-    const from = segments[snapped.first]?.from;
-    const to = segments[snapped.last]?.to;
-    if (from === undefined || to === undefined) return;
-    e.preventDefault();
-    e.clipboardData?.setData('text/plain', source.slice(from, to));
-  });
+  doc.addEventListener('keydown', onKeyAcross, true);
+  doc.addEventListener('mousedown', onDown, true);
+  doc.addEventListener('mousemove', onMove, true);
+  doc.addEventListener('mouseup', onUp, true);
+  for (const type of ['copy', 'cut', 'paste'] as const) doc.addEventListener(type, onClipboard);
+
+  /** Select `[start, end]` of the whole text: open the block that holds `start`, as `select`. */
+  function selectRange(start: number, end?: number) {
+    active = null;
+    segments = segmentsOf(source);
+    const at = Math.min(start, source.length);
+    let index = -1;
+    for (const [i, seg] of segments.entries())
+      if (seg.type !== 'definition' && seg.from <= at) index = i;
+    const whole = segments[index];
+    if (!whole) return addBlockAtEnd();
+    // In a styled block, a place on one of its two lines is at the nearer end of its inside.
+    const seg = span(whole);
+    const place = Math.min(Math.max(at, seg.from), seg.to);
+    open(index, place - seg.from);
+    const opened = active as { field: Field } | null;
+    if (end === undefined || end <= place || end > seg.to || !opened) return;
+    const { text } = opened.field.read();
+    opened.field.write({ text, start: place - seg.from, end: end - seg.from });
+    syncCaret();
+  }
+
+  /** Run a pure action on the selection across blocks, as on the whole text. */
+  function applyAcross(action: (state: State) => State) {
+    if (!across) return;
+    const next = action({ text: source, start: across.from, end: across.to });
+    across = null;
+    remember();
+    grouping = false;
+    write(next.text);
+    selectRange(next.start, next.end);
+  }
 
   // Start: the text as it is. An empty text opens one empty block to type into.
   if (segments.length === 0) {
@@ -681,29 +910,15 @@ export function createEditor(options: Options): LiveEditor {
       // The text may have been set from outside: the caret goes in the block that holds `start`,
       // or at the end of the one before it. An `end` in the same block selects up to it.
       source = textarea.value;
-      active = null;
-      segments = segmentsOf(source);
-      const at = Math.min(start, source.length);
-      let index = -1;
-      for (const [i, seg] of segments.entries())
-        if (seg.type !== 'definition' && seg.from <= at) index = i;
-      const whole = segments[index];
-      if (!whole) return addBlockAtEnd();
-      // In a styled block, a place on one of its two lines is at the nearer end of its inside.
-      const seg = span(whole);
-      const place = Math.min(Math.max(at, seg.from), seg.to);
-      open(index, place - seg.from);
-      const opened = active as { field: Field } | null;
-      if (end === undefined || end <= place || end > seg.to || !opened) return;
-      const { text } = opened.field.read();
-      opened.field.write({ text, start: place - seg.from, end: end - seg.from });
-      syncCaret();
+      selectRange(start, end);
     },
     apply(action) {
+      if (across) return applyAcross(action);
       if (!active) addBlockAtEnd();
       if (active) apply(action(active.field.read()));
     },
     replaceSelection(replacement) {
+      if (across) return replaceAcross(replacement);
       if (!active) addBlockAtEnd();
       if (!active) return;
       const { text, start, end } = active.field.read();
@@ -725,6 +940,12 @@ export function createEditor(options: Options): LiveEditor {
       clearTimeout(groupTimer);
       shown?.destroy();
       doc.removeEventListener('selectionchange', onSelection);
+      doc.removeEventListener('keydown', onKeyAcross, true);
+      doc.removeEventListener('mousedown', onDown, true);
+      doc.removeEventListener('mousemove', onMove, true);
+      doc.removeEventListener('mouseup', onUp, true);
+      for (const type of ['copy', 'cut', 'paste'] as const)
+        doc.removeEventListener(type, onClipboard);
       textarea.classList.remove('editor-content');
       textarea.hidden = false;
       root.before(textarea);

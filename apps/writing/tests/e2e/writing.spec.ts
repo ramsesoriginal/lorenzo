@@ -620,7 +620,10 @@ test('a Book has nested Chapters, mixed reading order and independent Editions',
     await rowMenu(page, 'Journeys', 'Editions…');
     await page.getByLabel('Name of the new edition').fill('Revised edition');
     await page.getByRole('button', { name: 'Make another edition', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Revised edition', exact: true })).toBeVisible();
+    // The Edition is copied on the server, then opened: a first draw.
+    await expect(page.getByRole('heading', { name: 'Revised edition', exact: true })).toBeVisible({
+      timeout: 15000,
+    });
     await railRow(page, 'Departure').click();
     await expect(manuscript).toHaveValue('The boat left.');
     await manuscript.fill('The boat waited.');
@@ -1014,6 +1017,8 @@ test('split saved prose between sections and make its second part a Chapter', as
     await dialog.getByLabel('Title').fill('A new beginning');
     await dialog.getByRole('button', { name: 'Make a Chapter' }).click();
     await expect(railRow(page, 'A new beginning')).toBeVisible();
+    // The rail can show it before the part is drawn again, inert until then.
+    await expect(page.locator('.work-body[aria-busy]')).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
     expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
       [],
@@ -3290,6 +3295,86 @@ test('the Live layout shows paragraphs formatted and opens the one clicked to wr
   }
 });
 
+test('words selected on the page, in one paragraph or across several, are typed over and deleted as one (ADR 0554)', async ({
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const { page, context } = await world(browser);
+  try {
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill(
+      'The ferryman knew every crossing, and none of them twice.\n\nHe rowed with **both** hands, slowly.\n\nThe far bank waited.\n\nNobody came.',
+    );
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await more(page, 'Show the source');
+    const blocks = page.locator('.ls-semilive-blocks > .ls-block');
+    await expect(blocks).toHaveCount(4);
+    const drag = async (from: Locator, fromWords: string, to: Locator, toWords: string) => {
+      const box = async (where: Locator, words: string) =>
+        where.evaluate((el, w) => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+            const at = t.textContent?.indexOf(w) ?? -1;
+            if (at < 0) continue;
+            const r = document.createRange();
+            r.setStart(t, at);
+            r.setEnd(t, at + 1);
+            const b = r.getBoundingClientRect();
+            return { x: b.left + 1, y: b.top + b.height / 2 };
+          }
+          throw new Error(w);
+        }, words);
+      const a = await box(from, fromWords);
+      const z = await box(to, toWords);
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      await page.mouse.move((a.x + z.x) / 2, (a.y + z.y) / 2, { steps: 4 });
+      await page.mouse.move(z.x, z.y, { steps: 4 });
+      await page.mouse.up();
+    };
+    const source = page.locator('textarea.editor-content').first();
+    // From the middle of one paragraph to the middle of the next, none of them open: Backspace
+    // takes all of it, the bold's markup too, and typing goes on where it was.
+    await drag(blocks.nth(0), 'every', blocks.nth(1), 'hands');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('X');
+    await expect(source).toHaveValue(
+      'The ferryman knew Xhands, slowly.\n\nThe far bank waited.\n\nNobody came.',
+    );
+    // From the paragraph being written on into the next one.
+    await drag(page.locator('.ls-block-open'), 'X', blocks.nth(1), 'bank');
+    // Focus stays in the text, on the paragraph that was open, so the keys reach it.
+    await expect(blocks.nth(0)).toBeFocused();
+    await page.keyboard.type('Y');
+    await expect(source).toHaveValue('The ferryman knew Ybank waited.\n\nNobody came.');
+    // Undo takes back one edit at a time.
+    await page.keyboard.press('Control+z');
+    await expect(source).toHaveValue(
+      'The ferryman knew Xhands, slowly.\n\nThe far bank waited.\n\nNobody came.',
+    );
+    // A word in a paragraph not open: a double click opens it with the word selected.
+    await page.keyboard.press('Escape');
+    await blocks
+      .nth(2)
+      .getByText('Nobody came.')
+      .dblclick({ position: { x: 5, y: 5 } });
+    await page.keyboard.type('Everybody');
+    await expect(source).toHaveValue(
+      'The ferryman knew Xhands, slowly.\n\nThe far bank waited.\n\nEverybody came.',
+    );
+    // Words dragged over in one paragraph not open: typing replaces just them.
+    await page.keyboard.press('Escape');
+    await drag(blocks.nth(1), 'far', blocks.nth(1), 'waited');
+    await page.keyboard.type('near bank ');
+    await expect(source).toHaveValue(
+      'The ferryman knew Xhands, slowly.\n\nThe near bank waited.\n\nEverybody came.',
+    );
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+  } finally {
+    await context.close();
+  }
+});
+
 test('the paragraph being written stays formatted, its markup only at the caret, and every byte kept', async ({
   browser,
 }) => {
@@ -4524,7 +4609,74 @@ async function dragOnto(
 const railNames = (page: Page, level: number) =>
   page.locator(`.rail-item[aria-level="${level}"] > .rail-row .t`);
 
-test('the Scenes placed in a Chapter are rearranged in its text: by keys, by their menu and dragged', async ({
+test('a part opened before shows at once, and as the server has it once read again (ADR 0556)', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { page, context, tenant, api } = await world(browser);
+  try {
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'book', 'Kept book');
+    await addChapter(page, 'One');
+    await page.getByRole('textbox', { name: 'Manuscript', exact: true }).fill('One words.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    const one = new URL(page.url()).searchParams.get('entry') as string;
+    await addChapter(page, 'Two');
+    const title = (name: string) => page.getByRole('heading', { level: 1, name, exact: true });
+    // Read once more after the typing, which forgets what One's text was.
+    await railRow(page, 'One').click();
+    await expect(page.getByText('One words.').first()).toBeVisible({ timeout: 15000 });
+    await railRow(page, 'Two').click();
+    await expect(title('Two')).toBeVisible({ timeout: 15000 });
+    // Past the moment within which a read asked again shares the answer, and is not read again.
+    await page.waitForTimeout(2100);
+
+    // Changed elsewhere meanwhile, and every read of the API held: One shows at once, as it was.
+    const path = { tenant_id: tenant.id };
+    const entity = await ok(
+      api.GET('/tenants/{tenant_id}/entities/{entity_id}', {
+        params: { path: { ...path, entity_id: one } },
+      }),
+    );
+    const info = entity.information.find((i) => i.type === 'manuscript')?.id as string;
+    const editor = await ok(
+      api.GET('/tenants/{tenant_id}/information/{information_id}/editor', {
+        params: { path: { ...path, information_id: info } },
+      }),
+    );
+    const payload = editor.payloads[0] as { id: string; updated_at: string; locale?: string };
+    await ok(
+      api.PATCH('/tenants/{tenant_id}/payloads/{payload_id}', {
+        params: {
+          path: { ...path, payload_id: payload.id },
+          header: { 'if-match': `W/"${payload.updated_at}"` },
+        },
+        body: { content: 'One words, changed.', locale: payload.locale ?? 'en-US' },
+      }),
+    );
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route('**/tenants/**', async (route) => {
+      if (route.request().method() === 'GET') await held;
+      await route.continue();
+    });
+    await railRow(page, 'One').click();
+    await expect(title('One')).toBeVisible({ timeout: 1000 });
+    await expect(page.getByText('One words.', { exact: true }).first()).toBeVisible({
+      timeout: 1000,
+    });
+    // Read again behind it, it is drawn as the server has it.
+    answer();
+    await expect(page.getByText('One words, changed.').first()).toBeVisible({ timeout: 15000 });
+    await page.unroute('**/tenants/**');
+  } finally {
+    await context.close();
+  }
+});
+
+test('the Scenes placed in a Chapter are rearranged in its text, at once: by keys, by their menu and dragged', async ({
   browser,
 }) => {
   test.setTimeout(150000);
@@ -4579,9 +4731,17 @@ test('the Scenes placed in a Chapter are rearranged in its text: by keys, by the
     await page.getByRole('menuitem', { name: /^Move up/ }).click();
     await order(['Noon', 'Dusk', 'Dawn'], 'Moved “Dusk” up');
 
-    // Dragged, before another: in a window where the toasts are below the text.
+    // Dragged, before another: in a window where the toasts are below the text, once each Scene
+    // drawn again shows its text, and scrolled so that both are in it.
     await page.setViewportSize({ width: 1280, height: 1400 });
-    await dragGrip(page, grip('Dawn'), page.getByRole('group', { name: 'Scene “Noon”' }), 'top');
+    for (const name of ['Noon', 'Dusk', 'Dawn'])
+      await expect(page.getByRole('textbox', { name: `Scene “${name}”`, exact: true })).toHaveValue(
+        `${name} prose.`,
+        { timeout: 15000 },
+      );
+    const noon = page.getByRole('group', { name: 'Scene “Noon”' });
+    await noon.evaluate((scene) => window.scrollBy(0, scene.getBoundingClientRect().top - 200));
+    await dragGrip(page, grip('Dawn'), noon, 'top');
     await order(['Dawn', 'Noon', 'Dusk'], 'Moved “Dawn”');
     await page.reload();
     await order(['Dawn', 'Noon', 'Dusk']);
@@ -4592,6 +4752,43 @@ test('the Scenes placed in a Chapter are rearranged in its text: by keys, by the
     await expect(titles).toHaveText(['Dawn', 'Dusk'], { timeout: 15000 });
     await undoToast(page, 'Removed “Noon” from here').click();
     await expect(titles).toHaveText(['Dawn', 'Noon', 'Dusk'], { timeout: 15000 });
+    await expect(railNames(page, 3)).toHaveText(['Dawn', 'Noon', 'Dusk'], { timeout: 15000 });
+
+    // A move shows at once, while the server is still to answer, and the rail follows its answer
+    // (ADR 0556).
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route('**/composition', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await grip('Dusk').focus();
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect(titles).toHaveText(['Dawn', 'Dusk', 'Noon'], { timeout: 1000 });
+    await expect(grip('Dusk')).toBeFocused();
+    await expect(railNames(page, 3)).toHaveText(['Dawn', 'Noon', 'Dusk']);
+    answer();
+    await expect(railNames(page, 3)).toHaveText(['Dawn', 'Dusk', 'Noon'], { timeout: 15000 });
+    await page.unroute('**/composition');
+
+    // Refused, it goes back to where the server has it, and the page says why.
+    await page.route('**/composition', (route) =>
+      route.fulfill({
+        status: 403,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({ title: 'Forbidden', detail: 'This outline can’t be changed.' }),
+      }),
+    );
+    await grip('Dusk').focus();
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect(titles).toHaveText(['Dusk', 'Dawn', 'Noon'], { timeout: 1000 });
+    await expect(page.getByText('This outline can’t be changed.').first()).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(titles).toHaveText(['Dawn', 'Dusk', 'Noon'], { timeout: 15000 });
+    await page.unroute('**/composition');
     expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
       [],
     );
@@ -4697,7 +4894,10 @@ test('a Scene’s note in the margin opens its card: what it is about, its title
     }
     await page.goto(`/?tenant=${tenant.id}&entry=${chapter.id}`);
     const inText = page.getByRole('group', { name: 'Scene “The crossing”, shared' });
-    await expect(inText.getByText('Across the dark water the boat moved slowly.')).toBeVisible();
+    // The first draw of the whole part: under a full parallel run it takes up to 7 seconds here.
+    await expect(inText.getByText('Across the dark water the boat moved slowly.')).toBeVisible({
+      timeout: 15000,
+    });
     const note = page.getByRole('button', { name: 'Scene, shared: details of “The crossing”' });
     const card = page.getByRole('dialog', { name: 'The crossing' });
 
@@ -4902,7 +5102,7 @@ test('a Chapter dropped on the edge of a rail row lands before it', async ({ bro
   }
 });
 
-test('the rail reorders within a parent and joins on an Alt drop', async ({ browser }) => {
+test('the rail reorders within a parent at once and joins on an Alt drop', async ({ browser }) => {
   test.setTimeout(150000);
   const { page, context, tenant } = await world(browser);
   try {
@@ -4912,8 +5112,39 @@ test('the rail reorders within a parent and joins on an Alt drop', async ({ brow
     await page.getByRole('textbox', { name: 'Manuscript', exact: true }).fill('Dusk words.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     await addChapter(page, 'Dune');
+    // The row shows in its new place at once, while the server is still to answer (ADR 0556).
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route('**/composition', async (route) => {
+      await held;
+      await route.continue();
+    });
     await dragOnto(page, 'Dune', 'Dawn', 'top', { from: 'rail' });
+    await expect(railNames(page, 2)).toHaveText(['Dune', 'Dawn', 'Dusk'], { timeout: 1000 });
+    answer();
+    await expect(page.getByRole('status').filter({ hasText: 'Moved “Dune”' }).first()).toBeVisible({
+      timeout: 15000,
+    });
+    await page.unroute('**/composition');
+    await expect(railNames(page, 2)).toHaveText(['Dune', 'Dawn', 'Dusk']);
+    // Refused, it goes back to where the server has it.
+    await page.route('**/composition', (route) =>
+      route.fulfill({
+        status: 403,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({ title: 'Forbidden', detail: 'This outline can’t be changed.' }),
+      }),
+    );
+    await page.locator('[data-row]', { hasText: 'Dusk' }).first().focus();
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect(railNames(page, 2)).toHaveText(['Dune', 'Dusk', 'Dawn'], { timeout: 1000 });
+    await expect(page.getByText('This outline can’t be changed.').first()).toBeVisible({
+      timeout: 15000,
+    });
     await expect(railNames(page, 2)).toHaveText(['Dune', 'Dawn', 'Dusk'], { timeout: 15000 });
+    await page.unroute('**/composition');
     await dragOnto(page, 'Dusk', 'Dawn', 'middle', { from: 'rail', alt: true });
     await page.getByRole('dialog').getByRole('button', { name: 'Join chapters' }).click();
     await expect(railNames(page, 2)).toHaveText(['Dune', 'Dawn'], { timeout: 15000 });
