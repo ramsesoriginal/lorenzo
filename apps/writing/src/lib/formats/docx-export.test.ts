@@ -115,6 +115,29 @@ describe('Word out, named styles and looks (ADR 0553)', () => {
     expect(ofTome).toContain('<w:smallCaps/>');
   });
 
+  it('writes an issue’s dateline in its own paragraph style under the title (ADR 0545)', () => {
+    const parts: Part[] = [
+      { kind: 'heading', depth: 1, text: 'The Crier' },
+      { kind: 'dateline', text: 'No. 14 · 14 Reaping 1347' },
+      text('News.'),
+    ];
+    const plain = read(parts);
+    const lines = paragraphs(plain.document);
+    const at = lines.findIndex((p) => p.includes('>No. 14 · 14 Reaping 1347<'));
+    expect(lines[at]).toContain('<w:pStyle w:val="Dateline"/>');
+    expect(lines[at - 1]).toContain('>The Crier<');
+    const style = (styles: string) =>
+      /<w:style [^>]*w:styleId="Dateline">.*?<\/w:style>/.exec(styles)?.[0] ?? '';
+    const ofPlain = style(plain.get('word/styles.xml'));
+    expect(ofPlain).toContain('<w:name w:val="Dateline"/><w:basedOn w:val="Normal"/>');
+    expect(ofPlain).toContain('<w:smallCaps/>');
+    expect(ofPlain).not.toContain('<w:pBdr>');
+    expect(style(read(parts, 'book').get('word/styles.xml'))).toContain('<w:jc w:val="center"/>');
+    const ofPaper = style(read(parts, 'newspaper').get('word/styles.xml'));
+    expect(ofPaper).toContain('<w:top ');
+    expect(ofPaper).toContain('<w:bottom ');
+  });
+
   it('defines a paragraph style of each name, from Normal', () => {
     const styles = read([text('Words.')]).get('word/styles.xml');
     for (const [id, name] of [
