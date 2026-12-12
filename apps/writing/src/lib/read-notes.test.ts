@@ -141,3 +141,37 @@ test('an in-world document’s notes are counted once, with its text', () => {
   expect(taken.get(part)).toEqual([]);
   expect(words(prose(part))).toBe(4);
 });
+
+test("on the Newspaper's page, each piece ends with its own notes, with ids of its own", () => {
+  // The grid holds the pieces; each is gathered on its own, under the key it is given.
+  const box = article(['Above the grid.']);
+  const grid = document.createElement('div');
+  grid.className = 'np';
+  box.append(grid);
+  for (const [k, words] of ['Fire.[^a]\n\n[^a]: Mill.', 'Rain.[^a]\n\n[^a]: Ford.'].entries()) {
+    const piece = document.createElement('section');
+    piece.className = 'piece';
+    const heading = document.createElement('h2');
+    heading.textContent = `Piece ${k}`;
+    const text = document.createElement('section');
+    text.innerHTML = render(parse(words), { externalImages: false });
+    piece.append(heading, text);
+    grid.append(piece);
+  }
+  gatherNotes(box);
+  for (const [n, piece] of [...grid.children].entries())
+    gatherNotes(piece as HTMLElement, `p${n}-`);
+  expect(notesOf(box)).toEqual([
+    { heading: 'Notes', items: ['Mill.'] },
+    { heading: 'Notes', items: ['Ford.'] },
+  ]);
+  // Each piece's notes are at its own end, under a smaller heading.
+  for (const piece of grid.children) {
+    expect(piece.lastElementChild?.className).toBe('read-notes');
+    expect(piece.lastElementChild?.querySelector('h3')).not.toBeNull();
+  }
+  const ids = [...box.querySelectorAll('[id]')].map((node) => node.id);
+  expect(new Set(ids).size).toBe(ids.length);
+  for (const ref of box.querySelectorAll<HTMLAnchorElement>('sup.ls-fnref a'))
+    expect(box.querySelector(ref.hash)?.tagName).toBe('LI');
+});

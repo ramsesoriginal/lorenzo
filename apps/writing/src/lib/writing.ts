@@ -96,6 +96,7 @@ import {
   savedLayout,
   savedMarkup,
 } from './shelf-list';
+import { isPiece, slotChip } from './slots';
 import {
   STYLE_LABELS,
   STYLES,
@@ -705,6 +706,23 @@ async function manuscript(
         part,
         work: partOutline.path[0]?.id ?? part,
         bylines: partOutline.bylines,
+        done: (title, undo) => page.done(title, undo),
+        failed: (text) => shell?.toast({ kind: 'error', title: text }),
+      }),
+    );
+  }
+  // And, for a piece of an issue, its place on the page (ADR 0544).
+  const edition = partOutline.path.at(-1);
+  if (edition && isPiece(partOutline.path)) {
+    const dot = element('span', '·');
+    dot.setAttribute('aria-hidden', 'true');
+    meta.append(
+      dot,
+      slotChip({
+        tenant,
+        part,
+        edition: edition.id,
+        slot: partOutline.slot,
         done: (title, undo) => page.done(title, undo),
         failed: (text) => shell?.toast({ kind: 'error', title: text }),
       }),

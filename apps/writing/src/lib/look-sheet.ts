@@ -3,7 +3,6 @@
 import { closeDialog, fadeOnDismiss, openDialog } from '@lorenzo/app-shell';
 import { client, unwrap } from './api';
 
-// Newspaper is an Edition's only (ADR 0544); the Look sheet offers it from N2.
 export type Look = 'plain' | 'book' | 'tome' | 'scroll' | 'newspaper';
 
 /** Each look, with the one sentence the Look sheet says about it. */
@@ -24,6 +23,12 @@ export const LOOKS: readonly { value: Look; label: string; line: string }[] = [
     line: 'An old book: small capitals, ruled headings with an ornament, notes in the margin.',
   },
   { value: 'scroll', label: 'Scroll', line: 'One long column, no breaks between chapters.' },
+  // An Edition's only: its pieces are what the look lays out (ADR 0544).
+  {
+    value: 'newspaper',
+    label: 'Newspaper',
+    line: 'Pieces side by side on a three-column page, each in its slot.',
+  },
 ];
 
 export const lookLabel = (look: Look) => LOOKS.find((x) => x.value === look)?.label ?? 'Plain';
@@ -58,9 +63,9 @@ function preview(look: Look): HTMLElement {
   return page;
 }
 
-/** The Look sheet: the four looks, each with a picture and a sentence. Resolves the look chosen,
- * or null when dismissed or when the same look is chosen again. */
-export function askLook(name: string, current: Look): Promise<Look | null> {
+/** The Look sheet: the looks, each with a picture and a sentence; Newspaper only for an Edition.
+ * Resolves the look chosen, or null when dismissed or when the same look is chosen again. */
+export function askLook(name: string, current: Look, edition = false): Promise<Look | null> {
   return new Promise((resolve) => {
     const dialog = document.createElement('dialog');
     dialog.className = 'look-sheet';
@@ -78,6 +83,7 @@ export function askLook(name: string, current: Look): Promise<Look | null> {
     group.setAttribute('role', 'radiogroup');
     group.setAttribute('aria-label', 'Look');
     for (const { value, label, line } of LOOKS) {
+      if (value === 'newspaper' && !edition) continue;
       const choice = document.createElement('label');
       choice.className = 'look-choice';
       const radio = document.createElement('input');

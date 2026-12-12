@@ -1161,13 +1161,17 @@ export async function workPage(
 
   // The work's look, chosen in the Look sheet (ADR 0553), with Undo.
   const chooseLook = async () => {
-    const chosen = await askLook(book?.name ?? work.name, look);
+    const chosen = await askLook(book?.name ?? work.name, look, work.kind === 'edition');
     if (!chosen) return;
     const was = look;
     const apply = async (next: Look) => {
+      const before = look;
       look = await setLook(tenant, work.id, next);
       work.look = look;
       frame.dataset.look = look;
+      // The Newspaper look sets the pieces on a grid of their own: Read is drawn again for it.
+      if (mode === 'read' && (look === 'newspaper') !== (before === 'newspaper'))
+        await open(node, { mode: 'read', focus: null });
     };
     try {
       await apply(chosen);

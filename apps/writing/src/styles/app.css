@@ -590,7 +590,8 @@
 
 /* Who wrote the part, in the world (ADR 0564): a quiet chip in the meta line that opens the
    Byline menu, "by Orlea Vint" or "Add a byline". */
-.byline-chip {
+.byline-chip,
+.slot-chip {
   min-block-size: 1.5rem;
   padding: 0;
   border: 0;
@@ -606,7 +607,8 @@
   color: var(--text-tertiary);
 }
 
-.byline-chip:hover {
+.byline-chip:hover,
+.slot-chip:hover {
   color: var(--text-primary);
 }
 
@@ -1801,6 +1803,136 @@ details.card > summary {
   color: var(--look-quiet);
 }
 
+/* Newspaper (ADR 0544): an Edition's pieces side by side on a three-column page, each in its slot,
+   in outline order. Write keeps its own measure; the page is Read's and print's. */
+.work[data-look="newspaper"] {
+  --font-document: var(--font-display);
+}
+
+.work[data-mode="read"][data-look="newspaper"] {
+  --measure: 67.5rem;
+  --look-paper: color-mix(in srgb, var(--surface-warm) 35%, var(--surface-canvas));
+  --look-ink: var(--text-primary);
+  --look-quiet: var(--text-secondary);
+  --look-rule: var(--border-strong);
+}
+
+.work[data-mode="read"][data-look="newspaper"] .work-main {
+  container: reading / inline-size;
+}
+
+.work[data-mode="read"][data-look="newspaper"] .work-body {
+  background: var(--look-paper);
+  color: var(--look-ink);
+}
+
+.work[data-mode="read"][data-look="newspaper"] :is(.read-tools, .read-notes, .caption) {
+  color: var(--look-quiet);
+}
+
+/* The masthead: the issue's name, centred over a double rule. */
+.work[data-mode="read"][data-look="newspaper"] .work-body > h1 {
+  margin-bottom: var(--space-4);
+  padding-bottom: var(--space-2);
+  border-bottom: 3px double var(--look-ink);
+  font-size: clamp(2rem, 6cqi, 3.2rem);
+  letter-spacing: 0.04em;
+  line-height: 1;
+  text-align: center;
+}
+
+.np {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-5) 1.5rem;
+  align-items: start;
+  overflow: hidden;
+}
+
+.np > .piece {
+  position: relative;
+  min-width: 0;
+  column-gap: 1.5rem;
+  column-rule: 1px solid var(--look-rule);
+}
+
+/* A rule between the columns of the page. */
+.np > .piece::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: -0.75rem;
+  border-left: 1px solid var(--look-rule);
+}
+
+.np > .piece > :is(h2, .read-byline) {
+  column-span: all;
+}
+
+.np > .piece > h2 {
+  margin: 0 0 var(--space-1);
+  font-size: 1.5rem;
+  line-height: 1.15;
+  text-align: left;
+}
+
+.np > .piece > h2[data-depth]:not([data-depth="1"]) {
+  font-size: 1.15rem;
+}
+
+.np > .piece :is(figure, blockquote, img, .in-world) {
+  break-inside: avoid;
+}
+
+.np > .piece[data-slot="lead"] {
+  grid-column: span 2;
+  column-count: 2;
+}
+
+.np > .piece[data-slot="lead"] > h2:first-child {
+  font-size: 2.2rem;
+}
+
+.np > .piece[data-slot="full"] {
+  grid-column: 1 / -1;
+  column-count: 3;
+}
+
+.np > .piece[data-slot="box"] {
+  padding: var(--space-3);
+  border: 1px solid var(--look-ink);
+}
+
+/* Bylines: small capitals, set left, above the piece's first line. */
+.work[data-mode="read"][data-look="newspaper"] .read-byline {
+  margin: 0 0 var(--space-2);
+  font-style: normal;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.06em;
+  text-align: left;
+}
+
+@container reading (max-width: 45rem) {
+  .np {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .np > .piece[data-slot="full"] {
+    column-count: 2;
+  }
+}
+
+@container reading (max-width: 30rem) {
+  .np {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .np > .piece[data-slot] {
+    grid-column: 1;
+    column-count: 1;
+  }
+}
+
 @media print {
   .work[data-mode="read"]:is([data-look="book"], [data-look="tome"], [data-look="scroll"])
     .work-body {
@@ -1822,6 +1954,42 @@ details.card > summary {
   }
 
   .work[data-look="scroll"] .work-body .ls-content > h2:not(:first-child) {
+    break-before: auto;
+  }
+  .work[data-mode="read"][data-look="newspaper"] .work-body {
+    print-color-adjust: exact;
+  }
+
+  .work[data-mode="read"][data-look="newspaper"] .work-body .ls-content {
+    background: transparent;
+    color: inherit;
+  }
+
+  /* The printed page has the three columns, whatever the width of the screen. */
+  .work[data-mode="read"] .np {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .work[data-mode="read"] .np > .piece {
+    break-inside: avoid;
+  }
+
+  .work[data-mode="read"] .np > .piece[data-slot="lead"] {
+    grid-column: span 2;
+    column-count: 2;
+  }
+
+  .work[data-mode="read"] .np > .piece[data-slot="full"] {
+    grid-column: 1 / -1;
+    column-count: 3;
+  }
+
+  .work[data-mode="read"] .np > .piece:is([data-slot="column"], [data-slot="box"]) {
+    grid-column: auto;
+    column-count: 1;
+  }
+
+  .work .np > .piece > h2 {
     break-before: auto;
   }
 }
@@ -1946,6 +2114,27 @@ details.card > summary {
 .look-preview[data-look="scroll"] .look-title {
   width: 30%;
   justify-self: center;
+}
+
+.look-preview[data-look="newspaper"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: color-mix(in srgb, var(--surface-warm) 35%, var(--surface-canvas));
+}
+
+.look-preview[data-look="newspaper"] :is(.look-title, .look-rule) {
+  grid-column: 1 / -1;
+  justify-self: center;
+}
+
+.look-preview[data-look="newspaper"] .look-rule {
+  visibility: visible;
+  width: 100%;
+  height: 1px;
+}
+
+.look-preview[data-look="newspaper"] > .look-line {
+  height: 1.6rem;
+  background: repeating-linear-gradient(var(--text-secondary) 0 2px, transparent 2px 5px);
 }
 
 /* Home: one centred column (the prototype's shelf). */

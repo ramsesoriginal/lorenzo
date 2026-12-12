@@ -5894,7 +5894,7 @@ test('a Look chosen in its sheet sets how Read and print show the book, and Undo
     const sheet = page.getByRole('dialog', { name: 'Look' });
     await expect(sheet).toContainText('How Read and print show “One page book”');
     const looks = sheet.getByRole('radio');
-    await expect(looks).toHaveCount(4);
+    await expect(looks).toHaveCount(5);
     await expect(sheet.getByRole('radio', { name: /^Plain/ })).toBeChecked();
     await expect(sheet.getByRole('radio', { name: /^Plain/ })).toBeFocused();
     expect((await new AxeBuilder({ page }).include('.look-sheet').analyze()).violations).toEqual(
@@ -6198,6 +6198,94 @@ test('a Scene whose title is not shown reads as part of the text around it', asy
     await expect(article.getByRole('heading', { name: 'The crossing, quietly' })).toHaveCount(0);
     // Its place is still there for links and Contents to land on.
     await expect(page.locator(`[id="element-${quiet.id}"]`)).toHaveCount(1);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a newspaper piece takes a slot on the page, and the Newspaper look sets the pieces side by side', async ({
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const { page, context, tenant } = await world(browser);
+  try {
+    const text = await bookWith(page, tenant.id, ['Fire at the Mill', 'Weather', 'Notices']);
+    await railRow(page, 'Fire at the Mill').click();
+    await text.fill('The mill burned at dawn. The miller is safe.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    // A piece of the issue says where it sits on the page; Column until told otherwise.
+    const chip = page.locator('.work-meta').getByRole('button', { name: 'On the page: Column' });
+    await expect(chip).toBeVisible();
+    await chip.click();
+    const menu = page.getByRole('menu', { name: 'On the page' });
+    await expect(menu).toContainText('On the page (pieces flow in outline order)');
+    // The work is still in Plain: the menu says where slots show.
+    await expect(menu).toContainText('Slots show in the Newspaper look.');
+    await menu.getByText('Lead: two columns wide', { exact: true }).click();
+    const slot = page.locator('.slot-chip');
+    await expect(slot).toHaveText('On the page: Lead');
+    await expect(undoToast(page, 'On the page: Lead')).toBeVisible();
+    // Undo puts it back, here and on the server.
+    await undoToast(page, 'On the page: Lead').click();
+    await expect(slot).toHaveText('On the page: Column');
+    await slot.click();
+    await menu.getByText('Lead: two columns wide', { exact: true }).click();
+    await expect(slot).toHaveText('On the page: Lead');
+    await page.reload();
+    await expect(slot).toHaveText('On the page: Lead');
+    await railRow(page, 'Notices').click();
+    await page.locator('.slot-chip').click();
+    await menu.getByText('Box: one column, ruled round', { exact: true }).click();
+    await expect(page.locator('.slot-chip')).toHaveText('On the page: Box');
+
+    // The Newspaper look is the Edition's to choose.
+    await railRow(page, 'One page book').click();
+    await page.keyboard.press('ControlOrMeta+e');
+    await more(page, 'Look…');
+    const sheet = page.getByRole('dialog', { name: 'Look' });
+    await sheet.getByRole('radio', { name: /^Newspaper/ }).check();
+    await sheet.getByRole('button', { name: 'Use this look', exact: true }).click();
+    await expect(page.locator('.work')).toHaveAttribute('data-look', 'newspaper');
+    await expect(undoToast(page, 'Look: Newspaper')).toBeVisible();
+    // Read sets the pieces on the grid, in outline order, each in its slot.
+    const pieces = page.locator('article .np > .piece');
+    await expect(pieces).toHaveCount(3);
+    expect(
+      await pieces.evaluateAll((all) => all.map((p) => (p as HTMLElement).dataset.slot)),
+    ).toEqual(['lead', 'column', 'box']);
+    await expect(pieces.first().locator('h2')).toHaveText('Fire at the Mill');
+    await expect(pieces.first()).toContainText('The mill burned at dawn.');
+    const lead = await pieces.nth(0).boundingBox();
+    const next = await pieces.nth(1).boundingBox();
+    expect(lead && next && lead.width > next.width * 1.8).toBe(true);
+    expect(lead && next && Math.abs(lead.y - next.y) < 4).toBe(true);
+    expect(await pieces.nth(2).evaluate((p) => getComputedStyle(p).borderTopStyle)).toBe('solid');
+    expect(await new AxeBuilder({ page }).include('article').analyze()).toHaveProperty(
+      'violations',
+      [],
+    );
+    // In print the page keeps its three columns.
+    await page.emulateMedia({ media: 'print' });
+    const printedLead = await pieces.nth(0).boundingBox();
+    const printedNext = await pieces.nth(1).boundingBox();
+    expect(printedLead && printedNext && Math.abs(printedLead.y - printedNext.y) < 4).toBe(true);
+    expect(await pieces.nth(0).evaluate((p) => getComputedStyle(p).columnCount)).toBe('2');
+    await page.emulateMedia({ media: 'screen' });
+    // On a phone, one column.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const narrowLead = await pieces.nth(0).boundingBox();
+    const narrowNext = await pieces.nth(1).boundingBox();
+    expect(narrowLead && narrowNext && narrowNext.y > narrowLead.y + narrowLead.height - 1).toBe(
+      true,
+    );
+    await page.setViewportSize({ width: 1280, height: 900 });
+    // Undo of the look goes back to Write, as every Undo does; Read then sets the pieces one
+    // after another again.
+    await undoToast(page, 'Look: Newspaper').click();
+    await expect(page.locator('.work')).toHaveAttribute('data-look', 'plain');
+    await page.keyboard.press('ControlOrMeta+e');
+    await expect(page.locator('article.ls-content > h2')).toHaveCount(3);
+    await expect(page.locator('article .np')).toHaveCount(0);
   } finally {
     await context.close();
   }
