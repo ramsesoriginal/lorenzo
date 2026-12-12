@@ -9,7 +9,7 @@ import { outlineOf, writingAddress } from './composition';
 import { issueName, newIssueMessage, nextIssueName } from './issue-words';
 
 const libraries = createLibraryDirectory(client);
-const ARRIVAL = 'lorenzo.writing.new-issue';
+const ARRIVAL = 'lorenzo:writing:new-issue';
 
 /** Set the number of the Edition `id`, read first for its version; answers the number it has. */
 export async function setIssueNumber(tenant: string, id: string, number: number | null) {
