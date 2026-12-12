@@ -705,16 +705,15 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
     c.writing_biographies = {
         e for (e,) in await rows(WritingBiography.entity_id, where=WritingBiography.tenant_id == t)
     }
-    c.editions = dict(
-        await rows(Edition.entity_id, Edition.book_entity_id, where=Edition.tenant_id == t)
+    # One read for the Editions and their numbers (ADR 0545).
+    edition_rows = await rows(
+        Edition.entity_id,
+        Edition.book_entity_id,
+        Edition.issue_number,
+        where=Edition.tenant_id == t,
     )
-    c.edition_numbers = dict(
-        await rows(
-            Edition.entity_id,
-            Edition.issue_number,
-            where=(Edition.tenant_id == t) & Edition.issue_number.is_not(None),
-        )
-    )
+    c.editions = {e: book for e, book, _ in edition_rows}
+    c.edition_numbers = {e: number for e, _, number in edition_rows if number is not None}
     c.manuscript_redirects = {
         source: {"destination": destination, "payload": payload, "child": child}
         for source, destination, payload, child in await rows(

@@ -131,7 +131,7 @@ slots out.
 ## An issue's number and date
 
 An Edition is also an issue, with its own number and its own date in the world
-([ADR 0545](../../docs/adr/0545-an-edition-is-an-issue.md)). Its settings have a **This issue**
+([ADR 0545](../../docs/adr/0545-an-edition-has-its-own-number-and-in-world-date.md)). Its settings have a **This issue**
 section:
 
 - **Number:** saved as it changes, with Undo.
