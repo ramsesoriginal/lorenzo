@@ -533,7 +533,7 @@ async def test_a_release_at_five_thousand_libraries_costs_the_snapshot_and_not_t
         # 145: the reach of a protected repository (ADR 0434) adds a few fixed statements, and
         # each table a release reads (the feature tables, the grant tables, a work's look, the
         # verdicts and derivations of ADR 0549, a part's bylines of ADR 0564) one more.
-        assert len(seen) < 149, len(seen)
+        assert len(seen) < 150, len(seen)
         # And the time of it, which was 21 s: the machine this runs on is not the one that measured.
         assert elapsed < 10, elapsed
         assert await fanouts_of(repository) == [(5000, 0, False, "repository_published")]

@@ -1561,6 +1561,15 @@ class _Planner:
                         "look": look,
                     }
                 )
+        for source_id, slot in c.manuscript_slots.items():
+            if copies("entity", source_id):
+                self.rows["manuscript_slot"].append(
+                    {
+                        "entity_id": self.local["entity"][source_id],
+                        "tenant_id": tenant_id,
+                        "slot": slot,
+                    }
+                )
         for source_id, bylines in c.manuscript_bylines.items():
             if not copies("entity", source_id):
                 continue

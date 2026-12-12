@@ -133,6 +133,10 @@ def snapshots(
                     if content.manuscript_bylines.get(id)
                     else {}
                 ),
+                # Only when it isn't Column, likewise for ADR 0544.
+                **(
+                    {"slot": content.manuscript_slots[id]} if id in content.manuscript_slots else {}
+                ),
             },
             "passages": sorted(passages[id], key=lambda row: (row["position"], row["id"])),
         }

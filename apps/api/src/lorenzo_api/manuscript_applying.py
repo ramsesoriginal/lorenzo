@@ -35,6 +35,7 @@ from lorenzo_api.models import (
     ManuscriptPlacement,
     ManuscriptRedirect,
     ManuscriptRepositoryUpdate,
+    ManuscriptSlot,
     Payload,
     PayloadDescription,
     PayloadDocument,
@@ -212,6 +213,7 @@ async def apply(
         content.manuscript_contents.clear()
         content.manuscript_looks.clear()
         content.manuscript_bylines.clear()
+        content.manuscript_slots.clear()
         # Passages are written below too, with their places and without their readers.
         content.manuscript_passages.clear()
         manuscript_infos = {
@@ -325,6 +327,7 @@ async def apply(
             (ManuscriptContents, ManuscriptContents.entity_id),
             (ManuscriptLook, ManuscriptLook.entity_id),
             (ManuscriptByline, ManuscriptByline.entity_id),
+            (ManuscriptSlot, ManuscriptSlot.entity_id),
         ):
             await session.execute(
                 delete(edge_model).where(edge_model.tenant_id == tenant, column == entity_id)
@@ -620,6 +623,10 @@ async def apply(
         if structure.get("look"):
             session.add(
                 ManuscriptLook(entity_id=entity_id, tenant_id=tenant, look=structure["look"])
+            )
+        if structure.get("slot"):
+            session.add(
+                ManuscriptSlot(entity_id=entity_id, tenant_id=tenant, slot=structure["slot"])
             )
         for position, byline in enumerate(structure.get("bylines", [])):
             session.add(

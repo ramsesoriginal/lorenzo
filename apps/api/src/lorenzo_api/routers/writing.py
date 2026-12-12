@@ -3,7 +3,7 @@
 import hashlib
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, Header, Response
 from fastapi_pagination import Page
@@ -51,6 +51,7 @@ from lorenzo_api.models import (
     ManuscriptPassage,
     ManuscriptPlacement,
     ManuscriptRedirect,
+    ManuscriptSlot,
     Payload,
     PayloadDescription,
     PayloadDocument,
@@ -133,9 +134,12 @@ class WritingEntry(BaseModel):
     shows_title: bool = True
     # How Read and print show the work: an Edition's, or a Chapter's or Scene's that stands alone
     # (ADR 0553). A part inside a work is shown in its work's look, and says Plain here.
-    look: Literal["plain", "book", "tome", "scroll"] = "plain"
+    look: Literal["plain", "book", "tome", "scroll", "newspaper"] = "plain"
     # Who wrote it, in the world, in order, as far as the reader may see (ADR 0564).
     bylines: list[Byline] = []
+    # Where a part placed in an Edition sits on the Newspaper look's page; null for Column, and
+    # for a part that isn't placed directly in an Edition (ADR 0544).
+    slot: Literal["lead", "box", "full"] | None = None
     joined: bool = False
     joined_destination: JoinedDestination | None = None
     editions: list[ManuscriptSummary] = []
@@ -263,6 +267,16 @@ def passage_versions(passages: list[Passage]) -> list[object]:
     ]
 
 
+async def slot_of(
+    session: SessionDep, id: uuid.UUID, placement: ManuscriptPlacement | None
+) -> Literal["lead", "box", "full"] | None:
+    """A part's slot, if it is placed directly in an Edition; otherwise it has none (ADR 0544)."""
+    if placement is None or await session.get(Edition, placement.parent_entity_id) is None:
+        return None
+    row = await session.get(ManuscriptSlot, id)
+    return cast(Literal["lead", "box", "full"], row.slot) if row else None
+
+
 async def result(
     session: SessionDep, tenant_id: uuid.UUID, id: uuid.UUID, user: CurrentUser, response: Response
 ) -> WritingEntry:
@@ -310,6 +324,7 @@ async def result(
     visible = set(names)
     look_row = await session.get(ManuscriptLook, id)
     look = look_row.look if look_row else "plain"
+    slot = await slot_of(session, id, placement)
     source_id = telling.scene_entity_id if telling and telling.uses_scene_manuscript else id
     if source_id in visible:
         info, payloads = await manuscript_payloads(session, tenant_id, source_id)
@@ -444,6 +459,7 @@ async def result(
         uses_scene_manuscript=bool(telling and telling.uses_scene_manuscript),
         shows_title=telling.shows_title if telling else True,
         look=look,
+        slot=slot,
         bylines=seen(own_bylines, names),
         parent_id=placement.parent_entity_id
         if placement and placement.parent_entity_id in visible
@@ -756,6 +772,10 @@ async def duplicate_edition(
         if look:
             # A duplicated Edition keeps its look (ADR 0553).
             session.add(ManuscriptLook(entity_id=target, tenant_id=tenant_id, look=look.look))
+        kept = await session.get(ManuscriptSlot, source_id)
+        if kept:
+            # A copied piece keeps its place on the page (ADR 0544).
+            session.add(ManuscriptSlot(entity_id=target, tenant_id=tenant_id, slot=kept.slot))
         numbering = await session.get(ManuscriptNumbering, source_id)
         if numbering:
             session.add(
@@ -961,7 +981,7 @@ async def change_title(
 
 
 class Look(BaseModel):
-    look: Literal["plain", "book", "tome", "scroll"]
+    look: Literal["plain", "book", "tome", "scroll", "newspaper"]
 
 
 @router.put("/entries/{id}/look")
@@ -986,6 +1006,9 @@ async def change_look(
         raise InvalidKindRequestError(
             detail="Choose the look of an Edition, or of a Chapter or Scene that stands alone."
         )
+    if body.look == "newspaper" and kind != "edition":
+        # The Newspaper look lays out an Edition's pieces; a part on its own has none (ADR 0544).
+        raise InvalidKindRequestError(detail="The Newspaper look is for an Edition.")
     current = await result(session, tenant_id, id, user, response)
     if if_match is None:
         raise EventOrderPreconditionRequiredError(detail="Read the work before changing its look.")
@@ -1000,6 +1023,50 @@ async def change_look(
     )
     if body.look != "plain":
         session.add(ManuscriptLook(entity_id=id, tenant_id=tenant_id, look=body.look))
+    row.updated_at = datetime.now(UTC)
+    row.updated_by = user.id
+    await session.commit()
+    await set_tenant_rls_context(session, tenant_id)
+    return await result(session, tenant_id, id, user, response)
+
+
+class Slot(BaseModel):
+    slot: Literal["lead", "column", "box", "full"]
+
+
+@router.put("/entries/{id}/slot")
+async def change_slot(
+    tenant_id: uuid.UUID,
+    id: uuid.UUID,
+    body: Slot,
+    response: Response,
+    session: SessionDep,
+    user: CurrentUser,
+    if_match: Annotated[str | None, Header()] = None,
+) -> WritingEntry:
+    """Where a part placed in an Edition sits on the Newspaper look's page (ADR 0544). Column
+    removes the setting."""
+    await author(session, tenant_id, user)
+    row = await entry(session, tenant_id, id, user, lock=True)
+    placed = await session.get(ManuscriptPlacement, id)
+    if placed is None or await session.get(Edition, placed.parent_entity_id) is None:
+        raise InvalidKindRequestError(
+            detail="A slot is a place on an issue's page: place this part in an Edition first."
+        )
+    current = await result(session, tenant_id, id, user, response)
+    if if_match is None:
+        raise EventOrderPreconditionRequiredError(detail="Read the part before changing its slot.")
+    if if_match != current.version:
+        raise PreconditionFailedError(detail="This part changed. Read it again.")
+    if (current.slot or "column") == body.slot:
+        return current
+    await session.execute(
+        delete(ManuscriptSlot).where(
+            ManuscriptSlot.tenant_id == tenant_id, ManuscriptSlot.entity_id == id
+        )
+    )
+    if body.slot != "column":
+        session.add(ManuscriptSlot(entity_id=id, tenant_id=tenant_id, slot=body.slot))
     row.updated_at = datetime.now(UTC)
     row.updated_by = user.id
     await session.commit()

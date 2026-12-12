@@ -6,7 +6,7 @@ import io
 import json
 import uuid
 import zipfile
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from fastapi import Response
 from pydantic import BaseModel, Field
@@ -22,10 +22,12 @@ from lorenzo_api.manuscript_bylines import Byline, visible_bylines
 from lorenzo_api.manuscript_contents import contents_tree, visible_contents
 from lorenzo_api.manuscript_passages import PASSAGE
 from lorenzo_api.models import (
+    Edition,
     Entity,
     Information,
     ManuscriptContents,
     ManuscriptNumbering,
+    ManuscriptSlot,
     Payload,
     PayloadDescription,
     PayloadPicture,
@@ -89,6 +91,8 @@ class ExportEntry(BaseModel):
     passages: list[ExportPassage] = Field(default_factory=list)
     # Who wrote the part, in the world, as far as the exporter can see (ADR 0564).
     bylines: list[Byline] = Field(default_factory=list)
+    # Its place on the page, when it is placed directly in an Edition (ADR 0544).
+    slot: Literal["lead", "box", "full"] | None = None
 
 
 class ExportSnapshot(BaseModel):
@@ -143,6 +147,7 @@ async def ordinary_entries(
                 joined=view.joined,
                 joined_destination=view.joined_destination,
                 bylines=view.bylines,
+                slot=view.slot,
             )
         if payload is None:
             for element in reversed(loaded[id].elements):
@@ -222,6 +227,30 @@ async def review_entries(
     numbers = await projection(session, tenant, root, reachable, placements)
     presentation, contents = await contents_tree(session, tenant, root, reachable, placements)
     signed = await visible_bylines(session, tenant, user.id, reachable)
+    # A slot counts only on a part placed directly in an Edition (ADR 0544).
+    in_edition = set(
+        await session.scalars(
+            select(Edition.entity_id).where(
+                Edition.tenant_id == tenant,
+                Edition.entity_id.in_({link.parent_entity_id for link in placements}),
+            )
+        )
+    )
+    slots = {
+        row.entity_id: row.slot
+        for row in await session.scalars(
+            select(ManuscriptSlot).where(
+                ManuscriptSlot.tenant_id == tenant,
+                ManuscriptSlot.entity_id.in_(
+                    [
+                        link.child_entity_id
+                        for link in placements
+                        if link.parent_entity_id in in_edition
+                    ]
+                ),
+            )
+        )
+    }
     entries = []
     for item in rows:
         elements: list[Element] = []
@@ -252,6 +281,9 @@ async def review_entries(
                 shows_title=item.id not in untitled,
                 number=numbers.get(item.id),
                 bylines=signed.get(item.id, []),
+                slot=cast(Literal["lead", "box", "full"], slots[item.id])
+                if item.id in slots
+                else None,
                 contents=[row.model_dump(mode="json") for row in selected_contents]
                 if selected_contents is not None
                 else None,

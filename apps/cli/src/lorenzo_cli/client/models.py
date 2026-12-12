@@ -1374,6 +1374,12 @@ class EventSummary(BaseModel):
     participants: list[str] | None = Field(None, title="Participants")
 
 
+class Slot(StrEnum):
+    lead = "lead"
+    box = "box"
+    full = "full"
+
+
 class ExportPassageReaders(BaseModel):
     everyone: bool = Field(..., title="Everyone")
     entries: list[UUID] | None = Field(None, title="Entries")
@@ -2092,6 +2098,7 @@ class Look1(StrEnum):
     book = "book"
     tome = "tome"
     scroll = "scroll"
+    newspaper = "newspaper"
 
 
 class Look(BaseModel):
@@ -4095,6 +4102,17 @@ class SignedPart(BaseModel):
     path: list[PathStep] | None = Field([], title="Path", validate_default=True)
 
 
+class Slot3(StrEnum):
+    lead = "lead"
+    column = "column"
+    box = "box"
+    full = "full"
+
+
+class Slot2(BaseModel):
+    slot: Slot3 = Field(..., title="Slot")
+
+
 class Layout(StrEnum):
     circle = "circle"
     radial = "radial"
@@ -4838,6 +4856,13 @@ class Look2(StrEnum):
     book = "book"
     tome = "tome"
     scroll = "scroll"
+    newspaper = "newspaper"
+
+
+class Slot4(StrEnum):
+    lead = "lead"
+    box = "box"
+    full = "full"
 
 
 class WritingEntry(BaseModel):
@@ -4853,6 +4878,7 @@ class WritingEntry(BaseModel):
     shows_title: bool | None = Field(True, title="Shows Title")
     look: Look2 | None = Field("plain", title="Look")
     bylines: list[Byline] | None = Field([], title="Bylines", validate_default=True)
+    slot: Slot4 | None = Field(None, title="Slot")
     joined: bool | None = Field(False, title="Joined")
     joined_destination: JoinedDestination | None = None
     editions: list[ManuscriptSummary] | None = Field([], title="Editions", validate_default=True)
@@ -5764,6 +5790,7 @@ class OutlineEntryTexts(BaseModel):
     version: str = Field(..., title="Version")
     texts: list[OutlineText] = Field(..., title="Texts")
     bylines: list[Byline] | None = Field([], title="Bylines", validate_default=True)
+    slot: Slot | None = Field(None, title="Slot")
 
 
 class OutlineTextsPage(BaseModel):
@@ -6709,6 +6736,7 @@ class ExportEntry(BaseModel):
     contents: list[dict[str, Any]] | None = Field(None, title="Contents")
     passages: list[ExportPassage] | None = Field(None, title="Passages")
     bylines: list[Byline] | None = Field(None, title="Bylines")
+    slot: Slot | None = Field(None, title="Slot")
 
 
 class ExportSnapshot(BaseModel):

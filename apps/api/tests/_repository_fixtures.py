@@ -82,6 +82,7 @@ from lorenzo_api.models import (
     ManuscriptPassage,
     ManuscriptPlacement,
     ManuscriptRedirect,
+    ManuscriptSlot,
     Map,
     MapLayer,
     MapPlacement,
@@ -861,6 +862,8 @@ async def seed_every_content_table(
             ),
         ]
     )
+    # The chapter is placed in the edition below, so its slot counts (ADR 0544).
+    session.add(ManuscriptSlot(entity_id=chapter.id, tenant_id=tenant_id, slot="lead"))
     await session.flush()
     session.add(
         ManuscriptPlacement(

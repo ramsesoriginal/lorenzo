@@ -7,7 +7,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from lorenzo_api.db import Base, TenantFk, same_tenant_fk
 
 # The looks a work can have besides Plain, which is the absence of a row.
-LOOKS = ("book", "tome", "scroll")
+LOOKS = ("book", "tome", "scroll", "newspaper")
 
 
 class ManuscriptLook(Base):

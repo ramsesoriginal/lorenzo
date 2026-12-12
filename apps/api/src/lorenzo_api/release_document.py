@@ -49,7 +49,7 @@ from lorenzo_api.repository_content import (
 )
 from lorenzo_api.roles import DEFINITION_ROLES, GROUP_ROLES
 
-FORMAT = 57
+FORMAT = 58
 _DEFINITION_ROLES = frozenset(DEFINITION_ROLES)
 _GROUP_ROLES = frozenset(GROUP_ROLES)
 
@@ -686,6 +686,7 @@ _CONTENT = _dataclass(
                 )
             )
         ),
+        "manuscript_slots": _id_map(_PLAIN),
         "carrier_coverage": _id_map(
             _record(
                 {
@@ -1087,6 +1088,11 @@ def _read_v56(document: Document, files: Mapping[str, bytes]) -> Content:
 
 
 def _read_v57(document: Document, files: Mapping[str, bytes]) -> Content:
+    # Before format 58 every newspaper piece was a Column (ADR 0544).
+    return _read_v58({**document, "manuscript_slots": {}}, files)
+
+
+def _read_v58(document: Document, files: Mapping[str, bytes]) -> Content:
     content: Content = _CONTENT.decode(document, dict(files))
     return content
 
@@ -1151,6 +1157,7 @@ READERS: dict[int, Callable[[Document, Mapping[str, bytes]], Content]] = {
     55: _read_v55,
     56: _read_v56,
     57: _read_v57,
+    58: _read_v58,
 }
 
 
