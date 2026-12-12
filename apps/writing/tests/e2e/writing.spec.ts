@@ -6192,3 +6192,102 @@ test('a Scene whose title is not shown reads as part of the text around it', asy
     await context.close();
   }
 });
+
+test('a part says who wrote it, in the world, from a chip under its title, and Read says so', async ({
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const { page, context, tenant, owner } = await world(browser);
+  try {
+    await ok(
+      owner.POST('/tenants/{tenant_id}/entities', {
+        params: { path: { tenant_id: tenant.id } },
+        body: { name: 'Orlea Vint', slug: 'orlea-vint', kinds: ['being'], parents: [] },
+      }),
+    );
+    const text = await bookWith(page, tenant.id, ['North', 'South']);
+    await railRow(page, 'North').click();
+    await text.fill('North road. North ford.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    // No byline yet: the chip says how to add one.
+    const chip = page.locator('.work-meta').getByRole('button', { name: 'Add a byline' });
+    await expect(chip).toBeVisible();
+    await chip.click();
+    const menu = page.getByRole('menu', { name: 'Byline' });
+    await expect(menu).toContainText('Who wrote it, in the world');
+    await menu.getByText('Find an entry…', { exact: true }).click();
+    const picker = page.getByRole('dialog', { name: 'Who wrote it, in the world' });
+    await picker.getByRole('searchbox').fill('Orlea');
+    await picker.getByRole('button', { name: /Orlea Vint/ }).click();
+    const signed = page.locator('.byline-chip');
+    await expect(signed).toHaveText('by Orlea Vint');
+    await expect(undoToast(page, 'Byline: Orlea Vint')).toBeVisible();
+    // A name that is no entry.
+    await signed.click();
+    await menu.getByText('Type a name…', { exact: true }).click();
+    const named = page.getByRole('dialog', { name: 'A name that is no entry' });
+    await named.getByRole('textbox', { name: 'Name' }).fill('  A friend   of the paper ');
+    await named.getByRole('button', { name: 'Add byline' }).click();
+    await expect(signed).toHaveText('by Orlea Vint and A friend of the paper');
+    // In order, and moved; Undo moves it back, here and on the server.
+    await signed.click();
+    await menu.getByText('Move “A friend of the paper” up', { exact: true }).click();
+    await expect(signed).toHaveText('by A friend of the paper and Orlea Vint');
+    await undoToast(page, 'Moved “A friend of the paper” up').click();
+    await expect(signed).toHaveText('by Orlea Vint and A friend of the paper');
+    await page.reload();
+    await expect(signed).toHaveText('by Orlea Vint and A friend of the paper');
+    // Another part of the work offers the entries its bylines name first.
+    await railRow(page, 'South').click();
+    await expect(page.locator('.byline-chip')).toHaveText('Add a byline');
+    await page.locator('.byline-chip').click();
+    await menu.getByText('Orlea Vint', { exact: true }).click();
+    await expect(page.locator('.byline-chip')).toHaveText('by Orlea Vint');
+    // Read sets them under each part's title, in the look's way.
+    await railRow(page, 'One page book').click();
+    await page.keyboard.press('ControlOrMeta+e');
+    const article = page.locator('article');
+    const lines = article.locator('.read-byline');
+    await expect(lines).toHaveText(['by Orlea Vint and A friend of the paper', 'by Orlea Vint']);
+    expect(await lines.first().evaluate((p) => getComputedStyle(p).fontStyle)).toBe('italic');
+    expect(await new AxeBuilder({ page }).include('article').analyze()).toHaveProperty(
+      'violations',
+      [],
+    );
+    // An entry's name opens its card, which lists what it wrote.
+    await lines.first().getByRole('button', { name: 'Orlea Vint' }).click();
+    const card = page.getByRole('dialog', { name: 'Orlea Vint' });
+    const wrote = card.getByRole('list', { name: 'Wrote' });
+    await expect(wrote.getByRole('listitem')).toHaveCount(2);
+    await expect(wrote).toContainText('North in One page book');
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    // Tome: small capitals, centred, and the chapter's first letter is still dropped.
+    await more(page, 'Look…');
+    const sheet = page.getByRole('dialog', { name: 'Look' });
+    await sheet.getByRole('radio', { name: /^Tome/ }).check();
+    await sheet.getByRole('button', { name: 'Use this look', exact: true }).click();
+    await expect(page.locator('.work')).toHaveAttribute('data-look', 'tome');
+    expect(await lines.first().evaluate((p) => getComputedStyle(p).textAlign)).toBe('center');
+    expect(
+      await article
+        .locator('h2 + .read-byline + section > p')
+        .first()
+        .evaluate((p) => getComputedStyle(p, '::first-letter').float),
+    ).toBe('left');
+    // In print, too, with the rail open beside it on screen.
+    await page.emulateMedia({ media: 'print' });
+    await expect(lines.first()).toBeVisible();
+    expect(await article.evaluate((a) => a.getBoundingClientRect().width)).toBeGreaterThan(300);
+    await page.emulateMedia({ media: 'screen' });
+    // No byline takes them all away.
+    await page.keyboard.press('ControlOrMeta+e');
+    await railRow(page, 'North').click();
+    await page.locator('.byline-chip').click();
+    await menu.getByText('No byline', { exact: true }).click();
+    await expect(page.locator('.byline-chip')).toHaveText('Add a byline');
+    await expect(undoToast(page, 'No byline')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});

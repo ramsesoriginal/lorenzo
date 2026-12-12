@@ -30,6 +30,7 @@ import {
   undoSplit,
 } from './blocks';
 import { renameEntry } from './book';
+import { bylineChip, CARRIES_BYLINES } from './bylines';
 import {
   compositionScreen,
   editorOf,
@@ -692,6 +693,23 @@ async function manuscript(
   if (number) meta.append(element('span', number), element('span', '·'), metaWords);
   else meta.append(metaWords);
   meta.lastElementChild?.previousElementSibling?.setAttribute('aria-hidden', 'true');
+  // And who wrote it, in the world: a chip that opens the Byline menu (ADR 0564).
+  const partOutline = telling ? await outlineOf(tenant, telling.id) : writingEntry;
+  if (CARRIES_BYLINES.has(partOutline.kind)) {
+    const dot = element('span', '·');
+    dot.setAttribute('aria-hidden', 'true');
+    meta.append(
+      dot,
+      bylineChip({
+        tenant,
+        part,
+        work: partOutline.path[0]?.id ?? part,
+        bylines: partOutline.bylines,
+        done: (title, undo) => page.done(title, undo),
+        failed: (text) => shell?.toast({ kind: 'error', title: text }),
+      }),
+    );
+  }
   // A telling written in its Scene's text says so under its title (the prototype's shared line).
   const shared = element('p', '', 'work-shared');
   if (telling) {

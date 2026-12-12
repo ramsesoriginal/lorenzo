@@ -78,6 +78,21 @@ needs the API to answer for them (S10). Export, composition
 updates and the repository comparison are dialogs. What each part still lacks is tracked in issues;
 the state of each slice is in the ADR.
 
+## Bylines
+
+A Scene told in a work, a Chapter, or a Scene, Chapter or Carrier that stands alone can say who
+wrote it in the world ([ADR 0564](../../docs/adr/0564-a-part-says-who-wrote-it.md)). The chip under
+its title, "Add a byline" or "by Orlea Vint", opens the Byline menu:
+
+- the entries the work's bylines already name, then **Find an entry…**;
+- **Type a name…** for a name that is no entry;
+- the bylines in use, each with Remove and Move up or down;
+- **No byline**.
+
+Each change can be undone. Read and print set the bylines under the part's title, as its look
+styles them. An entry's name opens its card, which lists under "Wrote" every part it signed that
+the reader can see. A reader who can't read an entry sees nothing of that byline.
+
 ## Moving writing
 
 **Move to another book…**, in a row's menu of the outline, finds an Edition or Chapter by title, chooses a position,
