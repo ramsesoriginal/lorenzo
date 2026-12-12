@@ -3675,6 +3675,13 @@ async def forget_copy(
                 SceneTelling.tenant_id == t, SceneTelling.entity_id.in_(entities)
             )
         )
+        # A byline naming a purged entry is on a purged part (refused above otherwise). It goes
+        # first: the entry it names may be deleted before the part it is on (ADR 0564).
+        await session.execute(
+            delete(ManuscriptByline).where(
+                ManuscriptByline.tenant_id == t, ManuscriptByline.named_entity_id.in_(entities)
+            )
+        )
         await session.execute(
             delete(Edition).where(Edition.tenant_id == t, Edition.entity_id.in_(entities))
         )
