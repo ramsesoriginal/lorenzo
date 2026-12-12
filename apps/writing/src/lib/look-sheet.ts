@@ -3,7 +3,8 @@
 import { closeDialog, fadeOnDismiss, openDialog } from '@lorenzo/app-shell';
 import { client, unwrap } from './api';
 
-export type Look = 'plain' | 'book' | 'tome' | 'scroll';
+// Newspaper is an Edition's only (ADR 0544); the Look sheet offers it from N2.
+export type Look = 'plain' | 'book' | 'tome' | 'scroll' | 'newspaper';
 
 /** Each look, with the one sentence the Look sheet says about it. */
 export const LOOKS: readonly { value: Look; label: string; line: string }[] = [

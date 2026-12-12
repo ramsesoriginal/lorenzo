@@ -129,7 +129,7 @@ def test_version_one_is_read_as_it_was_written() -> None:
 
     assert differences(full_content(), rd.decode(golden, _files(), format=1)) == []
     # V3 adds calendars; V1 and V2 remain readable unchanged.
-    assert rd.FORMAT == 57
+    assert rd.FORMAT == 58
     nothing = dict.fromkeys(("dice_count", "dice_sides", "dice_drop_mode", "dice_drop_count"))
     assert rd.encode(full_content())[0] == {
         **golden,
@@ -192,6 +192,7 @@ def test_version_one_is_read_as_it_was_written() -> None:
         "manuscript_contents": {},
         "manuscript_looks": {},
         "manuscript_bylines": {},
+        "manuscript_slots": {},
         "tellings": {},
         "writing_biographies": [],
         "scene_facts": [],
@@ -1021,3 +1022,17 @@ def test_bylines_format_and_previous_reader() -> None:
     )
     old = {k: v for k, v in document.items() if k != "manuscript_bylines"}
     assert rd.decode(old, files, format=56).manuscript_bylines == {}
+
+
+def test_slots_format_and_previous_reader() -> None:
+    """Format 58 carries each piece's slot on an issue's page (ADR 0544); before it, every piece
+    was a Column."""
+    content = Content(tenant_id=uuid.uuid4())
+    content.manuscript_slots[uuid.uuid4()] = "lead"
+    content.manuscript_slots[uuid.uuid4()] = "box"
+    document, files = rd.encode(content)
+    assert rd.decode(rd.loads(rd.dumps(document)), files).manuscript_slots == (
+        content.manuscript_slots
+    )
+    old = {k: v for k, v in document.items() if k != "manuscript_slots"}
+    assert rd.decode(old, files, format=57).manuscript_slots == {}

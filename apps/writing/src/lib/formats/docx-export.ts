@@ -455,6 +455,7 @@ const LOOK_FONTS: Record<Look, { headings: string; document: string }> = {
   book: { headings: 'Georgia', document: 'Georgia' },
   tome: { headings: 'Georgia', document: 'Georgia' },
   scroll: { headings: 'Georgia', document: 'Courier New' },
+  newspaper: { headings: 'Georgia', document: 'Georgia' },
 };
 
 const BORDER = (sides: string[]) =>

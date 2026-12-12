@@ -93,6 +93,7 @@ from lorenzo_api.models import (
     ManuscriptPassage,
     ManuscriptPlacement,
     ManuscriptRedirect,
+    ManuscriptSlot,
     Map,
     MapLayer,
     MapPlacement,
@@ -393,6 +394,8 @@ class Content:
     # part -> its bylines in order, each {"entity": the entry it names, "name": a typed name},
     # one of the two set (ADR 0564).
     manuscript_bylines: dict[uuid.UUID, list[dict[str, Any]]] = field(default_factory=dict)
+    # Each newspaper piece's slot that isn't Column (ADR 0544).
+    manuscript_slots: dict[uuid.UUID, str] = field(default_factory=dict)
     carrier_coverage: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     editions: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
     manuscript_redirects: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
@@ -751,6 +754,11 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
         order_by=(ManuscriptByline.entity_id, ManuscriptByline.position),
     ):
         c.manuscript_bylines.setdefault(part, []).append({"entity": named, "name": typed})
+    c.manuscript_slots = dict(
+        await rows(
+            ManuscriptSlot.entity_id, ManuscriptSlot.slot, where=ManuscriptSlot.tenant_id == t
+        )
+    )
     c.manuscript_numbering = dict(
         (row.entity_id, row.settings)
         for row in await session.scalars(
