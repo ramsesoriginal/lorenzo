@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.3.0](https://github.com/ramsesoriginal/lorenzo/compare/account-hub-v1.2.0...account-hub-v1.3.0) (2026-12-12)
+
+
+### Features
+
+* **account-hub:** a campaign's Players and Links are real tables ([c2638d0](https://github.com/ramsesoriginal/lorenzo/commit/c2638d0368a657fae189f4061c9cb293b591b40e))
+* **account-hub:** a campaign's Players and Links are real tables ([4c51ee4](https://github.com/ramsesoriginal/lorenzo/commit/4c51ee404586855c8c98665ce74a475bb43be1dc))
+* **account-hub:** library cards count people, campaigns, repositories and updates ([8015caf](https://github.com/ramsesoriginal/lorenzo/commit/8015caf1e3d685d9160940e62b1afd07deff53a0))
+* **account-hub:** New campaign is a dialog, and a campaign's parts are one scroll (UI-H H6b) ([2d05937](https://github.com/ramsesoriginal/lorenzo/commit/2d059373012ac0930b38398edecc29702204d7f7))
+
 ## [1.2.0](https://github.com/ramsesoriginal/lorenzo/compare/account-hub-v1.1.0...account-hub-v1.2.0) (2026-10-29)
 
 

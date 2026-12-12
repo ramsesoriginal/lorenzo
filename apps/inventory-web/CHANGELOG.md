@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.3.0](https://github.com/ramsesoriginal/lorenzo/compare/inventory-web-v1.2.0...inventory-web-v1.3.0) (2026-12-12)
+
+
+### Features
+
+* **account-hub:** a campaign's Players and Links are real tables ([c2638d0](https://github.com/ramsesoriginal/lorenzo/commit/c2638d0368a657fae189f4061c9cb293b591b40e))
+* **account-hub:** library cards count people, campaigns, repositories and updates ([8015caf](https://github.com/ramsesoriginal/lorenzo/commit/8015caf1e3d685d9160940e62b1afd07deff53a0))
+* **inventory-web:** a player sets their character's confidence where they read a note (ADR 0548) ([709f29b](https://github.com/ramsesoriginal/lorenzo/commit/709f29bc05c6e8dd10beb2c58b4017ed1195b8ce))
+* **inventory-web:** kind and certainty in the note editor (RFC 0029) ([636a410](https://github.com/ramsesoriginal/lorenzo/commit/636a410e60d6b0b283a11e6209c00db666138f43))
+* **inventory-web:** verdicts and retellings in the Kind and certainty section ([98f5e6e](https://github.com/ramsesoriginal/lorenzo/commit/98f5e6e04591878951eec0196e4ea8e1e83e412c))
+* **social:** verdicts and retellings in the Kind and certainty section ([3d3ee3c](https://github.com/ramsesoriginal/lorenzo/commit/3d3ee3cca5ed4f4b2791ce77f6b15cad64b556f9))
+
+
+### Bug Fixes
+
+* **inventory-web:** a reader's characters come from the cached /me seats on the item page ([836a0e7](https://github.com/ramsesoriginal/lorenzo/commit/836a0e7bde5a6b925ea98987f11855e8c8555c75))
+* **web-auth:** the remembered library can be imported without the sign-in SDK ([f0884db](https://github.com/ramsesoriginal/lorenzo/commit/f0884db5155741e4f00a808c248d214efeea627b))
+* **web-auth:** the remembered library has its own entry, without the sign-in SDK ([0ac91eb](https://github.com/ramsesoriginal/lorenzo/commit/0ac91eb22a2f0e4030040ac5aa919bb46dc697bc))
+
 ## [1.2.0](https://github.com/ramsesoriginal/lorenzo/compare/inventory-web-v1.1.0...inventory-web-v1.2.0) (2026-10-29)
 
 

@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.2.0](https://github.com/ramsesoriginal/lorenzo/compare/cli-v0.1.0...cli-v0.2.0) (2026-12-12)
+
+
+### Features
+
+* **account-hub:** a campaign's Players and Links are real tables ([c2638d0](https://github.com/ramsesoriginal/lorenzo/commit/c2638d0368a657fae189f4061c9cb293b591b40e))
+* **account-hub:** library cards count people, campaigns, repositories and updates ([8015caf](https://github.com/ramsesoriginal/lorenzo/commit/8015caf1e3d685d9160940e62b1afd07deff53a0))
+* **api:** a knower's confidence ([ec4e92b](https://github.com/ramsesoriginal/lorenzo/commit/ec4e92baf595a4b65e2dc3bdf10ad4d09220f1c9))
+* **api:** a library says which relationship type means membership (ADR 0533) ([2dd7ce4](https://github.com/ramsesoriginal/lorenzo/commit/2dd7ce43e41ed70ffb3b9e7c879772c45622875a))
+* **api:** a look kept on each Edition (ADR 0553 L1) ([bd69719](https://github.com/ramsesoriginal/lorenzo/commit/bd697196e459c809078a12581ef5e3e30a0654a5))
+* **api:** a Session names its starting period, so Home reads none per row (ADR 0534) ([e7b76da](https://github.com/ramsesoriginal/lorenzo/commit/e7b76dafee4bd35651c1a9757cc4f401025e3e6d))
+* **api:** a structural undo refuses only when its own text changed ([bdf42ab](https://github.com/ramsesoriginal/lorenzo/commit/bdf42abce35e448246bee9a2472f65da6c187f5a)), closes [#1466](https://github.com/ramsesoriginal/lorenzo/issues/1466)
+* **api:** a tenant-wide information list and epistemic filters ([35a87d9](https://github.com/ramsesoriginal/lorenzo/commit/35a87d92c5e538ad671c2cd50569b07f9c336f71))
+* **api:** an entry read says the way up to its work ([a278adf](https://github.com/ramsesoriginal/lorenzo/commit/a278adffe6e5628eac5a3b6ebce082839384e2a3))
+* **api:** information can say what kind of claim it is ([5b505e1](https://github.com/ramsesoriginal/lorenzo/commit/5b505e1c88b77ba2a7225ede06c33f449b943a7d))
+* **api:** make a restricted passage and return it to the text (ADR 0546 R2) ([f88e669](https://github.com/ramsesoriginal/lorenzo/commit/f88e66988f847cd01d53fe2ae77be98ed2386b95))
+* **api:** repository updates carry restricted passages (ADR 0546) ([57147b4](https://github.com/ramsesoriginal/lorenzo/commit/57147b440849182cb1a7ec8ecdcc0f31aee294ff))
+* **api:** restricted passages in the model (ADR 0546 R1) ([b58a34a](https://github.com/ramsesoriginal/lorenzo/commit/b58a34a327a6e9c1d7d981003dedd8ef7f707321))
+* **api:** verdicts and derivations between information rows ([d223f6e](https://github.com/ramsesoriginal/lorenzo/commit/d223f6e2888d3b9dda03723e09f221d6d543caa6))
+* **cli:** lorenzo information, for kinds, confidence, verdicts and filters (RFC 0029) ([888f67a](https://github.com/ramsesoriginal/lorenzo/commit/888f67a9c7d1e0b2a4a3077b433df6c6382c36d6))
+* **sessions:** a Scene's page says where it is told in Writing ([6f90049](https://github.com/ramsesoriginal/lorenzo/commit/6f900494bf250b2e3a45960f01c950fbb7936963))
+* **social:** verdicts and retellings in the Kind and certainty section ([3d3ee3c](https://github.com/ramsesoriginal/lorenzo/commit/3d3ee3cca5ed4f4b2791ce77f6b15cad64b556f9))
+* **writing:** Home with Write a book, Continue first, and Shared with you below ([09145b7](https://github.com/ramsesoriginal/lorenzo/commit/09145b782e7b1527bceebc129834723deb732939))
+* **writing:** named styles and looks in Word and Markdown, out and in ([b273144](https://github.com/ramsesoriginal/lorenzo/commit/b27314486370bb221b30cd2c795a32ccefedea8d))
+* **writing:** Share in the head names and chooses the work's readers (ADR 0546 R3) ([7241692](https://github.com/ramsesoriginal/lorenzo/commit/72416924646eac53c80a7b448eec5dfd2fa8abca))
+* **writing:** use a Scene again where it is wanted, with the text chosen (ADR 0552 N4) ([f5b2a7b](https://github.com/ramsesoriginal/lorenzo/commit/f5b2a7b4838974bd457779aac36c799efaf3589b))
+* **writing:** Who can see this… makes passages and draws them in place (ADR 0546 R4) ([0fb6274](https://github.com/ramsesoriginal/lorenzo/commit/0fb62743c007e561973f1bb4b7aabc1da89aef5f))
+
+
+### Bug Fixes
+
+* **cli:** the knower op takes the optional confidence body ([53a5895](https://github.com/ramsesoriginal/lorenzo/commit/53a58956bc980f4b1be9c40fe0ee603d3425b056))
+
 ## 0.1.0 (2026-10-29)
 
 

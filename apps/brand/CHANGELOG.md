@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.3.0](https://github.com/ramsesoriginal/lorenzo/compare/brand-v1.2.0...brand-v1.3.0) (2026-12-12)
+
+
+### Features
+
+* **account-hub:** a campaign's Players and Links are real tables ([c2638d0](https://github.com/ramsesoriginal/lorenzo/commit/c2638d0368a657fae189f4061c9cb293b591b40e))
+* **app-shell:** status bar parts can be buttons ([5b1af8c](https://github.com/ramsesoriginal/lorenzo/commit/5b1af8c62c7930bc45f97f8ae7fc32ad4dab2457)), closes [#1467](https://github.com/ramsesoriginal/lorenzo/issues/1467)
+* **page-dom:** empty, loading and failed states follow ADR 0413 and D24 (UI-H H8) ([58bba45](https://github.com/ramsesoriginal/lorenzo/commit/58bba4575ef95a49cfdcefbe51244ab5c62177ab))
+* **writing:** Home with Write a book, Continue first, and Shared with you below ([09145b7](https://github.com/ramsesoriginal/lorenzo/commit/09145b782e7b1527bceebc129834723deb732939))
+
 ## [1.2.0](https://github.com/ramsesoriginal/lorenzo/compare/brand-v1.1.0...brand-v1.2.0) (2026-10-29)
 
 

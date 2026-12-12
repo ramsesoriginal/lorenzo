@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.1.0](https://github.com/ramsesoriginal/lorenzo/compare/read-cache-v1.0.0...read-cache-v1.1.0) (2026-12-12)
+
+
+### Features
+
+* **account-hub:** a campaign's Players and Links are real tables ([c2638d0](https://github.com/ramsesoriginal/lorenzo/commit/c2638d0368a657fae189f4061c9cb293b591b40e))
+* **read-cache:** retry failed reads by themselves and say so ([a700924](https://github.com/ramsesoriginal/lorenzo/commit/a700924ebc227f8a5a1cffb2346126d04ad5637f))
+
+
+### Bug Fixes
+
+* **social:** web controls above the status bar, standings not squeezed, a refused read no longer fails others ([e151c38](https://github.com/ramsesoriginal/lorenzo/commit/e151c3872223f33fb514fa37651db76f77ba937b))
+* **social:** web controls, standings layout, and refused reads ([249d8b3](https://github.com/ramsesoriginal/lorenzo/commit/249d8b35869af746ffa60086fcd07899e9aad796))
+
 ## 1.0.0 (2026-10-29)
 
 
