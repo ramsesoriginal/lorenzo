@@ -588,6 +588,67 @@
   margin: 0 0 var(--space-5);
 }
 
+/* Who wrote the part, in the world (ADR 0564): a quiet chip in the meta line that opens the
+   Byline menu, "by Orlea Vint" or "Add a byline". */
+.byline-chip {
+  min-block-size: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+
+.byline-chip[data-empty="true"] {
+  color: var(--text-tertiary);
+}
+
+.byline-chip:hover {
+  color: var(--text-primary);
+}
+
+/* In Read and print, a line under the part's title; an entry's name opens its card. Plain and
+   Scroll set it in italic, in the meta type; Book and Tome in small capitals, centred. */
+.read-byline {
+  margin: calc(var(--space-2) * -1) 0 var(--space-4);
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  font-style: italic;
+}
+
+.byline-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+
+.work[data-mode="read"]:is([data-look="book"], [data-look="tome"]) .read-byline {
+  font-style: normal;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.06em;
+  text-align: center;
+}
+
+/* What an entry wrote, on its card. */
+.entry-dialog-wrote h3 {
+  margin: var(--space-2) 0 0;
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+}
+
+.entry-dialog-wrote ul {
+  max-height: 10rem;
+  overflow: auto;
+}
+
 .work-title:focus {
   outline: none;
 }
@@ -1564,6 +1625,12 @@ details.card > summary {
     display: none;
   }
 
+  /* The rail is not printed, so the page takes the whole width: left in the rail's column, a
+     Tome page, sized by its container, would print nothing. */
+  .work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .work-body,
   .work-body .ls-content {
     color: var(--brand-ink);
@@ -1576,6 +1643,10 @@ details.card > summary {
 
   .work-body .ls-content :is(h2, h3) {
     break-after: avoid-page;
+  }
+
+  .read-byline .byline-name {
+    text-decoration: none;
   }
 }
 
@@ -1651,7 +1722,12 @@ details.card > summary {
 
 .work[data-mode="read"]:is([data-look="book"], [data-look="tome"])
   :where(article.ls-content)
-  > :is(section:first-child, h2 + section)
+  > :is(
+    section:first-child,
+    h2 + section,
+    .read-byline:first-child + section,
+    h2 + .read-byline + section
+  )
   > p:first-of-type::first-letter {
   float: left;
   margin: 0.08em 0.08em 0 0;

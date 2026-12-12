@@ -12,8 +12,9 @@ import {
 import { createDescriptions, type Renderer } from '@lorenzo/entity-parts';
 import { createCardCache } from '@lorenzo/entry-preview';
 import { client, unwrap } from './api';
+import { writingAddress } from './composition';
 import { API_BASE_URL } from './config';
-import { cardOpenFor, closeEntryDialog, showEntryDialog } from './entry-dialog';
+import { cardOpenFor, closeEntryDialog, showEntryDialog, type WrotePart } from './entry-dialog';
 import { appFor, countMentions, pageFor, slugOf } from './mention-links';
 import { readWorkTexts } from './work-texts';
 
@@ -106,6 +107,24 @@ async function countIn(tenant: string, work: string, slug: string | null) {
     : null;
 }
 
+/** The parts whose bylines name the entry `id`, as far as the reader can see (ADR 0564). */
+async function wroteBy(tenant: string, id: string): Promise<WrotePart[] | null> {
+  try {
+    const parts = await unwrap(
+      await client.GET('/tenants/{tenant_id}/writing/bylines/{entity_id}', {
+        params: { path: { tenant_id: tenant, entity_id: id } },
+      }),
+    );
+    return parts.map((part) => ({
+      name: part.name,
+      href: writingAddress(tenant, part.id),
+      work: part.path[0]?.name ?? null,
+    }));
+  } catch {
+    return null;
+  }
+}
+
 /** Open the card of the name `element`; a name whose entry cannot be read opens none. */
 async function openCard(element: Element, takeFocus: boolean) {
   const target = targetOf(element);
@@ -121,6 +140,7 @@ async function openCard(element: Element, takeFocus: boolean) {
       page:
         page && app ? { href: fill(page, { tenant: target.tenant, id: target.id }), app } : null,
       count: countIn(target.tenant, workNow, target.slug),
+      wrote: wroteBy(target.tenant, target.id),
     },
     takeFocus,
   );
@@ -149,6 +169,7 @@ export async function openEntryCard(
       card,
       page: page && app ? { href: fill(page, { tenant, id }), app } : null,
       count: countIn(tenant, workNow, card.slug ?? null),
+      wrote: wroteBy(tenant, id),
     },
     takeFocus,
     returnTo,

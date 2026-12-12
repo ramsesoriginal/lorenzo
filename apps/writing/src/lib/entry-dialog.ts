@@ -16,7 +16,12 @@ export type EntryDialogContent = {
   page: { href: string; app: string } | null;
   /** How many times the work names it, when that can be counted. */
   count: Promise<number | null>;
+  /** The parts whose bylines name it, with the work each is in (ADR 0564), when they can be read. */
+  wrote?: Promise<WrotePart[] | null>;
 };
+
+/** A part an entry wrote, in the world: its name, where it opens, and the work it is in. */
+export type WrotePart = { name: string; href: string; work: string | null };
 
 export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = '') => {
   const node = document.createElement(tag);
@@ -175,6 +180,10 @@ export function showEntryDialog(
   const count = el('p', '', 'entry-dialog-count');
   count.hidden = true;
 
+  // What it wrote, in the world, once it is read: how a writer finds every piece it signed.
+  const wrote = el('section', '', 'entry-dialog-wrote');
+  wrote.hidden = true;
+
   const actions = el('div', '', 'entry-dialog-actions');
   if (content.page) {
     const go = el('a', '', 'btn btn-secondary');
@@ -183,13 +192,32 @@ export function showEntryDialog(
     actions.append(go);
   }
   actions.append(closeButton());
-  box.append(kind, heading, lines, count, actions);
+  box.append(kind, heading, lines, count, wrote, actions);
   showCard(anchor, box, { takeFocus, returnTo });
 
   void content.count.then((n) => {
     if (open?.box !== box || n === null) return;
     count.textContent = namedTimes(n);
     count.hidden = false;
+    placeCard(box, anchor);
+  });
+  void content.wrote?.then((parts) => {
+    if (open?.box !== box || !parts?.length) return;
+    const title = el('h3', 'Wrote');
+    title.id = `${heading.id}-wrote`;
+    const list = el('ul');
+    list.setAttribute('aria-labelledby', title.id);
+    for (const part of parts) {
+      const item = el('li');
+      const go = el('a', part.name);
+      go.href = part.href;
+      item.append(go);
+      if (part.work && part.work !== part.name)
+        item.append(el('span', ` in ${part.work}`, 'caption'));
+      list.append(item);
+    }
+    wrote.replaceChildren(title, list);
+    wrote.hidden = false;
     placeCard(box, anchor);
   });
 }

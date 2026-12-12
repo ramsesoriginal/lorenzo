@@ -1,4 +1,5 @@
 import { client, LorenzoApiError, loadFile, unwrap } from './api';
+import { bylineLine } from './bylines';
 import { carrierOutline } from './carriers';
 import { compositionReview } from './composition-review';
 import { type Contents, contentsNavigation, contentsOf } from './contents';
@@ -146,6 +147,8 @@ export async function compositionScreen(
   const passages: HTMLElement[] = [];
   const article = node('article');
   article.className = 'ls-content';
+  // A part read on its own says who wrote it at its start, under the page's title (ADR 0564).
+  if (current.bylines.length) article.append(bylineLine(tenant, current.bylines));
   host.append(article);
   // Iterative, depth-first assembly; every entry and bundle is authorized by the API.
   const tasks: (
@@ -186,6 +189,8 @@ export async function compositionScreen(
           // How deep the part is below the work: a part below a part is set smaller.
           if (task.depth) heading.dataset.depth = String(task.depth);
           article.append(heading);
+          // Who wrote it, in the world, under its title, or at its start when that isn't shown.
+          if (outline.bylines.length) article.append(bylineLine(tenant, outline.bylines));
         }
         if (outline.joined) {
           if (outline.joined_destination) {
