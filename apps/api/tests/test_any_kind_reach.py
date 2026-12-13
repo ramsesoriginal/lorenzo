@@ -31,6 +31,7 @@ from lorenzo_api.models import (
     MembershipRole,
     Player,
     StatValueType,
+    StoryEvent,
     Tenant,
     User,
 )
@@ -251,3 +252,30 @@ async def test_a_hidden_being_is_not_listed_among_its_groups_members(
             assert (str(spy) in ids) is sees
     finally:
         await cleanup([tenant_id], [gm, outside])
+
+
+async def test_a_fact_or_event_marker_does_not_widen_an_event_managers_reach_to_a_being() -> None:
+    """The Fact and Event markers follow the same rule as the Location marker: on an entry that is
+    also a being or an item they add nothing to an event manager's reach."""
+    async with admin_session_factory() as session:
+        tenant = Tenant()
+        gm = User(authgear_subject_id=f"authgear|reach-{uuid.uuid4()}")
+        session.add_all([tenant, gm])
+        await session.flush()
+        tenant_id, gm_id = tenant.id, gm.id
+        session.add(Membership(tenant_id=tenant_id, user_id=gm_id, role=MembershipRole.AUTHOR))
+        rumour = await _entry(session, tenant_id, "Rumour", Fact)
+        battle = await _entry(session, tenant_id, "Battle", StoryEvent)
+        witness = await _entry(session, tenant_id, "Witness", Being, Fact)
+        omen = await _entry(session, tenant_id, "Omen", Item, StoryEvent)
+        await session.commit()
+
+        vis = await resolve_information_visibility(session, user_id=gm_id, tenant_id=tenant_id)
+        assert rumour in vis.gm_reachable_entity_ids
+        assert battle in vis.gm_reachable_entity_ids
+        assert witness not in vis.gm_reachable_entity_ids
+        assert omen not in vis.gm_reachable_entity_ids
+
+        await session.delete(await session.get_one(Tenant, tenant_id))
+        await session.delete(await session.get_one(User, gm_id))
+        await session.commit()

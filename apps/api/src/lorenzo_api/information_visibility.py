@@ -612,11 +612,13 @@ async def resolve_information_visibility(
     if event_manager:
         from lorenzo_api.models import Being, Clock, ItemInstance
 
-        # Clocks and Locations are authored world content in the library GMs' reach, as Facts
-        # and Events are (ADR 0330). What a Location is part of, and what is at it, never
-        # widens this set. On an entry that is also a being or an item, these markers add
-        # nothing: it keeps only the reach its physical side gives (ADR 0562).
+        # Facts, Events, Clocks and Locations are authored world content in the library GMs'
+        # reach (ADR 0330). What a Location is part of, and what is at it, never widens this set.
+        # On an entry that is also a being or an item, these markers add nothing: it keeps only
+        # the reach its physical side gives (ADR 0562).
         world = union_all(
+            select(Fact.entity_id).where(Fact.tenant_id == tenant_id),
+            select(StoryEvent.entity_id).where(StoryEvent.tenant_id == tenant_id),
             select(Clock.entity_id).where(Clock.tenant_id == tenant_id),
             select(Location.entity_id).where(Location.tenant_id == tenant_id),
             select(Map.entity_id).where(Map.tenant_id == tenant_id),
@@ -629,7 +631,7 @@ async def resolve_information_visibility(
             select(Item.entity_id).where(Item.tenant_id == tenant_id),
             select(ItemInstance.entity_id).where(ItemInstance.tenant_id == tenant_id),
         )
-        gm_reachable_ids |= event_fact_ids | frozenset(
+        gm_reachable_ids |= frozenset(
             await session.scalars(
                 select(world.c.entity_id).where(world.c.entity_id.not_in(physical))
             )
