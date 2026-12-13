@@ -4,14 +4,17 @@ and a reader outside a physical entry's audience sees neither it, nor what it ho
 share of what its container weighs."""
 
 import uuid
+from datetime import UTC, datetime
 
 from _admin_db import admin_session_factory
 from _fake_jwks import FakeJwksServer
 from _repository_actors import Actor, cleanup, make_actor
 from conftest import delete_tenant, make_being, make_campaign, make_tenant
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from test_api_computed_stats import _sheet
+from test_api_giving_contents import _make_pack, _tear_down
 
 from lorenzo_api.information_visibility import resolve_information_visibility
 from lorenzo_api.models import (
@@ -19,9 +22,11 @@ from lorenzo_api.models import (
     Containment,
     Entity,
     EntityAudience,
+    EntityChange,
     EntityKnowledge,
     EntityPrototype,
     EntityStat,
+    EntityStatChange,
     Fact,
     GroupMember,
     Item,
@@ -29,6 +34,7 @@ from lorenzo_api.models import (
     Location,
     Membership,
     MembershipRole,
+    Ownership,
     Player,
     StatValueType,
     StoryEvent,
@@ -279,3 +285,101 @@ async def test_a_fact_or_event_marker_does_not_widen_an_event_managers_reach_to_
         await session.delete(await session.get_one(Tenant, tenant_id))
         await session.delete(await session.get_one(User, gm_id))
         await session.commit()
+
+
+# --- ADR 0561, the reads beside the entry routes ----------------------------------------------
+
+
+async def test_a_hidden_entry_has_no_stat_changes_for_a_reader_outside_its_audience(
+    raw_client: AsyncClient, fake_jwks_server: FakeJwksServer
+) -> None:
+    gm, inside, outside, tenant_id, ids = await _hidden_pouch(raw_client, fake_jwks_server)
+    try:
+        async with admin_session_factory() as session:
+            weight = await session.scalar(
+                select(EntityStat.stat_definition_id).where(EntityStat.entity_id == ids["pouch"])
+            )
+            assert weight is not None
+            session.add(
+                EntityStatChange(
+                    tenant_id=tenant_id,
+                    entity_id=ids["pouch"],
+                    stat_definition_id=weight,
+                    old_value=1,
+                    new_value=2,
+                    actor_id=gm.user_id,
+                )
+            )
+            await session.commit()
+        url = f"/tenants/{tenant_id}/entities/{ids['pouch']}/stat-changes"
+        for reader, sees in ((gm, True), (inside, True), (outside, False)):
+            changes = await reader.get(url)
+            assert changes.status_code == (200 if sees else 404), changes.text
+    finally:
+        await cleanup([tenant_id], [gm, inside, outside])
+
+
+async def _hide(tenant_id: uuid.UUID, entity_id: uuid.UUID) -> None:
+    async with admin_session_factory() as session:
+        session.add(Fact(entity_id=entity_id, tenant_id=tenant_id))
+        session.add(EntityAudience(entity_id=entity_id, tenant_id=tenant_id, is_public=False))
+        await session.commit()
+
+
+async def test_giving_contents_leaves_out_what_the_giver_may_not_see(
+    client: AsyncClient, test_user_id: uuid.UUID
+) -> None:
+    """The Belt pouch is a fact nobody was told: Alice gives everything in her Backpack, and the
+    pouch, its Coin and its Gem are neither given nor named."""
+    pack = await _make_pack(test_user_id)
+    t, ids = pack.tenant_id, pack.ids
+    try:
+        await _hide(t, ids["pouch"])
+        given = await client.post(
+            f"/tenants/{t}/item-instances/{ids['backpack']}/give-contents",
+            json={"owner_character_id": str(ids["pia"]), "recursive": True},
+        )
+        assert given.status_code == 200, given.text
+        titles = {content["title"] for content in given.json()}
+        assert "Rope" in titles
+        assert titles.isdisjoint({"Belt pouch", "Coin", "Gem"}), titles
+        async with admin_session_factory() as session:
+            coin_owner = await session.scalar(
+                select(Ownership.owner_character_id).where(Ownership.owned_entity_id == ids["coin"])
+            )
+        assert coin_owner == ids["alice"]
+    finally:
+        await _tear_down(pack)
+
+
+async def test_my_changes_leave_out_an_entry_i_may_not_see(
+    client: AsyncClient, test_user_id: uuid.UUID
+) -> None:
+    pack = await _make_pack(test_user_id)
+    t, ids = pack.tenant_id, pack.ids
+    try:
+        await _hide(t, ids["pouch"])
+        async with admin_session_factory() as session:
+            for name in ("rope", "pouch"):
+                session.add(
+                    EntityChange(
+                        tenant_id=t,
+                        user_id=test_user_id,
+                        character_entity_id=ids["alice"],
+                        entity_id=ids[name],
+                        kind="received",
+                        entity_name=name.title(),
+                        detail=None,
+                        actor_user_id=None,
+                        actor_visible=False,
+                        occurred_at=datetime.now(tz=UTC),
+                    )
+                )
+            await session.commit()
+        changes = await client.get("/me/changes", params={"size": 100})
+        assert changes.status_code == 200, changes.text
+        named = {row["entity_id"] for row in changes.json()["items"]}
+        assert str(ids["rope"]) in named
+        assert str(ids["pouch"]) not in named
+    finally:
+        await _tear_down(pack)

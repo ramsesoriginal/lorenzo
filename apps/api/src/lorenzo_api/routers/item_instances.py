@@ -2731,7 +2731,12 @@ async def _give_contents(
     changes are returned rather than recorded, so bulk-assign can record
     them after it has given the container too.
     """
-    descendants = recursive_descendants_cte(frozenset({container_id}), tenant_id)
+    # What the giver may not see is neither given nor named, nor walked through: its contents are
+    # hidden with it (ADR 0561).
+    visibility = await resolve_information_visibility(session, user_id=user.id, tenant_id=tenant_id)
+    descendants = recursive_descendants_cte(
+        frozenset({container_id}), tenant_id, excluded=visibility.audience_hidden
+    )
     paths: dict[uuid.UUID, list[uuid.UUID]] = {
         child: list(path)
         for child, path in await session.execute(
@@ -2757,6 +2762,7 @@ async def _give_contents(
             await session.execute(
                 select(VItemInstance)
                 .where(VItemInstance.entity_id.in_(inside), VItemInstance.tenant_id == tenant_id)
+                .where(_visible_instance(visibility))
                 .options(*eager_load_options(VItemInstance.entity))
             )
         )
