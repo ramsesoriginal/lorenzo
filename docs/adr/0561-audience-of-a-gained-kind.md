@@ -20,4 +20,7 @@ gains one of them, and what a restricted entry that is also physical shows to th
 ## Consequences
 
 - A container's aggregates differ by reader when it holds a hidden entry; a reader cannot infer a hidden entry from them.
-- The item and item-instance routes apply the entry audience gate like every other entry read.
+- The item and item-instance routes apply the entry audience gate like every other entry read. So do the change
+  feed, giving a container's contents and a stat history.
+- Capacity checks still count a hidden entry's weight: a container cannot hold more than it physically can.
+- A visible entry inside a hidden container stays directly openable; its own audience decides.
