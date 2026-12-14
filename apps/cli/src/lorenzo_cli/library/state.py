@@ -56,6 +56,11 @@ class LibraryState:
     grant_rules: list[GrantRuleOut] = field(default_factory=list)
     # A feature's prerequisites, read only for the features asked for.
     prerequisites: dict[UUID, list[Comparison]] = field(default_factory=dict)
+    # Each kind's own data by entry and kind, the document's fields with ids where it has slugs;
+    # read only for the entries asked for.
+    kind_data: dict[UUID, dict[str, dict[str, Any]]] = field(default_factory=dict)
+    # What an export left out, and why.
+    notes: list[str] = field(default_factory=list)
 
     def system_of(self, group: StatGroupOut) -> SystemOut | None:
         return next((s for s in self.systems.values() if s.id == group.system_id), None)
@@ -166,3 +171,67 @@ def read_prerequisites(client: LorenzoClient, state: LibraryState, feature_ids: 
             path={"tenant_id": state.tenant.id, "feature_id": feature_id},
         ).value
         state.prerequisites[feature_id] = [comparison_from_api(p) for p in found.prerequisites]
+
+
+def _kind_data(client: LorenzoClient, tenant: UUID, entry_id: UUID, kind: str) -> dict[str, Any]:
+    """One kind's own data, as the document names it: None values left out, ids for slugs."""
+    path = {"tenant_id": tenant}
+    if kind == "map":
+        return {"system": client.call(ops.GET_MAP, path={**path, "map_id": entry_id}).value.system}
+    if kind in ("connection", "relationship"):
+        if kind == "connection":
+            ends: Any = client.call(
+                ops.GET_CONNECTION, path={**path, "connection_id": entry_id}
+            ).value
+        else:
+            ends = client.call(
+                ops.GET_RELATIONSHIP, path={**path, "relationship_id": entry_id}
+            ).value
+        return {"end_a": ends.end_a.id, "end_b": ends.end_b.id, "one_way": ends.one_way}
+    if kind == "calendar":
+        found = client.call(ops.GET_CALENDAR, path={**path, "entity_id": entry_id}).value
+        return {"definition": found.definition.model_dump(mode="json", exclude_none=True)}
+    if kind == "calendar_period":
+        page = client.call(
+            ops.LIST_CALENDAR_PERIODS, path=path, query={"id": [str(entry_id)]}
+        ).value
+        period = page.items[0]
+        return {
+            "calendar": period.calendar_entity_id,
+            "year": period.year,
+            "segment": period.segment,
+            "day": period.day,
+            "parent_period": period.parent_entity_id,
+        }
+    if kind == "observance":
+        held = client.call(ops.GET_OBSERVANCE, path={**path, "entity_id": entry_id}).value
+        return {
+            "calendar": held.calendar_entity_id,
+            "rule": held.rule.model_dump(mode="json", exclude_none=True),
+        }
+    if kind in ("edition", "scene_telling"):
+        written = client.call(ops.READ_WRITING_ENTRY, path={**path, "id": entry_id}).value
+        if kind == "edition":
+            # An entry that is a Book too reads as its own Book: its Edition's Book is not there.
+            book = written.book_id if written.book_id != entry_id else None
+            return {"book": book}
+        return {"scene": written.scene_id}
+    if kind == "social_web":
+        web = client.call(ops.GET_SOCIAL_WEB, path={**path, "web_id": entry_id}).value
+        return {"layout": str(getattr(web.layout, "value", web.layout))}
+    # A Scene appearance's Scene has no read of its own yet (ADR 0563).
+    return {}
+
+
+def read_kind_data(client: LorenzoClient, state: LibraryState, entry_ids: set[UUID]) -> None:
+    """The own data of each kind of these entries that has some, one request a kind."""
+    from lorenzo_cli.library.document import KIND_DATA
+
+    for entry_id in sorted(entry_ids):
+        entry = state.entries[entry_id]
+        for kind in entry.kinds:
+            if kind in KIND_DATA and kind not in state.kind_data.get(entry_id, {}):
+                data = _kind_data(client, state.tenant.id, entry_id, kind)
+                state.kind_data.setdefault(entry_id, {})[kind] = {
+                    k: v for k, v in data.items() if v is not None
+                }

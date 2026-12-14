@@ -67,3 +67,26 @@ Formula notation (RFC 0016), unit conversion, documents in another format, a mer
 - A description is created when an entry has none; one whose text differs is reported, not rewritten.
 - A library is read with the entry export (ADR 0262) in pages of 500. Writes to one row run in turn, different rows four at a
   time: two values written to one entry at once both add its stat group, and the API refuses the second.
+
+## Addendum (2026-12-14): format 2, every kind and its data
+
+Decided with the maintainer in [RFC 0059](../rfcs/0059-any-kind-on-any-entry.md)'s client sweep ([ADR 0557](0557-any-kind-on-any-entry.md)):
+a document carries every kind an entry has, never only some of them and never `item` in place of the rest.
+
+- **`format = 2`** adds every kind but play to `kinds`, kept in the API's order ([ADR 0563](0563-scene-appearances-publish-and-kinds-in-responses.md)),
+  and the data of each kind that rests on something, in a table on the entry named as the kind: `map` `system`;
+  `connection` and `relationship` `end_a`, `end_b`, `one_way`; `calendar` `definition`; `calendar_period` `calendar`, `year`,
+  `segment`, `day`, `parent_period`; `observance` `calendar`, `rule`; `edition` `book`; `scene_telling` and `scene_appearance`
+  `scene`; `social_web` `layout`. The fields are the API's; an entry is named by its slug where the API takes its id (`calendar`
+  for `calendar_id`). A kind without its table, or a table without its kind, is refused.
+- **Format 1 reads as before**; any other kind, or any kind table, needs format 2. An export writes 1 when nothing in it needs 2.
+- **Play is not library content**: a Session, an inventory item, a Character and a Feature instance are never in a document. An
+  export leaves them out, and an entry that is only play is skipped with a notice.
+- **`apply`** makes an entry one level after the new entries its parents and kinds name. Where kinds lead back to an entry (two
+  Connections, each the end of the other), the last kind on the way is left out of its `POST /entities` and added through
+  `PUT /entities/{id}/kinds/{kind}` once every entry exists. A kind added to an entry the library already has is still a note, not
+  a write.
+- **`export`** reads each kind's data from the kind's own read (a Map, Connection, Relationship, Calendar, Observance and Social web
+  by id, a calendar period from the period list, an Edition's Book and a Scene telling's Scene from the writing entry). A kind whose
+  data cannot be read is left out with a notice: today a Scene appearance's Scene, which no read returns, and the Edition of an entry
+  that is its own Book too, which the writing read shows as the Book.

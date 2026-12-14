@@ -60,7 +60,7 @@ def test_a_small_system_reads() -> None:
         (("min = 0", 'min = 0\nrole = "hp"'), "no system"),
         (("max = 20", "max = -1"), "min is above max"),
         (('slug = "ds"\nname', 'slug = "Ds"\nname'), "slug"),
-        (("format = 1", "format = 2"), "format"),
+        (("format = 1", "format = 3"), "format"),
         (('[[entry]]\nslug = "ds-hunter"', '[[entry]]\nslug = "ds-root"'), "more than one entry"),
         (("[[group]]", "[[group]]\nunknown = 1"), "unknown"),
     ],
@@ -95,7 +95,7 @@ def test_an_entry_keeps_every_kind_in_the_api_order() -> None:
     """RFC 0059: an entry may hold any set of kinds; a document keeps every kind it can carry, as an
     ordered set in the API's order, whatever order the file says them in."""
     doc = parse(
-        SMALL.replace(
+        SMALL.replace("format = 1", "format = 2").replace(
             'name = "Hunter"',
             'name = "Hunter"\nkinds = ["scene", "being", "fact", "item", "being"]',
         )
@@ -106,5 +106,5 @@ def test_an_entry_keeps_every_kind_in_the_api_order() -> None:
 
 
 def test_a_kind_that_needs_data_of_its_own_is_refused() -> None:
-    with pytest.raises(DocumentError, match="kinds"):
+    with pytest.raises(DocumentError, match="map needs its data"):
         parse(SMALL.replace('name = "Hunter"', 'name = "Hunter"\nkinds = ["item", "map"]'))

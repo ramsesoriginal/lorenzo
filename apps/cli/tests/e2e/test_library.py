@@ -158,3 +158,132 @@ def test_the_schema_needs_no_login(stack: Stack, tmp_path: Path) -> None:
     assert json.loads(schema.stdout)["title"] == "Lorenzo library document"
     plan = json.loads(run_cli(stack, "", tmp_path, "schema", "output", "plan").stdout)
     assert "actions" in plan["properties"]
+
+
+WORLD = """
+format = 2
+name = "w"
+
+[system]
+slug = "w"
+name = "World"
+root = "w-root"
+
+[[entry]]
+slug = "w-root"
+name = "World"
+
+[[entry]]
+slug = "w-harbor"
+name = "Harbor"
+kinds = ["item", "location", "map"]
+parents = ["w-root"]
+map = { system = { format = "lorenzo.map-system/1", kind = "plane", extent = [0, 0, 1000, 800] } }
+
+[[entry]]
+slug = "w-gate"
+name = "Gate"
+kinds = ["location"]
+parents = ["w-root"]
+
+[[entry]]
+slug = "w-road"
+name = "Road"
+kinds = ["connection"]
+parents = ["w-root"]
+connection = { end_a = "w-harbor", end_b = "w-gate", one_way = true }
+
+[[entry]]
+slug = "w-ferry"
+name = "Ferry"
+kinds = ["connection"]
+parents = ["w-root"]
+connection = { end_a = "w-harbor", end_b = "w-ferry-back" }
+
+[[entry]]
+slug = "w-ferry-back"
+name = "Ferry back"
+kinds = ["connection"]
+parents = ["w-root"]
+connection = { end_a = "w-ferry", end_b = "w-gate" }
+
+[[entry]]
+slug = "w-reckoning"
+name = "Reckoning"
+kinds = ["calendar"]
+parents = ["w-root"]
+
+[entry.calendar.definition]
+format = "lorenzo.calendar/1"
+segments = [{ key = "first", name = "First", days = 27 }]
+
+[[entry]]
+slug = "w-year-1"
+name = "Year 1"
+kinds = ["calendar_period"]
+parents = ["w-root"]
+calendar_period = { calendar = "w-reckoning", year = 1 }
+
+[[entry]]
+slug = "w-first-1"
+name = "First, 1"
+kinds = ["calendar_period"]
+parents = ["w-root"]
+calendar_period = { calendar = "w-reckoning", year = 1, segment = "first", parent_period = "w-year-1" }
+
+[[entry]]
+slug = "w-saga"
+name = "Saga"
+kinds = ["book"]
+parents = ["w-root"]
+
+[[entry]]
+slug = "w-saga-first"
+name = "Saga, first edition"
+kinds = ["edition"]
+parents = ["w-root"]
+edition = { book = "w-saga" }
+
+[[entry]]
+slug = "w-everything"
+name = "Everything"
+parents = ["w-harbor", "w-gate", "w-road", "w-ferry", "w-ferry-back", "w-reckoning", "w-year-1", "w-first-1", "w-saga", "w-saga-first"]
+"""
+
+
+def test_every_kind_and_its_data_go_in_and_come_back_out(stack: Stack, tmp_path: Path) -> None:
+    """RFC 0059: format 2 carries each kind's own data; ends and periods rest on entries made
+    first, and the ferries, each the end of the other, get their kind once both exist."""
+    token = stack.creator_token("library-kinds")
+    tenant = make_tenant(stack, token)
+    path = tmp_path / "w.toml"
+    path.write_text(WORLD, encoding="utf-8")
+
+    def cli(*args: str):  # noqa: ANN202
+        return run_cli(stack, token, tmp_path, *args)
+
+    applied = cli("apply", str(path), "-t", tenant, "--yes", "--json")
+    assert applied.exit_code == 0, applied.output
+    assert json.loads(applied.stdout)["result"]["failed"] == []
+
+    exported = cli("export", "w", "-t", tenant)
+    assert exported.exit_code == 0, exported.output
+    back = {e["slug"]: e for e in tomllib.loads(exported.stdout)["entry"]}
+    sent = {e["slug"]: e for e in tomllib.loads(WORLD)["entry"]}
+    assert tomllib.loads(exported.stdout)["format"] == 2
+    for slug, entry in sent.items():
+        if slug == "w-everything":
+            continue  # a leaf, not vocabulary
+        assert back[slug].get("kinds", ["item"]) == entry.get("kinds", ["item"]), slug
+        for kind in ("connection", "calendar_period", "edition"):
+            if kind in entry:
+                assert (
+                    back[slug][kind] == {"one_way": False, **entry[kind]}
+                    or back[slug][kind] == entry[kind]
+                ), slug
+    assert back["w-harbor"]["map"]["system"]["kind"] == "plane"
+    assert back["w-reckoning"]["calendar"]["definition"]["segments"][0]["key"] == "first"
+
+    (tmp_path / "back.toml").write_text(exported.stdout, encoding="utf-8")
+    again = cli("plan", str(tmp_path / "back.toml"), "-t", tenant)
+    assert again.exit_code == 0, again.output

@@ -9,7 +9,7 @@ from __future__ import annotations
 import tomllib
 from collections import Counter
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from pydantic import (
     BaseModel,
@@ -20,7 +20,7 @@ from pydantic import (
     model_validator,
 )
 
-FORMAT = 1
+FORMAT = 2
 SYSTEM_SLUG = r"^[a-z][a-z0-9]{0,31}$"
 ENTRY_SLUG = r"^[A-Za-z0-9][A-Za-z0-9_-]*$"
 DOCUMENT_NAME = r"^[a-z0-9][a-z0-9-]*$"
@@ -41,34 +41,35 @@ StatRole = Literal[
     "is_container",
 ]
 GroupRole = Literal["physical", "economic", "destroyable", "damaging", "tags"]
-# The kinds a document can give an entry: those that need no data of their own (RFC 0059, ADR 0557),
-# in the API's order. An entry's kinds are an ordered set in this order (ADR 0563).
-ENTRY_KINDS: tuple[str, ...] = (
-    "item",
-    "being",
-    "fact",
-    "clock",
-    "event",
-    "book",
-    "carrier",
-    "chapter",
-    "scene",
-    "location",
-    "feature",
-)
+# Every kind a document can give an entry, in the API's order: an entry's kinds are an ordered set
+# in this order (RFC 0059, ADR 0557, ADR 0563). Play (a Session, an inventory item, a Character, a
+# Feature instance) is not library content and is never in a document.
 EntryKind = Literal[
     "item",
     "being",
     "fact",
+    "calendar",
     "clock",
+    "calendar_period",
     "event",
+    "observance",
     "book",
     "carrier",
+    "edition",
     "chapter",
+    "scene_telling",
     "scene",
+    "scene_appearance",
     "location",
+    "map",
+    "connection",
+    "relationship",
+    "social_web",
     "feature",
 ]
+ENTRY_KINDS: tuple[str, ...] = get_args(EntryKind)
+# Format 1 knew only these; every other kind, and every kind's data, needs format 2.
+FORMAT_1_KINDS = frozenset({"item", "being", "fact", "event", "feature"})
 Value = bool | int | float | str
 
 
@@ -121,6 +122,70 @@ def _item() -> list[EntryKind]:
     return ["item"]
 
 
+# A kind's own data, under the kind's name on the entry: the fields the API takes, an entry named by
+# its slug, in this or another document, where the API takes its id (`calendar` for `calendar_id`).
+class MapData(_Row):
+    system: dict[str, Any] = Field(description="The Map's system, as the API takes it.")
+
+
+class EndsData(_Row):
+    end_a: str = Field(pattern=ENTRY_SLUG, max_length=100)
+    end_b: str = Field(pattern=ENTRY_SLUG, max_length=100)
+    one_way: bool = Field(False, description="True: it runs from end_a to end_b.")
+
+
+class CalendarData(_Row):
+    definition: dict[str, Any] = Field(description="Months, weeks, festivals, moons.")
+
+
+class PeriodData(_Row):
+    calendar: str = Field(pattern=ENTRY_SLUG, max_length=100)
+    year: int
+    segment: str | None = None
+    day: int | None = None
+    parent_period: str | None = Field(
+        None, pattern=ENTRY_SLUG, max_length=100, description="The year of a month, month of a day."
+    )
+
+
+class ObservanceData(_Row):
+    calendar: str = Field(pattern=ENTRY_SLUG, max_length=100)
+    rule: dict[str, Any] = Field(description="When it recurs, as the API takes it.")
+
+
+class EditionData(_Row):
+    book: str = Field(pattern=ENTRY_SLUG, max_length=100)
+
+
+class SceneData(_Row):
+    scene: str = Field(pattern=ENTRY_SLUG, max_length=100)
+
+
+class SocialWebData(_Row):
+    layout: str = Field(min_length=1)
+
+
+# The kinds that need data, and the entry field that holds it (named as the kind).
+KIND_DATA: dict[str, type[_Row]] = {
+    "map": MapData,
+    "connection": EndsData,
+    "relationship": EndsData,
+    "calendar": CalendarData,
+    "calendar_period": PeriodData,
+    "observance": ObservanceData,
+    "edition": EditionData,
+    "scene_telling": SceneData,
+    "scene_appearance": SceneData,
+    "social_web": SocialWebData,
+}
+
+
+def references(data: _Row) -> list[str]:
+    """The slugs of the entries a kind's data names."""
+    names = ("end_a", "end_b", "calendar", "parent_period", "book", "scene")
+    return [v for n in names if isinstance(v := getattr(data, n, None), str)]
+
+
 class EntryRow(_Row):
     slug: str = Field(pattern=ENTRY_SLUG, max_length=100)
     name: str = Field(min_length=1)
@@ -136,10 +201,37 @@ class EntryRow(_Row):
         None, description="A feature's prerequisites, as a whole list."
     )
 
+    map: MapData | None = None
+    connection: EndsData | None = None
+    relationship: EndsData | None = None
+    calendar: CalendarData | None = None
+    calendar_period: PeriodData | None = None
+    observance: ObservanceData | None = None
+    edition: EditionData | None = None
+    scene_telling: SceneData | None = None
+    scene_appearance: SceneData | None = None
+    social_web: SocialWebData | None = None
+
     @field_validator("kinds")
     @classmethod
     def _kinds_in_order(cls, kinds: list[EntryKind]) -> list[EntryKind]:
         return sorted(set(kinds), key=ENTRY_KINDS.index)
+
+    @model_validator(mode="after")
+    def _each_kind_with_its_data(self) -> EntryRow:
+        for kind in KIND_DATA:
+            if kind in self.kinds and getattr(self, kind) is None:
+                raise ValueError(f"entry {self.slug}: {kind} needs its data, as {kind} = {{ ... }}")
+            if kind not in self.kinds and getattr(self, kind) is not None:
+                raise ValueError(f"entry {self.slug}: {kind} is only for an entry of that kind")
+        return self
+
+    def data(self) -> dict[str, _Row]:
+        """Each of its kinds' data, by kind, in the kinds' order."""
+        return {k: d for k in self.kinds if (d := getattr(self, k, None)) is not None}
+
+    def needs_format_2(self) -> bool:
+        return bool(set(self.kinds) - FORMAT_1_KINDS)
 
 
 class FormulaRow(BaseModel):
@@ -255,7 +347,9 @@ class AttachRow(_Row):
 
 
 class Document(_Row):
-    format: Literal[1] = Field(description="The document format; this CLI reads 1.")
+    format: Literal[1, 2] = Field(
+        description="The document format: this CLI reads 1, and 2, which adds every kind's data."
+    )
     name: str = Field(pattern=DOCUMENT_NAME, description="How another document requires it.")
     requires: list[str] = Field(default_factory=list)
     system: SystemRow | None = None
@@ -269,6 +363,13 @@ class Document(_Row):
 
     @model_validator(mode="after")
     def _consistent(self) -> Document:
+        if self.format == 1:
+            for row in self.entry:
+                if row.needs_format_2():
+                    raise ValueError(
+                        f"entry {row.slug}: {', '.join(row.kinds)} needs format = 2 (format 1 "
+                        "knows item, being, fact, event and feature)"
+                    )
         for what, keys in (
             ("group", [g.name for g in self.group]),
             ("stat", [s.name for s in self.stat]),
