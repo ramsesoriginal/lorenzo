@@ -14,6 +14,8 @@ import {
   type EntryState,
   type EntrySummary,
   type HeldFormula,
+  KIND_ORDER,
+  kindRefused,
   type NewEntry,
   type NewText,
   OfflineError,
@@ -64,8 +66,6 @@ export type SampleWrite =
   | { id: string; field: 'note.order'; value: string[] }
   | { id: string; field: 'note.public'; value: boolean }
   | { id: string; field: 'delete'; value: true };
-
-const KIND_ORDER = ['item', 'item_instance', 'being', 'character'];
 
 const doc = (t: Text): TextDoc => ({
   id: t.id,
@@ -405,8 +405,8 @@ export class SampleTransport implements Transport {
     this.need();
     this.guard(id, etag);
     const row = this.row(id);
-    if (on && kind === 'item' && row.kinds.includes('item_instance'))
-      throw new RefusedError('An inventory item is not an item of the catalog.');
+    const refused = on ? kindRefused(row.kinds, kind) : null;
+    if (refused) throw new RefusedError(refused);
     if (on !== row.kinds.includes(kind)) {
       row.kinds = on
         ? [...row.kinds, kind].sort((a, b) => KIND_ORDER.indexOf(a) - KIND_ORDER.indexOf(b))

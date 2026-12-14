@@ -10,9 +10,68 @@ export interface EntrySummary {
   parentIds: string[];
 }
 
-/** The kinds an author can give or take away so far; the others are made by their own routes. */
-export type EditableKind = 'item' | 'being' | 'fact';
-export const EDITABLE_KINDS: readonly EditableKind[] = ['item', 'being', 'fact'];
+/**
+ * The kinds an author gives or takes away here: those that need no data of their own, which any
+ * entry takes beside its others (ADR 0557), in the API's order. The structural kinds, and a
+ * connection or relationship with its ends, are given where that data is chosen (other apps).
+ */
+export type EditableKind =
+  | 'item'
+  | 'being'
+  | 'fact'
+  | 'clock'
+  | 'event'
+  | 'book'
+  | 'carrier'
+  | 'chapter'
+  | 'scene';
+export const EDITABLE_KINDS: readonly EditableKind[] = [
+  'item',
+  'being',
+  'fact',
+  'clock',
+  'event',
+  'book',
+  'carrier',
+  'chapter',
+  'scene',
+];
+
+/** Every kind, in the order the API lists an entry's kinds (`_KINDS`, ADR 0557). */
+export const KIND_ORDER: readonly string[] = [
+  'item',
+  'item_instance',
+  'being',
+  'character',
+  'fact',
+  'calendar',
+  'clock',
+  'calendar_period',
+  'event',
+  'observance',
+  'book',
+  'carrier',
+  'edition',
+  'chapter',
+  'scene_telling',
+  'scene',
+  'scene_appearance',
+  'session',
+  'location',
+  'map',
+  'connection',
+  'relationship',
+  'social_web',
+  'feature',
+  'feature_instance',
+];
+
+/** Why an entry with `kinds` can't be given `kind` here, or null when it can. */
+export function kindRefused(kinds: readonly string[], kind: EditableKind): string | null {
+  if (kind === 'item' && kinds.includes('item_instance'))
+    return 'An inventory item is not an item of the catalog.';
+  return null;
+}
 
 /** A piece of text on an entry: its description, or a note. LorenzoScript, kept as written. */
 export interface TextDoc {
