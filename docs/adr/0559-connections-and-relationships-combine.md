@@ -20,3 +20,19 @@ entries an author may want.
 ## Consequences
 
 - Maps' routing and links stay kind-blind as before; an entry that is a connection is read as one whatever else it is.
+
+## Addendum (2026-12-14)
+
+Decided with the maintainer while building the routes:
+
+- **`POST /entities` takes `end_a`, `end_b` and `one_way` too**, so an entry can be a connection or relationship from
+  the start. Ends with no connection or relationship among the kinds are refused (422).
+- **Adding either kind uses the same check as adding any kind**, not the Locations and Maps standing of
+  `POST /connections` and `POST /relationships`.
+- **A connection may name itself as an end** (a bridge that is one end of its own road). A relationship may not.
+- **Sending different ends to an entry that already has the kind replaces them**, honouring `If-Match` when sent.
+- **Audience:** an entry that gains either kind keeps its audience. A new entry starts restricted only when it is a
+  connection or a relationship alone, as Locations and Maps do.
+- **A relationship's `starts_at` and `ends_at`** are set by `PUT /relationships/{id}` only.
+- **No database guard** keeps two concurrent writes from both passing "an end is never a relationship"; the route check
+  is enough.
