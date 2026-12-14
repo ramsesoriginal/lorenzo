@@ -149,7 +149,10 @@ A Scene is a reusable entry that brings together Facts, Events, participating be
 optional calendar period. A Session belongs to one campaign, has a real-world date and optional
 in-world start, and can cover several calendar periods. Its GMs, players and selected Characters
 form an explicit roster. Each Scene appearance in a Session has its own notes, so another group
-can use the same Scene without receiving those notes. Session and Scene references have their
+can use the same Scene without receiving those notes. A Scene may also appear without a Session
+([ADR 0563](../adr/0563-scene-appearances-publish-and-kinds-in-responses.md)): such an appearance is
+content, not play, follows its own audience, and a repository may hold it; the Session stays play
+only. Session and Scene references have their
 own sharing controls and never grant knowledge of their targets.
 
 Preparation order, recorded play order and personal lived order are distinct. Played Event

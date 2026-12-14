@@ -118,6 +118,9 @@ same way: `definition`, `calendar_id` with `year` (and `segment`, `day`, `parent
 year), `calendar_id` with `rule`, `book_id`, `scene_id`, `layout` (422 without it or beside another
 kind, 404 for an entry the writer does not see, 409 for a date that has its period), and comes off
 unless something still rests on it ([ADR 0560](../../docs/adr/0560-structural-kinds-take-their-parent-in-the-kind-route.md)).
+A scene appearance takes its `scene_id` the same way and has no Session; one in a Session's outline
+keeps it, stays play and takes no other kind, while one without is content a repository holds and a
+copy carries without a Session ([ADR 0563](../../docs/adr/0563-scene-appearances-publish-and-kinds-in-responses.md)).
 A restricted entry that is also an item, an inventory item or a being is hidden whole from a reader
 outside its audience: it is not listed in its container, a group or a sheet, what it holds is not
 walked through, and a contents formula (a container's weight) leaves it out, so aggregates differ by
