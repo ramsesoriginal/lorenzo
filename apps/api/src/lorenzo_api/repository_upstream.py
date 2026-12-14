@@ -13,6 +13,7 @@ see the repository's rows, the profile that says which kind it is, and its relea
 
 import uuid
 from dataclasses import dataclass
+from typing import get_args
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,8 +44,9 @@ __all__ = [
     "upstream_copies",
 ]
 
-# The order a browse names an entry's kinds in, as `GET .../entities` has always answered.
-_KIND_ORDER: tuple[EntityKindName, ...] = ("item", "item_instance", "being", "character", "fact")
+# The order a browse names an entry's kinds in: every kind the browse has a word for, in `_KINDS`
+# order (ADR 0563), as the live browse answers.
+_KIND_ORDER: tuple[EntityKindName, ...] = get_args(EntityKindName)
 
 
 @dataclass(frozen=True)
