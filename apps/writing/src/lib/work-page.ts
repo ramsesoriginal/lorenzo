@@ -6,6 +6,13 @@ import type { bindShell, MenuItem, PaletteCommand } from '@lorenzo/app-shell';
 import { openMenu } from '@lorenzo/app-shell';
 import type { DraftPayload } from '@lorenzo/information-editor';
 import { LorenzoApiError } from './api';
+import {
+  chooseArchive,
+  importArchive,
+  rememberImport,
+  showImportDetails,
+  takeImport,
+} from './archive-import';
 import { askTitle, splitAfterCaret, undoSplit } from './blocks';
 import { deleteWork, namedTogether, renameEntry, whatDeleteTakes } from './book';
 import { CHAPTER_DRAG, compositionScreen, outlineOf, writingAddress } from './composition';
@@ -382,6 +389,7 @@ export async function workPage(
         shell?.toast({ kind: 'error', title: text });
       },
       settings: (section) => void openSettings(section),
+      ...(book ? { importEdition: () => void importEdition() } : {}),
       hide: () => toggleRail(false),
       made: async (id) => {
         await loadRail();
@@ -821,6 +829,16 @@ export async function workPage(
         keywords: ['look', 'style', 'book', 'tome', 'scroll', 'theme', 'appearance'],
         run: () => void chooseLook(),
       },
+      ...(book
+        ? [
+            {
+              id: 'writing.import-edition',
+              name: 'Import an Edition',
+              keywords: ['import', 'archive', 'zip', 'edition', 'issue'],
+              run: () => void importEdition(),
+            },
+          ]
+        : []),
       {
         id: 'writing.print',
         name: 'Print',
@@ -1262,6 +1280,9 @@ export async function workPage(
         run: () => void share(),
       },
       ...part.work,
+      ...(book
+        ? [{ label: 'Import an Edition…', icon: 'upload', run: () => void importEdition() }]
+        : []),
       ...(work.kind === 'edition'
         ? [{ label: 'Review and reviewers', href: reviewAddress(tenant, work.id) }]
         : []),
@@ -1280,6 +1301,24 @@ export async function workPage(
     ];
     openMenu(more, items, { label: 'More for this work', sprite: SPRITE });
   });
+
+  // An Edition's Writing archive comes in as this Book's newest Edition, which opens (ADR 0565).
+  const importEdition = async () => {
+    if (!book) return;
+    const file = await chooseArchive();
+    if (!file) return;
+    try {
+      await mounted?.leave();
+      say(`Importing “${file.name}”…`);
+      const made = await importArchive(tenant, file, book.id);
+      rememberImport(made);
+      location.assign(writingAddress(tenant, made.open_id));
+    } catch (error) {
+      const text = error instanceof Error ? error.message : 'The archive could not be imported.';
+      say(text);
+      shell?.toast({ kind: 'error', title: text });
+    }
+  };
 
   // The work's name in the head renames it, where the rail does not show it (ADR 0536): a book
   // renames the Book and, while they share it, its Edition.
@@ -1451,6 +1490,23 @@ export async function workPage(
   // A work just made on the shelf opens with the caret in its first text, ready to type (Q1).
   // (Drawn by draw(), which the compiler cannot see from here.)
   const part = mounted as Mounted | null;
+  // A work an import just made says what was made, with Details for what was left out (ADR 0565).
+  const imported = takeImport(options.entry);
+  if (imported) {
+    say(imported.title);
+    shell?.toast({
+      kind: 'ok',
+      title: imported.title,
+      ...(imported.details.length
+        ? {
+            action: {
+              label: 'Details',
+              run: () => showImportDetails(imported.title, imported.details),
+            },
+          }
+        : {}),
+    });
+  }
   const first = takeFresh(options.entry) && mode === 'write' ? part?.texts()[0] : undefined;
   if (first) part?.select(first.payload, 0, 0);
   else if (!(location.hash && show(location.hash)) && !describeFocus(document.activeElement))

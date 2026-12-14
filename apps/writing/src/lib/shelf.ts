@@ -3,6 +3,7 @@
 // search, then what has been shared with them.
 import { openMenu, pageState, regionState } from '@lorenzo/app-shell';
 import { client, fetchAllPages, unwrap } from './api';
+import { chooseArchive, importArchive, rememberImport } from './archive-import';
 import { outlineOf } from './composition';
 import { BRANDING_CSS_URL } from './config';
 import { importDocuments, readDocument, sortFiles } from './formats/import';
@@ -238,6 +239,21 @@ export async function shelf(host: HTMLElement, tenant: string) {
       }
     })();
   });
+  // A Writing archive comes back in as a new copy, and its page opens (ADR 0565).
+  const bringBack = async () => {
+    const file = await chooseArchive();
+    if (!file) return;
+    for (const control of controls) control.disabled = true;
+    status.textContent = `Importing “${file.name}”…`;
+    try {
+      const made = await importArchive(tenant, file);
+      rememberImport(made);
+      location.assign(address(tenant, made.open_id));
+    } catch (error) {
+      status.textContent = message(error);
+      for (const control of controls) control.disabled = false;
+    }
+  };
   more.addEventListener('click', () =>
     openMenu(
       more,
@@ -248,6 +264,7 @@ export async function shelf(host: HTMLElement, tenant: string) {
         })),
         { label: 'Import Markdown or Word files', run: () => pick(false) },
         { label: 'Import a folder of Markdown or Word files', run: () => pick(true) },
+        { label: 'Import a Writing archive (.zip)', run: () => void bringBack() },
       ],
       { label: 'Start something else', sprite: `${BRANDING_CSS_URL}/icons.svg` },
     ),
