@@ -12,8 +12,8 @@ export interface EntrySummary {
 
 /**
  * The kinds an author gives or takes away here: those that need no data of their own, which any
- * entry takes beside its others (ADR 0557), in the API's order. The structural kinds, and a
- * connection or relationship with its ends, are given where that data is chosen (other apps).
+ * entry takes beside its others (ADR 0557), in the API's order, given as commands. The kinds
+ * that need data of their own are `DATA_KINDS`.
  */
 export type EditableKind =
   | 'item'
@@ -76,6 +76,141 @@ export function kindRefused(kinds: readonly string[], kind: EditableKind): strin
     return 'An inventory item is not an item of the catalog.';
   return null;
 }
+
+/**
+ * The kinds that need data of their own when given (ADR 0559, ADR 0560, ADR 0563), in the API's
+ * order. Given here through a small form, online; taken away like any other. The play kinds
+ * (session, item_instance, character, feature_instance) are not given here.
+ */
+export type DataKind =
+  | 'calendar'
+  | 'calendar_period'
+  | 'observance'
+  | 'edition'
+  | 'scene_telling'
+  | 'scene_appearance'
+  | 'map'
+  | 'connection'
+  | 'relationship'
+  | 'social_web';
+export const DATA_KINDS: readonly DataKind[] = [
+  'calendar',
+  'calendar_period',
+  'observance',
+  'edition',
+  'scene_telling',
+  'scene_appearance',
+  'map',
+  'connection',
+  'relationship',
+  'social_web',
+];
+
+/** The layouts a social web is drawn in (the API's `layout`). */
+export const WEB_LAYOUTS = [
+  'circle',
+  'radial',
+  'stress',
+  'forceatlas2',
+  'manual',
+  'layered',
+] as const;
+
+/** What giving a data kind sends: the fields of `PUT .../kinds/{kind}` it rests on. */
+export interface KindData {
+  system?: Record<string, unknown>;
+  end_a?: string;
+  end_b?: string;
+  one_way?: boolean;
+  definition?: Record<string, unknown>;
+  calendar_id?: string;
+  year?: number;
+  segment?: string;
+  day?: number;
+  parent_period_id?: string;
+  rule?: { segment: string; day: number; when: { every: number; offset: number } };
+  book_id?: string;
+  scene_id?: string;
+  layout?: (typeof WEB_LAYOUTS)[number];
+}
+
+/** Each data kind's fields, and which of them it cannot be given without. */
+export const KIND_FIELDS: Record<
+  DataKind,
+  { fields: readonly (keyof KindData)[]; required: readonly (keyof KindData)[] }
+> = {
+  calendar: { fields: ['definition'], required: ['definition'] },
+  calendar_period: {
+    fields: ['calendar_id', 'year', 'segment', 'day', 'parent_period_id'],
+    required: ['calendar_id', 'year'],
+  },
+  observance: { fields: ['calendar_id', 'rule'], required: ['calendar_id', 'rule'] },
+  edition: { fields: ['book_id'], required: ['book_id'] },
+  scene_telling: { fields: ['scene_id'], required: ['scene_id'] },
+  scene_appearance: { fields: ['scene_id'], required: ['scene_id'] },
+  map: { fields: ['system'], required: ['system'] },
+  connection: { fields: ['end_a', 'end_b', 'one_way'], required: ['end_a', 'end_b'] },
+  relationship: { fields: ['end_a', 'end_b', 'one_way'], required: ['end_a', 'end_b'] },
+  social_web: { fields: ['layout'], required: ['layout'] },
+};
+
+const unset = (v: unknown) => v === undefined || v === null || v === '';
+
+/** The body of `PUT .../kinds/{kind}`: the kind's own fields that are set, nothing else. */
+export function kindBody(kind: DataKind, data: KindData): KindData {
+  const body: Record<string, unknown> = {};
+  for (const field of KIND_FIELDS[kind].fields) {
+    const value = data[field];
+    if (!unset(value)) body[field] = value;
+  }
+  return body as KindData;
+}
+
+/**
+ * Why the entry `id` cannot be given `kind` with `data`, in words, or null when it can be sent.
+ * `kindsOf` says what another entry is, as far as the list knows. The server checks the rest.
+ */
+export function kindDataProblem(
+  id: string,
+  kind: DataKind,
+  data: KindData,
+  kindsOf: (id: string) => readonly string[] = () => [],
+): string | null {
+  const stray = Object.entries(data)
+    .filter(([f, v]) => !unset(v) && !KIND_FIELDS[kind].fields.includes(f as keyof KindData))
+    .map(([f]) => f);
+  if (stray.length) return `${stray.join(', ')} do not belong to ${kind.replace('_', ' ')}.`;
+  const missing = KIND_FIELDS[kind].required.filter((f) => unset(data[f]));
+  if (missing.length) return `Choose ${missing.map((f) => FIELD_WORDS[f]).join(' and ')} first.`;
+  if (kind === 'relationship') {
+    for (const end of [data.end_a, data.end_b] as string[]) {
+      if (end === id) return 'A relationship cannot be one of its own ends.';
+      if (kindsOf(end).includes('relationship'))
+        return 'An end of a relationship is never a relationship.';
+    }
+  }
+  if (kind === 'edition' && data.book_id === id) return 'An Edition cannot be of itself.';
+  if (kind === 'calendar_period' && !unset(data.day) && unset(data.segment))
+    return 'A day needs its segment.';
+  return null;
+}
+
+const FIELD_WORDS: Record<keyof KindData, string> = {
+  system: 'the sheet',
+  end_a: 'one end',
+  end_b: 'the other end',
+  one_way: 'the direction',
+  definition: 'the definition',
+  calendar_id: 'the calendar',
+  year: 'the year',
+  segment: 'the segment',
+  day: 'the day',
+  parent_period_id: 'the parent period',
+  rule: 'the rule',
+  book_id: 'the book',
+  scene_id: 'the scene',
+  layout: 'the layout',
+};
 
 /** A piece of text on an entry: its description, or a note. LorenzoScript, kept as written. */
 export interface TextDoc {
@@ -354,6 +489,16 @@ export interface Transport {
   ): Promise<EntryState>;
   /** Gives the entry a kind, or takes it away. Answers with the entry as it is after. */
   setKind(id: string, kind: EditableKind, on: boolean, etag: string | null): Promise<EntryState>;
+  /**
+   * Gives the entry a kind that needs data of its own, with that data (`kindBody`), or with `null`
+   * takes it away. Online, not queued: the server's refusal is shown where the data was chosen.
+   */
+  setDataKind(
+    id: string,
+    kind: DataKind,
+    data: KindData | null,
+    etag: string | null,
+  ): Promise<EntryState>;
   /** Makes a description or a note on the entry under its own id, or finds it already there. */
   createText(entryId: string, text: NewText): Promise<void>;
   removePicturePayload?(payloadId: string, version: string): Promise<void>;

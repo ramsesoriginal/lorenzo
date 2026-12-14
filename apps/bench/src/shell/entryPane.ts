@@ -19,6 +19,7 @@ import {
 import { ancestorPath } from './ancestors';
 import { attachEntryPicker } from './entryPicker';
 import { icon, iconButton, kindIcon, statusIcon } from './icons';
+import { dataKindChips, dataKindForm, dataKindPicker } from './kindForm';
 import { textToolbar } from './textToolbar';
 
 /** Set while the shell redraws: a field that loses focus then must not commit what was half typed. */
@@ -155,6 +156,8 @@ export function renderEntry(
   meta.append(duplicate);
   c.append(meta, el('p', 'kind sr-only', kindsText(item.kinds)));
   if (bench.deletion.has(id)) c.append(deleteAsk(bench, id, item.name));
+  const kindForm = bench.onServer(id) ? dataKindForm(bench, id, item.name) : null;
+  if (kindForm) c.append(kindForm);
 
   const notice = bench.notices.get(id);
   if (notice) {
@@ -362,6 +365,9 @@ function kindsEditor(bench: Bench, id: string, kinds: readonly string[]): HTMLEl
     label.append(input, icon(kindIcon([choice.kind]), 14), el('span', undefined, choice.label));
     box.append(label);
   }
+  // The kinds that need data: those it has, to take away, and a choice of the rest (online only).
+  box.append(...dataKindChips(bench, id, kinds));
+  if (bench.onServer(id)) box.append(dataKindPicker(bench, id, kinds));
   return box;
 }
 

@@ -98,6 +98,21 @@ export async function newCampaign(owner: Api, tenantId: string, name: string) {
 }
 
 /**
+ * Empties what the hub's page holds of its reads (lib/cache.ts), for the next page this one opens.
+ * The hub holds a read fresh for 15 s and empties it on a write made through the page; a write made
+ * through the API, as a spec does, is not known to it. A page opened soon after its first look at
+ * something, which the shell reads ahead of the page's own load, shows that look and does not ask
+ * again. Call this after such a write and before opening the page that shows it.
+ */
+export async function forgetReads(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    for (const key of Object.keys(sessionStorage)) {
+      if (key.startsWith('lorenzo.cache.')) sessionStorage.removeItem(key);
+    }
+  });
+}
+
+/**
  * A library, open on /tenants: the page shows the one the address names (`?tenant=` its slug), and
  * gives back its article.
  */
