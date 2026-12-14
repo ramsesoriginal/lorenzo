@@ -215,6 +215,13 @@ class BodyAddInformationPicture(BaseModel):
     payload_id: UUID | None = Field(None, title="Payload Id")
 
 
+class BodyImportArchive(BaseModel):
+    file: str = Field(
+        ..., json_schema_extra={"contentMediaType": "application/octet-stream"}, title="File"
+    )
+    into_book_id: UUID | None = Field(None, title="Into Book Id")
+
+
 class BodySetCover(BaseModel):
     file: str = Field(
         ..., json_schema_extra={"contentMediaType": "application/octet-stream"}, title="File"
@@ -1655,6 +1662,19 @@ class HiddenChangesOut(BaseModel):
     removed: int = Field(..., title="Removed")
     breaking: int = Field(..., title="Breaking")
     label: str = Field(..., title="Label")
+
+
+class ImportSummary(BaseModel):
+    parts: int | None = Field(0, title="Parts")
+    chapters: int | None = Field(0, title="Chapters")
+    pictures: int | None = Field(0, title="Pictures")
+    new_scenes: list[str] | None = Field(None, title="New Scenes")
+    viewpoints_left_out: list[str] | None = Field(None, title="Viewpoints Left Out")
+    bylines_as_names: list[str] | None = Field(None, title="Bylines As Names")
+    passages_narrowed: list[str] | None = Field(None, title="Passages Narrowed")
+    dates_left_out: list[str] | None = Field(None, title="Dates Left Out")
+    joined_left_out: list[str] | None = Field(None, title="Joined Left Out")
+    pictures_left_out: int | None = Field(0, title="Pictures Left Out")
 
 
 class By(StrEnum):
@@ -5460,6 +5480,13 @@ class HubCreate(BaseModel):
     is_public: bool | None = Field(False, title="Is Public")
 
 
+class ImportResult(BaseModel):
+    id: UUID = Field(..., title="Id")
+    open_id: UUID = Field(..., title="Open Id")
+    name: str = Field(..., title="Name")
+    summary: ImportSummary
+
+
 class IncludedSourceOut(BaseModel):
     name: str = Field(..., title="Name")
     licence: LicenceOut | None
@@ -6751,12 +6778,14 @@ class ExportEntry(BaseModel):
     slot: Slot | None = Field(None, title="Slot")
     issue_number: int | None = Field(None, title="Issue Number")
     issue_date: IssueDate | None = None
+    look: str | None = Field(None, title="Look")
 
 
 class ExportSnapshot(BaseModel):
     format: Literal["lorenzo-writing/1"] = Field("lorenzo-writing/1", title="Format")
     root_id: UUID = Field(..., title="Root Id")
     version: str | None = Field("", title="Version")
+    book_name: str | None = Field(None, title="Book Name")
     entries: list[ExportEntry] = Field(..., title="Entries")
     payloads: list[ExportPayload] | None = Field(None, title="Payloads")
 
