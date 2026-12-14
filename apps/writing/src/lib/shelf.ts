@@ -221,7 +221,15 @@ export async function shelf(host: HTMLElement, tenant: string) {
           doc.notes.map((note) => `${readable[i]?.name ?? 'a file'}: ${note}`),
         );
         const folder = readable[0]?.webkitRelativePath.split('/')[0];
-        const done = await importDocuments(tenant, docs, folder || 'Imported writing');
+        // Each file by its path under the folder chosen, which nests its Chapters (ADR 0565).
+        const files = docs.map((doc, i) => ({
+          path:
+            readable[i]?.webkitRelativePath.split('/').slice(1).join('/') ||
+            readable[i]?.name ||
+            '',
+          doc,
+        }));
+        const done = await importDocuments(tenant, files, folder || 'Imported writing');
         const link = el('a', done.chapters === 1 ? `Open “${done.name}”` : `Open “${done.name}”`);
         link.href = address(tenant, done.entry);
         status.replaceChildren(
@@ -229,7 +237,7 @@ export async function shelf(host: HTMLElement, tenant: string) {
             done.links ? `, with ${done.links} [[links]] to review` : ''
           }${skipped.length ? `; left out: ${skipped.join(', ')}` : ''}${
             notes.length ? `; ${notes.join('; ')}` : ''
-          }. `,
+          }${done.dropped.length ? `; front matter keys left out: ${done.dropped.join(', ')}` : ''}. `,
           link,
         );
       } catch (error) {

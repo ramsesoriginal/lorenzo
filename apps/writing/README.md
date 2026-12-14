@@ -347,7 +347,13 @@ See [ADR 0478](../../docs/adr/0478-manuscript-export-snapshots.md) and
 The shelf's **Start something else** menu imports documents: **Import Markdown or Word files** and
 **Import a folder of Markdown or Word files** read `.md`, `.markdown`, `.txt` and `.docx` in the
 browser ([ADR 0521](../../docs/adr/0521-markdown-in-and-out.md), [ADR 0523](../../docs/adr/0523-word-in.md)).
-One file becomes a Chapter; several become a new Book with a Chapter for each file, in name order.
+One file becomes a Chapter; several become a new Book with a Chapter for each file, in name order
+(numbers compared as numbers). A folder of folders comes in nested
+([ADR 0565](../../docs/adr/0565-a-writing-archive-comes-back-in.md)): the folder chosen is the Book,
+each folder inside it a Chapter named for it, and a file named like its folder, or `index.md`, gives
+that folder's Chapter (or the Book) its own text. Front matter's `title:` names the Chapter;
+`description:` (or `synopsis:`, `summary:`) and `notes:` become its description and notes, private to
+Authors; other keys are left out and named once in the status line.
 `[[links]]` are kept as written and counted for the link review; other files are named as left
 out, and Word pictures are not imported. A fenced div in Markdown, and a Word paragraph in one of the
 named styles, come back as the class block of that style.

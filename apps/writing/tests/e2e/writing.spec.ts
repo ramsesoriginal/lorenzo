@@ -5316,6 +5316,62 @@ test('the export downloads a Word document that Word-compatible tools can read',
   }
 });
 
+test('a folder of folders comes in as nested Chapters, with front matter as description and notes', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { page, context, tenant, api } = await world(browser, { start: false });
+  try {
+    await page.goto(`/?tenant=${tenant.id}`);
+    await expect(page.getByRole('button', { name: 'Write a book', exact: true })).toBeVisible();
+    // As "Import a folder of Markdown or Word files" asks for it.
+    const picker = page.getByLabel('Choose files to import');
+    await picker.evaluate((input: HTMLInputElement) => {
+      input.webkitdirectory = true;
+    });
+    await picker.setInputFiles('tests/e2e/files/Ferry');
+    await expect(
+      page.getByText('Imported 6 Chapters; front matter keys left out: status.'),
+    ).toBeVisible({ timeout: 30000 });
+    await page.getByRole('link', { name: 'Open “Ferry”' }).click();
+    // The top folder's own file is the Book's text; each folder a Chapter, numbers in order.
+    await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toHaveValue(
+      'The book opens on the water.',
+    );
+    const rows = page.locator('.rail-row .t');
+    await expect(rows).toHaveText([
+      'Ferry',
+      'The crossing',
+      'Dawn on deck',
+      'Part 2',
+      'Dusk',
+      'Part 10',
+      'Night',
+    ]);
+    await expect(page.getByRole('treeitem', { name: /^1\.1 Dawn on deck/ })).toHaveAttribute(
+      'aria-level',
+      '3',
+    );
+    // The folder's own file gives its Chapter its name, text, description and notes.
+    await railRow(page, 'The crossing').click();
+    await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toHaveValue(
+      'The crossing begins.',
+    );
+    const chapter = new URL(page.url()).searchParams.get('entry') ?? '';
+    const texts = await ok(
+      api.GET('/tenants/{tenant_id}/entities/{entity_id}/information', {
+        params: { path: { tenant_id: tenant.id, entity_id: chapter } },
+      }),
+    );
+    const said = JSON.stringify(texts);
+    expect(said).toContain('Ash takes the night ferry.');
+    expect(said).toContain('Check the tide tables.');
+    expect(said).not.toContain('draft');
+  } finally {
+    await context.close();
+  }
+});
+
 test('Markdown files and a folder of them are imported as Chapters', async ({ browser }) => {
   test.setTimeout(150000);
   const { page, context, tenant } = await world(browser);
