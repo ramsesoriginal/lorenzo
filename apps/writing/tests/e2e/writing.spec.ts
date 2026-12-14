@@ -6674,7 +6674,7 @@ test('a Writing archive comes back in: on Home as a new book, into a Book as an 
   browser,
 }) => {
   test.setTimeout(180000);
-  const { page, context, tenant, owner, user, api } = await world(browser);
+  const { page, context, tenant, owner, user } = await world(browser);
   try {
     await ok(
       owner.POST('/tenants/{tenant_id}/entities', {
@@ -6690,24 +6690,20 @@ test('a Writing archive comes back in: on Home as a new book, into a Book as an 
     await picker.getByRole('searchbox').fill('Orlea');
     await picker.getByRole('button', { name: /Orlea Vint/ }).click();
     await expect(page.locator('.byline-chip')).toHaveText('by Orlea Vint');
-    // The archive, as Export's Download LorenzoScript fetches it.
+    // The archive, as Export downloads it, opened just after switching parts (#1625).
     await railRow(page, 'One page book').click();
-    await expect(page.getByRole('list', { name: 'In this part' })).toContainText('South');
-    const edition = new URL(page.url()).searchParams.get('entry') ?? '';
-    const path = { tenant_id: tenant.id, id: edition };
-    const exported = await api.GET('/tenants/{tenant_id}/writing/entries/{id}/export', {
-      params: { path },
-    });
-    const source = await api.GET('/tenants/{tenant_id}/writing/entries/{id}/export/source', {
-      params: { path, header: { 'if-match': exported.data?.version ?? '' } },
-      parseAs: 'arrayBuffer',
-    });
-    expect(source.response.status).toBe(200);
-    const archive = {
-      name: 'lorenzo-writing.zip',
-      mimeType: 'application/zip',
-      buffer: Buffer.from(source.data as ArrayBuffer),
-    };
+    await openDetails(page);
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const exporting = page.getByRole('dialog', { name: 'Export' });
+    await exporting.getByRole('button', { name: 'Preview saved writing' }).click();
+    await expect(exporting.locator('article')).toContainText('South words here.');
+    const downloading = page.waitForEvent('download');
+    await exporting.getByRole('button', { name: 'Download LorenzoScript' }).click();
+    const download = await downloading;
+    expect(download.suggestedFilename()).toBe('lorenzo-writing.zip');
+    const archive = await download.path();
+    await exporting.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(exporting).toHaveCount(0);
 
     /** Choose `archive` from `run`'s file chooser. */
     const choose = async (run: () => Promise<void>) => {
