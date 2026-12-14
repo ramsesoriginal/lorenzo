@@ -5,7 +5,7 @@ the session and a position hold among the appearances of one session, which NULL
 repository's subscribers read its appearances as they read every other content table.
 
 Revision ID: c05630000001
-Revises: c05510000001
+Revises: c05450000001
 Create Date: 2026-12-14 12:00:00.000000
 
 """
@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "c05630000001"
-down_revision: str | None = "c05510000001"
+down_revision: str | None = "c05450000001"
 branch_labels: Sequence[str] | None = None
 depends_on: Sequence[str] | None = None
 

@@ -78,3 +78,122 @@ describe('exportParts', () => {
     });
   });
 });
+
+describe('exportParts, bylines (ADR 0564)', () => {
+  it('writes a part’s bylines under its heading, and at its start when it has none', () => {
+    const snapshot = {
+      root_id: 'ch',
+      entries: [
+        {
+          id: 'ch',
+          name: 'Whispers',
+          elements: [
+            { id: 'a', kind: 'payload' },
+            { id: 'quiet', kind: 'scene_telling' },
+          ],
+          bylines: [{ entity_id: 'o', name: 'Orlea Vint' }, { name: 'The Editor' }],
+        },
+        {
+          id: 'quiet',
+          name: 'Unsigned title',
+          shows_title: false,
+          elements: [{ id: 'b', kind: 'payload' }],
+          bylines: [{ name: 'A friend of the paper' }],
+        },
+      ],
+      payloads: [text('a', 'Gossip.'), text('b', 'More.')],
+    } as unknown as ExportSnapshot;
+    expect(exportParts(snapshot)).toEqual([
+      { kind: 'heading', depth: 1, text: 'Whispers' },
+      { kind: 'byline', text: 'by Orlea Vint and The Editor' },
+      { kind: 'text', content: 'Gossip.' },
+      { kind: 'byline', text: 'by A friend of the paper' },
+      { kind: 'text', content: 'More.' },
+    ]);
+  });
+});
+
+describe('exportParts, newspaper pieces (ADR 0544)', () => {
+  it('marks where each piece of an Edition starts, with its slot, and nothing below it', () => {
+    const snapshot = {
+      root_id: 'ed',
+      entries: [
+        {
+          id: 'ed',
+          name: 'The Crier',
+          kind: 'edition',
+          elements: [
+            { id: 'lead', kind: 'chapter' },
+            { id: 'plain', kind: 'chapter' },
+          ],
+        },
+        {
+          id: 'lead',
+          name: 'Fire',
+          kind: 'chapter',
+          slot: 'lead',
+          elements: [{ id: 'inner', kind: 'scene_telling' }],
+        },
+        { id: 'inner', name: 'At dawn', kind: 'scene_telling', slot: 'box', elements: [] },
+        { id: 'plain', name: 'Weather', kind: 'chapter', slot: null, elements: [] },
+      ],
+      payloads: [],
+    } as unknown as ExportSnapshot;
+    expect(exportParts(snapshot)).toEqual([
+      { kind: 'heading', depth: 1, text: 'The Crier' },
+      { kind: 'piece', slot: 'lead' },
+      { kind: 'heading', depth: 2, text: 'Fire' },
+      { kind: 'heading', depth: 3, text: 'At dawn' },
+      { kind: 'piece', slot: 'column' },
+      { kind: 'heading', depth: 2, text: 'Weather' },
+    ]);
+  });
+
+  it('marks no pieces in a chapter exported on its own', () => {
+    const snapshot = {
+      root_id: 'ch',
+      entries: [
+        { id: 'ch', name: 'One', kind: 'chapter', elements: [{ id: 'sc', kind: 'chapter' }] },
+        { id: 'sc', name: 'Two', kind: 'chapter', slot: 'lead', elements: [] },
+      ],
+      payloads: [],
+    } as unknown as ExportSnapshot;
+    expect(exportParts(snapshot).some((part) => part.kind === 'piece')).toBe(false);
+  });
+});
+
+describe('exportParts, an issue (ADR 0545)', () => {
+  it('writes the issue’s dateline under its title, before its byline', () => {
+    const snapshot = {
+      root_id: 'ed',
+      entries: [
+        {
+          id: 'ed',
+          name: 'The Crier',
+          kind: 'edition',
+          issue_number: 14,
+          issue_date: { entity_id: 'd', name: '14 Reaping 1347' },
+          elements: [{ id: 'ch', kind: 'chapter' }],
+          bylines: [{ name: 'The Editor' }],
+        },
+        { id: 'ch', name: 'Fire', issue_number: 3, elements: [{ id: 'a', kind: 'payload' }] },
+      ],
+      payloads: [text('a', 'Smoke.')],
+    } as unknown as ExportSnapshot;
+    expect(exportParts(snapshot).filter((part) => part.kind !== 'piece')).toEqual([
+      { kind: 'heading', depth: 1, text: 'The Crier' },
+      { kind: 'dateline', text: 'No. 14 · 14 Reaping 1347' },
+      { kind: 'byline', text: 'by The Editor' },
+      { kind: 'heading', depth: 2, text: 'Fire' },
+      { kind: 'text', content: 'Smoke.' },
+    ]);
+  });
+
+  it('writes no dateline for an issue with neither', () => {
+    const snapshot = {
+      root_id: 'ed',
+      entries: [{ id: 'ed', name: 'The Crier', kind: 'edition', elements: [] }],
+    } as unknown as ExportSnapshot;
+    expect(exportParts(snapshot)).toEqual([{ kind: 'heading', depth: 1, text: 'The Crier' }]);
+  });
+});

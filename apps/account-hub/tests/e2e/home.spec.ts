@@ -14,3 +14,13 @@ test('home page loads and reaches a settled auth state', async ({ page }) => {
   // not which branch it resolves to.
   await expect(page.locator('#account-loading')).toBeHidden();
 });
+
+// The raw account page is kept for debugging and reached from the palette (ADR 0528).
+test('the palette offers the debug page of the raw account data', async ({ page }) => {
+  await page.goto('/');
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: 'Search or run a command' });
+  await palette.getByLabel('Search').fill('debug');
+  await palette.getByRole('option', { name: /Debug: the raw account data/ }).click();
+  await expect(page).toHaveURL(/\/debug\/me\/?$/);
+});

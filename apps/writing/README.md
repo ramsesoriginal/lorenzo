@@ -72,11 +72,86 @@ chapter with its notes, numbered through the chapter, and a note's number opens 
 beside its words. **Focus** (Ctrl+Shift+F) hides the chrome, sets Read's type a step larger, turns
 Read's pages with the arrows, Page Up and Down and Space, and leaves by Esc or a "Leave focus" button
 that fades in on any pointer, touch or Tab. **Print** (Ctrl+P) prints Read and nothing else of the
-screen, each chapter on a new page, and goes back to Write when started there. Read has one look,
-Plain, until looks get their own ADR (RFC 0058, S4), and prints what you read: choosing another reader
-needs the API to answer for them (S10). Export, composition
+screen, each chapter on a new page, and goes back to Write when started there. Read and print show the
+work's look ([ADR 0553](../../docs/adr/0553-a-style-is-a-class-block-and-a-look-is-a-setting-of-the-work.md)),
+chosen with **Look…** in ⋯ (Plain, Book, Tome or Scroll) and kept on each Edition, and print what you
+read: choosing another reader needs the API to answer for them (S10). Export, composition
 updates and the repository comparison are dialogs. What each part still lacks is tracked in issues;
 the state of each slice is in the ADR.
+
+## Bylines
+
+A Scene told in a work, a Chapter, or a Scene, Chapter or Carrier that stands alone can say who
+wrote it in the world ([ADR 0564](../../docs/adr/0564-a-part-says-who-wrote-it.md)). The chip under
+its title, "Add a byline" or "by Orlea Vint", opens the Byline menu:
+
+- the entries the work's bylines already name, then **Find an entry…**;
+- **Type a name…** for a name that is no entry;
+- the bylines in use, each with Remove and Move up or down;
+- **No byline**.
+
+Each change can be undone. Read and print set the bylines under the part's title, as its look
+styles them. An entry's name opens its card, which lists under "Wrote" every part it signed that
+the reader can see. A reader who can't read an entry sees nothing of that byline.
+
+Exports carry bylines too:
+
+- **Word:** a paragraph in the style "Byline", made from Normal.
+- **Markdown:** a line `*by Orlea Vint*`.
+- **LorenzoScript ZIP:** the manifest lists each part's bylines, with the entry's id or the typed name.
+
+Word and Markdown coming back in leave a byline as its words.
+
+## Newspaper slots
+
+An Edition can take the **Newspaper** look, in the Look sheet: "Pieces side by side on a three-column
+page, each in its slot" ([ADR 0544](../../docs/adr/0544-a-newspaper-piece-takes-a-slot-on-the-page.md)).
+Its pieces are the parts placed directly in it. Under a piece's title, beside its byline, the chip
+"On the page: Column" opens the slot menu:
+
+- **Lead:** two columns wide;
+- **Column:** one column, the plain setting;
+- **Box:** one column, ruled round;
+- **Full width:** across the page.
+
+Each change can be undone. In another look, the menu says that slots show in the Newspaper look.
+
+Read and print set the pieces in outline order on a grid of three columns, under the issue's name:
+
+- On a narrower reading column the grid has two columns, and on a phone one.
+- Print always has three.
+- Each piece ends with its own notes.
+- Its byline is set in small capitals, to the left.
+- The Edition's own text, if any, stands above the grid.
+
+Word can't set pieces side by side, so a Newspaper work's Word file sets them one after another in
+continuous sections: a Full width piece across the page, a Lead in two columns, and the Columns and
+Boxes after it in three, a Box's paragraphs ruled round. The export dialog says so. Markdown leaves
+slots out.
+
+## An issue's number and date
+
+An Edition is also an issue, with its own number and its own date in the world
+([ADR 0545](../../docs/adr/0545-an-edition-has-its-own-number-and-in-world-date.md)). Its settings have a **This issue**
+section:
+
+- **Number:** saved as it changes, with Undo.
+- **In-world date:** "Set the date" opens the period picker in the dialog "The date of this issue",
+  for a day, a month or a year of a calendar in the library. Saving makes it the Edition's date,
+  with Undo.
+
+With a number, the Edition says "Issue 14" under its name in the rail and in the line under its title,
+unless its name already says it. Read and print set the dateline "No. 14 · 14 Reaping 1347" under
+its name, in small capitals: under the Newspaper's masthead between rules, and on Book's title page.
+The exports carry it too:
+
+- **Word:** a paragraph in the style "Dateline" under the title.
+- **Markdown:** an italic line, `*No. 14 · 14 Reaping 1347*`.
+- **The printable export:** a line set as Read sets it.
+
+A numbered Edition, or one in the Newspaper look, offers **New issue from this one** in its rail
+row's menu. It copies the issue as "Make another edition" does, names it "Issue 15", opens it at
+"Set the date", and says what the new issue shares with the old one and what it copies.
 
 ## Moving writing
 
@@ -242,8 +317,8 @@ payloads and copied composition ([ADR 0398](../../docs/adr/0398-copied-manuscrip
 It leaves unsent editor changes alone. **Download LorenzoScript** saves a ZIP containing exact
 UTF-8 text, original picture bytes and a `lorenzo-writing/1` manifest. The manifest retains stable
 entry/payload IDs, reading order, repeated Carrier coverage, shared tellings, source locales and
-numbering/contents settings. It describes the selected authorized composition, not a library backup;
-there is no restore operation for it. Notes, history and unrelated world references are omitted.
+numbering/contents settings. It describes the selected authorized composition, not a library backup.
+Notes, history and unrelated world references are omitted.
 
 **Download Markdown** ([ADR 0521](../../docs/adr/0521-markdown-in-and-out.md)) and **Download Word**
 ([ADR 0522](../../docs/adr/0522-word-out.md)) make one `.md` or `.docx` file in the browser from the
@@ -272,7 +347,22 @@ See [ADR 0478](../../docs/adr/0478-manuscript-export-snapshots.md) and
 The shelf's **Start something else** menu imports documents: **Import Markdown or Word files** and
 **Import a folder of Markdown or Word files** read `.md`, `.markdown`, `.txt` and `.docx` in the
 browser ([ADR 0521](../../docs/adr/0521-markdown-in-and-out.md), [ADR 0523](../../docs/adr/0523-word-in.md)).
-One file becomes a Chapter; several become a new Book with a Chapter for each file, in name order.
+One file becomes a Chapter; several become a new Book with a Chapter for each file, in name order
+(numbers compared as numbers). A folder of folders comes in nested
+([ADR 0565](../../docs/adr/0565-a-writing-archive-comes-back-in.md)): the folder chosen is the Book,
+each folder inside it a Chapter named for it, and a file named like its folder, or `index.md`, gives
+that folder's Chapter (or the Book) its own text. Front matter's `title:` names the Chapter;
+`description:` (or `synopsis:`, `summary:`) and `notes:` become its description and notes, private to
+Authors; other keys are left out and named once in the status line.
 `[[links]]` are kept as written and counted for the link review; other files are named as left
 out, and Word pictures are not imported. A fenced div in Markdown, and a Word paragraph in one of the
 named styles, come back as the class block of that style.
+
+**Import a Writing archive (.zip)**, in the same menu, brings a downloaded LorenzoScript ZIP back as
+a new copy ([ADR 0565](../../docs/adr/0565-a-writing-archive-comes-back-in.md)): an Edition's archive
+becomes a new Book, and any other part's becomes that part, standing alone. A Book's **Import an
+Edition…** (its ⋯ menu, the rail's root row, or the palette) adds an Edition's archive to that Book as
+its newest Edition. The API checks and makes all of it in one step, or nothing. What the archive
+names is found again where this library has it; where it doesn't, a Scene is made new, a viewpoint
+and a date are left out, a byline keeps its name as text, and a passage is narrowed to Authors only.
+The page that opens says what was made, and its **Details** lists each of those.

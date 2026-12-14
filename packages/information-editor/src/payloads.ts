@@ -148,6 +148,8 @@ export function renderBundleEditor(options: {
   destroy(): void;
   selected(): string[];
   clearSelection(): void;
+  /** Draw the parts again where they are, with what `before` gives in front of each now. */
+  relayout(): void;
 } {
   type Row = {
     payload: DraftPayload;
@@ -542,6 +544,8 @@ export function renderBundleEditor(options: {
       chosen.clear();
       announce();
     },
+    // The page moved one of its own elements among the parts: nothing is read or rebuilt.
+    relayout: () => paint(),
     ready: async () => {
       await Promise.all(rows.map((row) => row.validation));
       const error = rows.find((row) => row.error)?.error;

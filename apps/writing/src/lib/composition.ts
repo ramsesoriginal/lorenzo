@@ -1,7 +1,9 @@
 import { client, LorenzoApiError, loadFile, unwrap } from './api';
+import { bylineLine } from './bylines';
 import { carrierOutline } from './carriers';
 import { compositionReview } from './composition-review';
 import { type Contents, contentsNavigation, contentsOf } from './contents';
+import { dateline } from './issue-words';
 import { exportControls } from './manuscript-export';
 import { moveControls } from './manuscript-move';
 import { renderWithMentions } from './mentions';
@@ -100,7 +102,12 @@ export async function compositionScreen(
   status.setAttribute('role', 'status');
   const review = compositionReview(tenant, id);
   const exporting = exportControls(tenant, id, false, () => current.look ?? 'plain');
-  host.replaceChildren(heading, nav, status, review, exporting);
+  // An issue's number and date under its name (ADR 0545): under the masthead, on the title page.
+  const issueLine =
+    current.kind === 'edition' ? dateline(current.issue_number, current.issue_date?.name) : '';
+  const dated = issueLine ? node('p', issueLine) : null;
+  if (dated) dated.className = 'read-dateline';
+  host.replaceChildren(heading, ...(dated ? [dated] : []), nav, status, review, exporting);
   if (current.joined) {
     nav.replaceChildren(link('All drafts', `/?${new URLSearchParams({ tenant })}`));
     status.textContent = 'This Chapter was joined. Its notes remain here.';
@@ -146,7 +153,22 @@ export async function compositionScreen(
   const passages: HTMLElement[] = [];
   const article = node('article');
   article.className = 'ls-content';
+  // A part read on its own says who wrote it at its start, under the page's title (ADR 0564).
+  if (current.bylines.length) article.append(bylineLine(tenant, current.bylines));
   host.append(article);
+  // The Newspaper look sets an Edition's pieces, the parts placed directly in it, side by side on
+  // a grid, each in its slot (ADR 0544); the Edition's own text stays above it.
+  const paper = current.kind === 'edition' && current.look === 'newspaper';
+  const grid = node('div');
+  grid.className = 'np';
+  if (paper) article.append(grid);
+  /** Put `part` where it belongs: in its piece, or in the article, above the grid. */
+  const put = (into: HTMLElement | undefined, part: HTMLElement) => {
+    if (into) into.append(part);
+    else if (paper) grid.before(part);
+    else article.append(part);
+  };
+  const pieces: HTMLElement[] = [];
   // Iterative, depth-first assembly; every entry and bundle is authorized by the API.
   const tasks: (
     | {
@@ -155,10 +177,12 @@ export async function compositionScreen(
         payloadId?: string;
         contents?: Contents | null;
         depth?: number;
+        into?: HTMLElement;
       }
     | {
         kind: 'payload';
         payload: Awaited<ReturnType<typeof entityOf>>['information'][number]['payloads'][number];
+        into?: HTMLElement;
       }
   )[] = [{ kind: 'entry', id, contents: presentation }];
   while (tasks.length) {
@@ -170,6 +194,15 @@ export async function compositionScreen(
         // Every part below is asked for now, together, not one after another as it is drawn.
         warmBelow(tenant, outline);
         const entry = await entityOf(tenant, outline.manuscript_source_id ?? task.id);
+        let into = task.into;
+        if (paper && task.depth === 1 && !task.payloadId) {
+          // A piece: its title, its byline, its text and its own parts, and its notes at its end.
+          into = node('section');
+          into.className = 'piece';
+          into.dataset.slot = outline.slot ?? 'column';
+          grid.append(into);
+          pieces.push(into);
+        }
         if (task.id !== id) {
           const numbers =
             numbering ??
@@ -185,12 +218,15 @@ export async function compositionScreen(
           heading.id = `element-${task.id}`;
           // How deep the part is below the work: a part below a part is set smaller.
           if (task.depth) heading.dataset.depth = String(task.depth);
-          article.append(heading);
+          put(into, heading);
+          // Who wrote it, in the world, under its title, or at its start when that isn't shown.
+          if (outline.bylines.length) put(into, bylineLine(tenant, outline.bylines));
         }
         if (outline.joined) {
           if (outline.joined_destination) {
             const target = outline.joined_destination;
-            article.append(
+            put(
+              into,
               link(
                 `Open joined section in ${target.name}`,
                 `${writingAddress(tenant, target.id, 'read')}#element-${target.element_id}`,
@@ -209,7 +245,7 @@ export async function compositionScreen(
         );
         if (task.payloadId) {
           const payload = payloads.get(task.payloadId);
-          if (payload) tasks.push({ kind: 'payload', payload });
+          if (payload) tasks.push({ kind: 'payload', payload, into });
           continue;
         }
         const contents =
@@ -222,7 +258,8 @@ export async function compositionScreen(
           ((task.id === contents.root_id && contents.root_enabled) ||
             contents.contents_chapters.includes(task.id))
         )
-          article.append(
+          put(
+            into,
             contentsNavigation(
               contents.rows.filter((row) => row.id !== task.id),
               (target) => `${writingAddress(tenant, contents.root_id, 'read')}#element-${target}`,
@@ -237,18 +274,25 @@ export async function compositionScreen(
                 id: item.target_id,
                 payloadId: item.payload_id ?? undefined,
                 depth: (task.depth ?? 0) + 1,
+                into,
               });
           } else if (item.kind === 'passage') {
             // Read and print draw a passage in its place, as the rest of the text, without a badge.
             for (const block of [...(item.payloads ?? [])].reverse()) {
               const payload = payloads.get(block);
-              if (payload) tasks.push({ kind: 'payload', payload });
+              if (payload) tasks.push({ kind: 'payload', payload, into });
             }
           } else if (item.kind !== 'payload')
-            tasks.push({ kind: 'entry', id: item.id, contents, depth: (task.depth ?? 0) + 1 });
+            tasks.push({
+              kind: 'entry',
+              id: item.id,
+              contents,
+              depth: (task.depth ?? 0) + 1,
+              into,
+            });
           else {
             const payload = payloads.get(item.id);
-            if (payload) tasks.push({ kind: 'payload', payload });
+            if (payload) tasks.push({ kind: 'payload', payload, into });
           }
         }
       } catch (error) {
@@ -259,18 +303,23 @@ export async function compositionScreen(
       const part = node('section');
       part.id = `element-${task.payload.id}`;
       part.innerHTML = await renderWithMentions(tenant, task.payload.content);
-      article.append(part);
+      put(task.into, part);
       passages.push(part);
     } else if (task.payload.kind === 'picture') {
       const img = node('img');
       img.id = `element-${task.payload.id}`;
       img.alt = 'Manuscript illustration';
       img.src = await loadFile(task.payload);
-      article.append(img);
+      put(task.into, img);
     }
   }
   // Each chapter ends with its notes, and a note's number opens it in place (ADR 0536).
+  // On the Newspaper's page, each piece ends with its own notes.
   const notes = gatherNotes(article);
+  pieces.forEach((piece, n) => {
+    for (const [part, taken] of gatherNotes(piece, `p${n}-`)) notes.set(part, taken);
+  });
+  if (paper && !grid.childElementCount) grid.remove();
   notesInPlace(article);
   const count = readingCount(article, passages, { tenant, id, scope: 'assembled' }, notes);
   marginNotes(article);
@@ -300,4 +349,27 @@ export const entityRead = (tenant: string, id: string) =>
 
 export function entityOf(tenant: string, id: string) {
   return entityRead(tenant, id).then(({ entity }) => entity);
+}
+
+/** A text as the editor reads it, shared by the reads of one moment (ADR 0536). */
+export const editorOf = (tenant: string, information: string) =>
+  sharedRead(`editor:${tenant}:${information}`, async () =>
+    unwrap(
+      await client.GET('/tenants/{tenant_id}/information/{information_id}/editor', {
+        params: { path: { tenant_id: tenant, information_id: information } },
+      }),
+    ),
+  );
+
+/** Start the reads a Scene told in a part makes to draw itself: its outline, the entry whose
+ * text it reads, and that text, each as soon as the one before names it (ADR 0556). */
+export function warmTelling(tenant: string, id: string) {
+  void outlineOf(tenant, id)
+    .then(async (outline) => {
+      if (!outline.manuscript_source_id) return;
+      const entity = await entityOf(tenant, outline.manuscript_source_id);
+      const text = entity.information.find((i) => i.type === 'manuscript');
+      if (text) await editorOf(tenant, text.id);
+    })
+    .catch(() => {});
 }

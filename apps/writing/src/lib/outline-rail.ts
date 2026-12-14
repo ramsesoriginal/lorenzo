@@ -15,6 +15,8 @@ import { client, unwrap } from './api';
 import { CHAPTER_DRAG, outlineOf } from './composition';
 import { BRANDING_CSS_URL } from './config';
 import type { FocusPlace } from './focus-place';
+import { newIssue } from './issue';
+import { issueBeside, offersNewIssue } from './issue-words';
 import { moveControls } from './manuscript-move';
 import { numberedTitle, numberingOf } from './numbering';
 import { type RailRow, railRows, readOutlineTexts } from './outline-texts';
@@ -42,6 +44,8 @@ export type RailHooks = {
   refuse(text: string): void;
   /** The work's own settings: its numbering, contents and Editions. */
   settings(section?: 'editions'): void;
+  /** Bring an Edition's Writing archive in as this Book's newest Edition (ADR 0565); a Book's only. */
+  importEdition?(): void;
   /** Hide the rail, as the head's Outline button does. */
   hide(): void;
   /** The part `id` is about to be chosen: under the pointer, or the focused row. */
@@ -115,7 +119,7 @@ export async function outlineRail(
   await Promise.all(
     rows
       // The top too: `root` is as the page first read it, and parts may have come since.
-      .filter((row) => row.children.length)
+      .filter((row) => row.children.length || row.id === root.id)
       .map(async (row) => {
         const entry = await outlineOf(tenant, row.id).catch(() => null);
         if (entry) outlines.set(row.id, entry);
@@ -168,21 +172,59 @@ export async function outlineRail(
 
   const fresh = (id: string) => outlineOf(tenant, id);
 
-  /** Run a change to the outline: save the page, make it, read again, focus `id`'s row. */
+  /** Run a change to the outline: save the page, make it, read again, focus `id`'s row. One the
+   * rail already `shown` is put back as the server has it when it is refused (ADR 0556). */
   const change = async (
     id: string,
     run: () => Promise<{ title: string; undo?: () => Promise<void> } | null>,
     place: FocusPlace = { kind: 'row', entry: id },
+    shown = false,
   ) => {
     try {
       await hooks.settle();
       const made = await run();
-      if (!made) return;
+      if (!made) {
+        if (shown) await hooks.refresh(place);
+        return;
+      }
       await hooks.refresh(place);
       hooks.done(made.title, made.undo);
     } catch (error) {
       hooks.refuse(error instanceof Error ? error.message : 'This change could not be made.');
+      if (shown) await hooks.refresh(place).catch(() => {});
     }
+  };
+
+  /** The row `id` and the rows of what it holds, drawn one after another. */
+  const blockOf = (id: string) => {
+    const item = itemOf(id);
+    if (!item) return [];
+    const level = Number(item.getAttribute('aria-level'));
+    const block = [item];
+    for (
+      let next = item.nextElementSibling;
+      next instanceof HTMLElement && Number(next.getAttribute('aria-level')) > level;
+      next = next.nextElementSibling
+    )
+      block.push(next);
+    return block;
+  };
+  /** Show `id`'s row, with what it holds, before its sibling `before` (after the last when null)
+   * at once, as the server is still to make the move (ADR 0556). */
+  const showRow = (id: string, before: string | null) => {
+    const moving = blockOf(id);
+    const parent = byId.get(id)?.parent;
+    const first = moving[0];
+    if (!first || !parent) return false;
+    const last = (byId.get(parent)?.children ?? []).filter((x) => x !== id).at(-1);
+    const anchor = before
+      ? itemOf(before)
+      : (blockOf(last ?? '').at(-1)?.nextElementSibling ?? null);
+    if ((before && !anchor) || (!before && !last) || anchor === first) return false;
+    const focused = first.contains(document.activeElement);
+    for (const item of moving) tree.insertBefore(item, anchor);
+    if (focused) first.focus();
+    return true;
   };
 
   /** Put the outline of `parent` in the order `ids`, written as the page writes it. */
@@ -223,8 +265,17 @@ export async function outlineRail(
     return { parent, before: ids[ids.indexOf(id) + 1] ?? null };
   };
 
-  const reorder = (id: string, step: -1 | 1, place?: FocusPlace) =>
-    change(
+  const reorder = (id: string, step: -1 | 1, place?: FocusPlace) => {
+    // Among its sibling parts, it shows in its new place at once.
+    const parent = byId.get(id)?.parent;
+    const kin = parent ? (byId.get(parent)?.children ?? []) : [];
+    const at = kin.indexOf(id);
+    const shown =
+      at >= 0 &&
+      at + step >= 0 &&
+      at + step < kin.length &&
+      showRow(id, step < 0 ? (kin[at - 1] as string) : (kin[at + 2] ?? null));
+    return change(
       id,
       async () => {
         const row = byId.get(id);
@@ -263,7 +314,9 @@ export async function outlineRail(
         };
       },
       place,
+      shown,
     );
+  };
 
   const nest = (id: string) =>
     change(id, async () => {
@@ -375,6 +428,7 @@ export async function outlineRail(
         : where === 'after'
           ? (list[list.indexOf(target) + 1] ?? null)
           : null;
+    const shown = parent === source && before !== dragged && showRow(dragged, before);
     void change(
       dragged,
       async () => {
@@ -396,6 +450,7 @@ export async function outlineRail(
         };
       },
       place,
+      shown,
     );
   };
 
@@ -485,6 +540,18 @@ export async function outlineRail(
     (controls as HTMLDetailsElement).open = true;
   };
 
+  const makeIssue = async () => {
+    try {
+      await hooks.settle();
+      const below = rows
+        .filter((row) => row.id !== root.id)
+        .map((row) => ({ id: row.id, kind: kinds.get(row.id) }));
+      await newIssue(tenant, work, below);
+    } catch (error) {
+      hooks.refuse(error instanceof Error ? error.message : 'The issue could not be made.');
+    }
+  };
+
   const menuFor = (anchor: HTMLElement, id: string) => {
     const top = id === root.id;
     const entries: MenuItem[] = [{ label: 'Open', keys: 'Enter', run: () => hooks.open(id) }];
@@ -536,6 +603,19 @@ export async function outlineRail(
         ...(root.kind === 'edition'
           ? [{ label: 'Editions…', icon: 'kind-edition', run: () => hooks.settings('editions') }]
           : []),
+        ...(hooks.importEdition
+          ? [{ label: 'Import an Edition…', icon: 'upload', run: () => hooks.importEdition?.() }]
+          : []),
+        // The next issue of a newspaper, or of any numbered Edition (ADR 0545).
+        ...(offersNewIssue(work)
+          ? [
+              {
+                label: 'New issue from this one',
+                icon: 'kind-edition',
+                run: () => void makeIssue(),
+              },
+            ]
+          : []),
       );
       for (const edition of work.editions.filter((e) => e.id !== root.id))
         entries.push({ label: `Open ${edition.name}`, run: () => hooks.open(edition.id) });
@@ -560,7 +640,8 @@ export async function outlineRail(
     const held = row.passages
       ? `, ${row.passages === 1 ? 'one passage' : `${row.passages} passages`} with readers of ${row.passages === 1 ? 'its' : 'their'} own`
       : '';
-    return `${numberedTitle(name(row.id), shownNumber(row.id))}, ${fmt(n)} ${n === 1 ? 'word' : 'words'}${held}`;
+    const issue = row.id === root.id && issueBeside(name(row.id), work.issue_number);
+    return `${numberedTitle(name(row.id), shownNumber(row.id))}${issue ? `, ${issue}` : ''}, ${fmt(n)} ${n === 1 ? 'word' : 'words'}${held}`;
   };
   const draw = (row: RailRow, into: HTMLElement, at = 1, of = 1) => {
     const item = el('li', '', 'rail-item');
@@ -581,6 +662,13 @@ export async function outlineRail(
       ' ',
       el('span', row.id === root.id ? '' : fmt(row.own), 'w'),
     );
+    // An issue's number under its name (ADR 0545).
+    const issue = row.id === root.id ? issueBeside(name(row.id), work.issue_number) : '';
+    if (issue) {
+      const names = el('span', '', 'rail-names');
+      line.querySelector('.t')?.replaceWith(names);
+      names.append(el('span', name(row.id), 't'), el('span', issue, 'rail-issue'));
+    }
     // A part holding passages says so (ADR 0546): an icon before its count, as the prototype's
     // lock, and in words in the row's name.
     if (row.passages) {

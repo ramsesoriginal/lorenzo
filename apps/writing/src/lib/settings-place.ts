@@ -6,6 +6,8 @@
 import { client, unwrap } from './api';
 import { compositionReview } from './composition-review';
 import { contentsOf } from './contents';
+import { askIssueDate, issueDates, setIssueDates, setIssueNumber, takeArrival } from './issue';
+import { issueLabel } from './issue-words';
 import { numberingOf } from './numbering';
 import {
   example,
@@ -22,6 +24,8 @@ type Outline = {
   name: string;
   kind: string;
   editions: { id: string; name: string }[];
+  issue_number?: number | null;
+  issue_date?: { entity_id: string; name: string } | null;
 };
 
 export type SettingsHooks = {
@@ -31,6 +35,8 @@ export type SettingsHooks = {
   open(id: string): void;
   /** Open the settings of the work's top, from a part's. */
   top(): void;
+  /** A change made, with the way to take it back. */
+  done(title: string, undo: () => Promise<void>): void;
 };
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = '') => {
@@ -335,6 +341,94 @@ export async function settingsPlace(
       own.fields.append(all);
     }
     form.append(own.box);
+  }
+
+  if (top && part.kind === 'edition') {
+    // This issue: its own number and in-world date, for the dateline (ADR 0545).
+    const issue = section(
+      'issue',
+      'This issue',
+      'Its number and its date in the world. The Newspaper look prints them under the masthead. Changing them changes only this issue.',
+    );
+    let number = part.issue_number ?? null;
+    const numberField = numberInput(number);
+    const writeNumber = async (next: number | null) => {
+      number = await setIssueNumber(tenant, id, next);
+      numberField.value = number == null ? '' : String(number);
+      await hooks.saved();
+    };
+    numberField.addEventListener('change', () => {
+      const before = number;
+      const next = numberField.value ? Math.max(1, Math.round(Number(numberField.value))) : null;
+      if (next === before) return;
+      status.textContent = 'Saving…';
+      void writeNumber(next).then(
+        () => {
+          status.textContent = 'Saved';
+          hooks.done(next ? `Number: ${issueLabel(next)}` : 'Number cleared', () =>
+            writeNumber(before),
+          );
+        },
+        (error: unknown) => {
+          status.textContent = error instanceof Error ? error.message : 'This could not be saved.';
+          numberField.value = before == null ? '' : String(before);
+        },
+      );
+    });
+    let date = part.issue_date ?? null;
+    const dateText = el('span', '', 'settings-value');
+    const dateButton = el('button', '', 'btn btn-secondary');
+    dateButton.type = 'button';
+    dateButton.id = 'issue-date';
+    const showDate = () => {
+      dateText.textContent = date?.name ?? 'Not set';
+      dateButton.textContent = date ? 'Change' : 'Set the date';
+      dateButton.setAttribute('aria-label', date ? 'Change the date' : 'Set the date');
+    };
+    showDate();
+    const writeDates = async (periods: string[]) => {
+      await setIssueDates(tenant, id, periods);
+      const read = await unwrap(
+        await client.GET('/tenants/{tenant_id}/writing/entries/{id}', {
+          params: { path: { tenant_id: tenant, id } },
+        }),
+      );
+      date = read.issue_date ?? null;
+      showDate();
+      await hooks.saved();
+    };
+    dateButton.addEventListener('click', () => {
+      void (async () => {
+        const before = await issueDates(tenant, id);
+        const chosen = await askIssueDate(tenant, before);
+        dateButton.focus();
+        if (!chosen || chosen.join() === before.join()) return;
+        status.textContent = 'Saving…';
+        try {
+          await writeDates(chosen);
+          status.textContent = 'Saved';
+          hooks.done(date ? `Date: ${date.name}` : 'Date cleared', () => writeDates(before));
+        } catch (error) {
+          status.textContent = error instanceof Error ? error.message : 'This could not be saved.';
+        }
+      })();
+    });
+    const dateRow = el('div', '', 'settings-field');
+    const dateLabel = el('span', 'In-world date');
+    dateLabel.id = 'issue-date-label';
+    dateText.id = 'issue-date-value';
+    dateButton.setAttribute('aria-describedby', 'issue-date-label issue-date-value');
+    const dateLine = el('span', '', 'settings-date');
+    dateLine.append(dateText, dateButton);
+    dateRow.append(dateLabel, dateLine);
+    // Just made from the issue before: what it shares and copies, said once, beside the date it
+    // asks for (ADR 0545).
+    const arrival = takeArrival(id);
+    const note = el('p', arrival ?? '', 'settings-arrival');
+    note.setAttribute('role', 'status');
+    note.hidden = !arrival;
+    issue.fields.append(note, field('Number', numberField), dateRow);
+    form.append(issue.box);
   }
 
   if (top && part.kind === 'edition') {

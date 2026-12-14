@@ -86,12 +86,14 @@ from lorenzo_api.models import (
     LivedBefore,
     Location,
     LocationPart,
+    ManuscriptByline,
     ManuscriptContents,
     ManuscriptLook,
     ManuscriptNumbering,
     ManuscriptPassage,
     ManuscriptPlacement,
     ManuscriptRedirect,
+    ManuscriptSlot,
     Map,
     MapLayer,
     MapPlacement,
@@ -389,6 +391,13 @@ class Content:
     manuscript_numbering: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     # entry -> its look, where it isn't Plain (ADR 0553).
     manuscript_looks: dict[uuid.UUID, str] = field(default_factory=dict)
+    # part -> its bylines in order, each {"entity": the entry it names, "name": a typed name},
+    # one of the two set (ADR 0564).
+    manuscript_bylines: dict[uuid.UUID, list[dict[str, Any]]] = field(default_factory=dict)
+    # Each newspaper piece's slot that isn't Column (ADR 0544).
+    manuscript_slots: dict[uuid.UUID, str] = field(default_factory=dict)
+    # An Edition's issue number, where it has one (ADR 0545).
+    edition_numbers: dict[uuid.UUID, int] = field(default_factory=dict)
     carrier_coverage: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     editions: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
     # A scene appearance without a Session -> its Scene (ADR 0563); one in a Session is play.
@@ -703,9 +712,15 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
     c.writing_biographies = {
         e for (e,) in await rows(WritingBiography.entity_id, where=WritingBiography.tenant_id == t)
     }
-    c.editions = dict(
-        await rows(Edition.entity_id, Edition.book_entity_id, where=Edition.tenant_id == t)
+    # One read for the Editions and their numbers (ADR 0545).
+    edition_rows = await rows(
+        Edition.entity_id,
+        Edition.book_entity_id,
+        Edition.issue_number,
+        where=Edition.tenant_id == t,
     )
+    c.editions = {e: book for e, book, _ in edition_rows}
+    c.edition_numbers = {e: number for e, _, number in edition_rows if number is not None}
     for entity_id in c.scene_appearances:
         c.kinds[entity_id].add("scene_appearance")
     c.manuscript_redirects = {
@@ -746,6 +761,19 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
     c.manuscript_looks = dict(
         await rows(
             ManuscriptLook.entity_id, ManuscriptLook.look, where=ManuscriptLook.tenant_id == t
+        )
+    )
+    for part, named, typed in await rows(
+        ManuscriptByline.entity_id,
+        ManuscriptByline.named_entity_id,
+        ManuscriptByline.name,
+        where=ManuscriptByline.tenant_id == t,
+        order_by=(ManuscriptByline.entity_id, ManuscriptByline.position),
+    ):
+        c.manuscript_bylines.setdefault(part, []).append({"entity": named, "name": typed})
+    c.manuscript_slots = dict(
+        await rows(
+            ManuscriptSlot.entity_id, ManuscriptSlot.slot, where=ManuscriptSlot.tenant_id == t
         )
     )
     c.manuscript_numbering = dict(

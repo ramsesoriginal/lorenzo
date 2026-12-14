@@ -3104,6 +3104,89 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/writing/entries/{id}/slot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change Slot
+         * @description Where a part placed in an Edition sits on the Newspaper look's page (ADR 0544). Column
+         *     removes the setting.
+         */
+        put: operations["change_slot"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/writing/entries/{id}/issue-number": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change Issue Number
+         * @description An Edition's own number, "Issue 14" (ADR 0545); null takes it away.
+         */
+        put: operations["change_issue_number"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/writing/entries/{id}/bylines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change Bylines
+         * @description Who wrote a part, in the world, in order (ADR 0564). The list replaces the bylines the
+         *     author can see; one naming an entry they can't see stays where it was.
+         */
+        put: operations["change_bylines"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/writing/bylines/{entity_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Signed By
+         * @description What an entry wrote in this library, as far as the reader can see: the parts whose
+         *     bylines name it, for its card's "Wrote" (ADR 0564).
+         */
+        get: operations["signed_by"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/writing/biographies": {
         parameters: {
             query?: never;
@@ -3116,6 +3199,26 @@ export interface paths {
         put?: never;
         /** Create Biography */
         post: operations["create_biography"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/writing/scenes/{scene_id}/tellings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scene Tellings
+         * @description The tellings of a Scene the reader can see, each with where it stands (ADR 0555).
+         */
+        get: operations["scene_tellings"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3288,6 +3391,29 @@ export interface paths {
         get: operations["review_export_source"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/writing/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Archive
+         * @description Makes the work a `lorenzo-writing/1` archive holds, in one transaction and always with new
+         *     ids: on its own, or with `into_book_id`, an Edition's archive as that Book's newest Edition.
+         *     Authors only. The archive is checked whole first; a refusal (422) says what is wrong. The
+         *     answer names what was made, the page to open, and what was not found or left out.
+         */
+        post: operations["import_archive"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8973,6 +9099,13 @@ export interface components {
             /** Payload Id */
             payload_id?: string | null;
         };
+        /** Body_import_archive */
+        Body_import_archive: {
+            /** File */
+            file: string;
+            /** Into Book Id */
+            into_book_id?: string | null;
+        };
         /** Body_set_cover */
         Body_set_cover: {
             /** File */
@@ -9409,6 +9542,22 @@ export interface components {
             status: "ok" | "error";
             item?: components["schemas"]["ItemOut"] | null;
             problem?: components["schemas"]["ProblemOut"] | null;
+        };
+        /**
+         * Byline
+         * @description One byline as a reader sees it: an entry it names, with the entry's current name, or a
+         *     name typed for it (no `entity_id`).
+         */
+        Byline: {
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Name */
+            name: string;
+        };
+        /** Bylines */
+        Bylines: {
+            /** Bylines */
+            bylines: components["schemas"]["NewByline"][];
         };
         /** CalendarCreate */
         CalendarCreate: {
@@ -12253,6 +12402,15 @@ export interface components {
             }[] | null;
             /** Passages */
             passages?: components["schemas"]["ExportPassage"][];
+            /** Bylines */
+            bylines?: components["schemas"]["Byline"][];
+            /** Slot */
+            slot?: ("lead" | "box" | "full") | null;
+            /** Issue Number */
+            issue_number?: number | null;
+            issue_date?: components["schemas"]["IssueDate"] | null;
+            /** Look */
+            look?: string | null;
         };
         /**
          * ExportPassage
@@ -12328,6 +12486,8 @@ export interface components {
              * @default
              */
             version: string;
+            /** Book Name */
+            book_name?: string | null;
             /** Entries */
             entries: components["schemas"]["ExportEntry"][];
             /** Payloads */
@@ -13131,6 +13291,64 @@ export interface components {
             is_public: boolean;
         };
         /**
+         * ImportResult
+         * @description `id` is what was made: the new Book, or the part (an imported Edition, into a Book, is the
+         *     Edition). `open_id` is the page to open.
+         */
+        ImportResult: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Open Id
+             * Format: uuid
+             */
+            open_id: string;
+            /** Name */
+            name: string;
+            summary: components["schemas"]["ImportSummary"];
+        };
+        /**
+         * ImportSummary
+         * @description What was made, and what was not found or left out, for the toast and its Details.
+         */
+        ImportSummary: {
+            /**
+             * Parts
+             * @default 0
+             */
+            parts: number;
+            /**
+             * Chapters
+             * @default 0
+             */
+            chapters: number;
+            /**
+             * Pictures
+             * @default 0
+             */
+            pictures: number;
+            /** New Scenes */
+            new_scenes?: string[];
+            /** Viewpoints Left Out */
+            viewpoints_left_out?: string[];
+            /** Bylines As Names */
+            bylines_as_names?: string[];
+            /** Passages Narrowed */
+            passages_narrowed?: string[];
+            /** Dates Left Out */
+            dates_left_out?: string[];
+            /** Joined Left Out */
+            joined_left_out?: string[];
+            /**
+             * Pictures Left Out
+             * @default 0
+             */
+            pictures_left_out: number;
+        };
+        /**
          * IncludableOut
          * @description Whether a user may include a repository in one they own (ADR 0431): they own it
          *     (`by = owner`), or its terms allow it (`by = terms`).
@@ -13528,6 +13746,24 @@ export interface components {
          * @enum {string}
          */
         InviteRole: "player" | "gm" | "author" | "orga";
+        /**
+         * IssueDate
+         * @description An Edition's in-world date: the period, in its calendar's own words (ADR 0545).
+         */
+        IssueDate: {
+            /**
+             * Entity Id
+             * Format: uuid
+             */
+            entity_id: string;
+            /** Name */
+            name: string;
+        };
+        /** IssueNumber */
+        IssueNumber: {
+            /** Issue Number */
+            issue_number: number | null;
+        };
         /**
          * ItemCreate
          * @description POST /items - see ADR 0032/RFC 0005. Creates Entity + Item + one
@@ -14340,7 +14576,7 @@ export interface components {
              * Look
              * @enum {string}
              */
-            look: "plain" | "book" | "tome" | "scroll";
+            look: "plain" | "book" | "tome" | "scroll" | "newspaper";
         };
         /**
          * MadePrivateOut
@@ -15135,6 +15371,16 @@ export interface components {
              */
             first_edition_id?: string;
         };
+        /**
+         * NewByline
+         * @description An entry the byline names, or a name typed for it that is no entry.
+         */
+        NewByline: {
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Name */
+            name?: string | null;
+        };
         /** NewEdition */
         NewEdition: {
             /**
@@ -15149,6 +15395,8 @@ export interface components {
              * Format: uuid
              */
             source_edition_id: string;
+            /** Issue Number */
+            issue_number?: number | null;
         };
         /** NewManuscript */
         NewManuscript: {
@@ -15470,6 +15718,13 @@ export interface components {
             version: string;
             /** Texts */
             texts: components["schemas"]["OutlineText"][];
+            /**
+             * Bylines
+             * @default []
+             */
+            bylines: components["schemas"]["Byline"][];
+            /** Slot */
+            slot?: ("lead" | "box" | "full") | null;
         };
         /** OutlineOrder */
         OutlineOrder: {
@@ -16322,6 +16577,24 @@ export interface components {
              * @description The entry's version, for the next save or undo (ADR 0543).
              */
             version: string;
+        };
+        /**
+         * PathStep
+         * @description An entry the part is placed in, on the way up to its work (ADR 0556).
+         */
+        PathStep: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "book" | "edition" | "chapter" | "scene" | "scene_telling" | "biography" | "carrier";
         };
         /** PayloadDescriptionOut */
         PayloadDescriptionOut: {
@@ -18832,6 +19105,27 @@ export interface components {
             /** Can Manage */
             can_manage: boolean;
         };
+        /**
+         * SceneTellingSummary
+         * @description Where a Scene is told (ADR 0555): a telling, whose text it has, and the work it is in.
+         */
+        SceneTellingSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Own Text */
+            own_text: boolean;
+            viewpoint?: components["schemas"]["ManuscriptSummary"] | null;
+            /**
+             * Within
+             * @default []
+             */
+            within: components["schemas"]["TellingPlace"][];
+        };
         /** SceneUpdate */
         SceneUpdate: {
             /** Name */
@@ -19262,6 +19556,37 @@ export interface components {
         ShowcaseUpdate: {
             /** Entity Ids */
             entity_ids: string[];
+        };
+        /**
+         * SignedPart
+         * @description A part whose bylines name an entry, with the works it stands in, top first.
+         */
+        SignedPart: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "book" | "edition" | "chapter" | "scene" | "scene_telling" | "biography" | "carrier";
+            /**
+             * Path
+             * @default []
+             */
+            path: components["schemas"]["PathStep"][];
+        };
+        /** Slot */
+        Slot: {
+            /**
+             * Slot
+             * @enum {string}
+             */
+            slot: "lead" | "column" | "box" | "full";
         };
         /** SocialWebCreate */
         SocialWebCreate: {
@@ -20136,6 +20461,21 @@ export interface components {
             name: string;
             /** Value */
             value: boolean | null;
+        };
+        /** TellingPlace */
+        TellingPlace: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "book" | "edition" | "chapter" | "scene_telling";
         };
         /**
          * TemplateCellOut
@@ -21029,7 +21369,17 @@ export interface components {
              * @default plain
              * @enum {string}
              */
-            look: "plain" | "book" | "tome" | "scroll";
+            look: "plain" | "book" | "tome" | "scroll" | "newspaper";
+            /**
+             * Bylines
+             * @default []
+             */
+            bylines: components["schemas"]["Byline"][];
+            /** Slot */
+            slot?: ("lead" | "box" | "full") | null;
+            /** Issue Number */
+            issue_number?: number | null;
+            issue_date?: components["schemas"]["IssueDate"] | null;
             /**
              * Joined
              * @default false
@@ -21046,6 +21396,11 @@ export interface components {
              * @default []
              */
             elements: components["schemas"]["Element"][];
+            /**
+             * Path
+             * @default []
+             */
+            path: components["schemas"]["PathStep"][];
             /** Version */
             version: string;
         };
@@ -32645,6 +33000,288 @@ export interface operations {
             };
         };
     };
+    change_slot: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+            };
+            path: {
+                tenant_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Slot"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingEntry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    change_issue_number: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+            };
+            path: {
+                tenant_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssueNumber"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingEntry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    change_bylines: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+            };
+            path: {
+                tenant_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Bylines"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingEntry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    signed_by: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedPart"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     list_biographies: {
         parameters: {
             query?: {
@@ -32735,6 +33372,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WritingEntry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    scene_tellings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneTellingSummary"][];
                 };
             };
             /** @description Validation Error */
@@ -33563,6 +34266,75 @@ export interface operations {
                 };
                 content: {
                     "application/zip": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    import_archive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_archive"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
                 };
             };
             /** @description Validation Error */

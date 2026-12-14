@@ -315,7 +315,9 @@ from lorenzo_api.models.writing_review import WritingReviewGrant, WritingReviewN
 
 from .manuscript import SceneTelling as SceneTelling
 from .manuscript import WritingBiography as WritingBiography
+from .manuscript_byline import ManuscriptByline as ManuscriptByline
 from .manuscript_contents import ManuscriptContents as ManuscriptContents
 from .manuscript_goal import ManuscriptGoal as ManuscriptGoal
 from .manuscript_look import ManuscriptLook as ManuscriptLook
 from .manuscript_numbering import ManuscriptNumbering as ManuscriptNumbering
+from .manuscript_slot import ManuscriptSlot as ManuscriptSlot

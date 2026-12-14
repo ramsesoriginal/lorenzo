@@ -6,7 +6,7 @@ import io
 import json
 import uuid
 import zipfile
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from fastapi import Response
 from pydantic import BaseModel, Field
@@ -14,17 +14,23 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from lorenzo_api.campaign_access import is_tenant_author
+from lorenzo_api.campaign_access import is_tenant_author, is_tenant_participant
 from lorenzo_api.chapter_numbering import projection
 from lorenzo_api.dependencies import CurrentUser
+from lorenzo_api.entry_visibility import visible_entry_clause
 from lorenzo_api.exceptions import ManuscriptExportError
+from lorenzo_api.information_visibility import resolve_information_visibility
+from lorenzo_api.manuscript_bylines import Byline, visible_bylines
 from lorenzo_api.manuscript_contents import contents_tree, visible_contents
 from lorenzo_api.manuscript_passages import PASSAGE
 from lorenzo_api.models import (
+    Edition,
     Entity,
     Information,
     ManuscriptContents,
+    ManuscriptLook,
     ManuscriptNumbering,
+    ManuscriptSlot,
     Payload,
     PayloadDescription,
     PayloadPicture,
@@ -32,7 +38,14 @@ from lorenzo_api.models import (
 )
 from lorenzo_api.routers.chapter_numbering import read_numbering
 from lorenzo_api.routers.manuscript_contents import read_contents
-from lorenzo_api.routers.writing import Element, JoinedDestination, result, writing_kind
+from lorenzo_api.routers.writing import (
+    Element,
+    IssueDate,
+    JoinedDestination,
+    issue_date_of,
+    result,
+    writing_kind,
+)
 from lorenzo_api.routers.writing_reviews import scope, sources
 
 MAX_ENTRIES = 5_000
@@ -86,12 +99,23 @@ class ExportEntry(BaseModel):
     contents_settings: dict[str, Any] | None = None
     contents: list[dict[str, Any]] | None = None
     passages: list[ExportPassage] = Field(default_factory=list)
+    # Who wrote the part, in the world, as far as the exporter can see (ADR 0564).
+    bylines: list[Byline] = Field(default_factory=list)
+    # Its place on the page, when it is placed directly in an Edition (ADR 0544).
+    slot: Literal["lead", "box", "full"] | None = None
+    # An Edition's number and in-world date, for its dateline (ADR 0545).
+    issue_number: int | None = None
+    issue_date: IssueDate | None = None
+    # Its look in Read and print, when it has one other than Plain (ADR 0553, ADR 0565).
+    look: str | None = None
 
 
 class ExportSnapshot(BaseModel):
     format: Literal["lorenzo-writing/1"] = "lorenzo-writing/1"
     root_id: uuid.UUID
     version: str = ""
+    # The Book an exported Edition belongs to, so that an import can name it (ADR 0565).
+    book_name: str | None = None
     entries: list[ExportEntry]
     payloads: list[ExportPayload] = Field(default_factory=list)
 
@@ -139,6 +163,10 @@ async def ordinary_entries(
                 shows_title=view.shows_title,
                 joined=view.joined,
                 joined_destination=view.joined_destination,
+                bylines=view.bylines,
+                slot=view.slot,
+                issue_number=view.issue_number,
+                issue_date=view.issue_date,
             )
         if payload is None:
             for element in reversed(loaded[id].elements):
@@ -217,6 +245,43 @@ async def review_entries(
         raise too_large()
     numbers = await projection(session, tenant, root, reachable, placements)
     presentation, contents = await contents_tree(session, tenant, root, reachable, placements)
+    signed = await visible_bylines(session, tenant, user.id, reachable)
+    # A slot counts only on a part placed directly in an Edition (ADR 0544).
+    in_edition = set(
+        await session.scalars(
+            select(Edition.entity_id).where(
+                Edition.tenant_id == tenant,
+                Edition.entity_id.in_({link.parent_entity_id for link in placements}),
+            )
+        )
+    )
+    slots = {
+        row.entity_id: row.slot
+        for row in await session.scalars(
+            select(ManuscriptSlot).where(
+                ManuscriptSlot.tenant_id == tenant,
+                ManuscriptSlot.entity_id.in_(
+                    [
+                        link.child_entity_id
+                        for link in placements
+                        if link.parent_entity_id in in_edition
+                    ]
+                ),
+            )
+        )
+    }
+    # The issue's number, and its date only for a reader of the library: a reviewer from outside
+    # sees no period of it, as with a byline naming an entry (ADR 0545).
+    editions = {
+        row.entity_id: row
+        for row in await session.scalars(
+            select(Edition).where(Edition.tenant_id == tenant, Edition.entity_id.in_(reachable))
+        )
+    }
+    dates = {}
+    if editions and await is_tenant_participant(session, tenant_id=tenant, user_id=user.id):
+        vis = await resolve_information_visibility(session, tenant_id=tenant, user_id=user.id)
+        dates = {id: await issue_date_of(session, tenant, id, vis) for id in editions}
     entries = []
     for item in rows:
         elements: list[Element] = []
@@ -246,6 +311,12 @@ async def review_entries(
                 uses_scene_manuscript=manuscript_sources[item.id] != item.id,
                 shows_title=item.id not in untitled,
                 number=numbers.get(item.id),
+                bylines=signed.get(item.id, []),
+                slot=cast(Literal["lead", "box", "full"], slots[item.id])
+                if item.id in slots
+                else None,
+                issue_number=editions[item.id].issue_number if item.id in editions else None,
+                issue_date=dates.get(item.id),
                 contents=[row.model_dump(mode="json") for row in selected_contents]
                 if selected_contents is not None
                 else None,
@@ -358,6 +429,20 @@ async def assemble(
         for block in el.payloads
     }
     await describe_passages(session, tenant, entries, user)
+    looks = {
+        row.entity_id: row.look
+        for row in await session.execute(
+            select(ManuscriptLook.entity_id, ManuscriptLook.look).where(
+                ManuscriptLook.tenant_id == tenant, ManuscriptLook.entity_id.in_(entry_ids)
+            )
+        )
+    }
+    for entry in entries:
+        entry.look = looks.get(entry.id)
+    root_edition = None if review else await session.get(Edition, root)
+    if root_edition is not None:
+        book = await session.get(Entity, root_edition.book_entity_id)
+        snapshot.book_name = book.name if book else None
     for model, field in (
         (ManuscriptNumbering, "numbering"),
         (ManuscriptContents, "contents_settings"),
@@ -430,11 +515,31 @@ async def assemble(
     found = {payload.id for payload in snapshot.payloads}
     if found != payload_ids:
         raise ManuscriptExportError(detail="This writing changed. Open the export preview again.")
-    # Do not include identifiers of world references outside the selected export graph.
+    # A reviewer's export names no world reference outside the selected graph. An Author's keeps
+    # a telling's Scene and viewpoint where the Author can read them, so that an import can
+    # connect them again (ADR 0565).
+    readable: set[uuid.UUID] = set()
+    outside = {
+        id
+        for entry in entries
+        for id in (entry.scene_id, entry.viewpoint_id)
+        if id is not None and id not in entry_ids
+    }
+    if outside and not review:
+        vis = await resolve_information_visibility(session, tenant_id=tenant, user_id=user.id)
+        readable = set(
+            await session.scalars(
+                select(Entity.id).where(
+                    Entity.tenant_id == tenant,
+                    Entity.id.in_(outside),
+                    visible_entry_clause(vis, Entity.id),
+                )
+            )
+        )
     for entry in entries:
-        if entry.scene_id not in entry_ids:
+        if entry.scene_id not in entry_ids and entry.scene_id not in readable:
             entry.scene_id = None
-        if entry.viewpoint_id not in entry_ids:
+        if entry.viewpoint_id not in entry_ids and entry.viewpoint_id not in readable:
             entry.viewpoint_id = None
     snapshot.version = (
         'W/"'
@@ -480,7 +585,8 @@ def source_archive(snapshot: ExportSnapshot) -> bytes:
                 "the entry's passages list names it.\n"
                 "Notes, private material you cannot read, "
                 "history and unsent drafts are not included.\n"
-                "This is manuscript source, not a library backup. An importer is not provided.\n"
+                "This is manuscript source, not a library backup. Lorenzo Writing imports it\n"
+                "back as a new work, or as a new Edition of a Book (ADR 0565).\n"
             ),
         )
     return output.getvalue()

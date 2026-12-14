@@ -15,7 +15,7 @@ import hashlib
 import json
 import uuid
 from collections import defaultdict
-from typing import Annotated
+from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import BaseModel
@@ -27,13 +27,17 @@ from lorenzo_api.entry_visibility import visible_entry_clause
 from lorenzo_api.etag import matches_if_none_match
 from lorenzo_api.exceptions import InvalidOutlineCursorError, OutlineChangedError
 from lorenzo_api.information_visibility import resolve_information_visibility
+from lorenzo_api.manuscript_bylines import Byline, seen
 from lorenzo_api.manuscript_passages import PASSAGE, Passage
 from lorenzo_api.models import (
     Carrier,
+    Edition,
     Entity,
     Information,
+    ManuscriptByline,
     ManuscriptPassage,
     ManuscriptPlacement,
+    ManuscriptSlot,
     Payload,
     PayloadDescription,
     SceneTelling,
@@ -62,6 +66,10 @@ class OutlineEntryTexts(BaseModel):
     parent_id: uuid.UUID | None
     version: str
     texts: list[OutlineText]
+    # Who wrote the part, in the world, as far as the reader may see (ADR 0564).
+    bylines: list[Byline] = []
+    # Its place on the page, when it is placed directly in an Edition (ADR 0544).
+    slot: Literal["lead", "box", "full"] | None = None
 
 
 class OutlineTextsPage(BaseModel):
@@ -102,6 +110,23 @@ async def outline_texts(
     carriers = set(
         await session.scalars(select(Carrier.entity_id).where(Carrier.tenant_id == tenant_id))
     )
+    bylines: dict[uuid.UUID, list[ManuscriptByline]] = defaultdict(list)
+    for byline in await session.scalars(
+        select(ManuscriptByline)
+        .where(ManuscriptByline.tenant_id == tenant_id)
+        .order_by(ManuscriptByline.entity_id, ManuscriptByline.position)
+    ):
+        bylines[byline.entity_id].append(byline)
+    names = {id: row.name for id, row in rows.items()}
+    editions = set(
+        await session.scalars(select(Edition.entity_id).where(Edition.tenant_id == tenant_id))
+    )
+    slots = {
+        row.entity_id: row.slot
+        for row in await session.scalars(
+            select(ManuscriptSlot).where(ManuscriptSlot.tenant_id == tenant_id)
+        )
+    }
     manuscripts: dict[uuid.UUID, Information] = {}
     for info in await session.scalars(
         select(Information)
@@ -147,7 +172,7 @@ async def outline_texts(
     }
 
     out: list[OutlineEntryTexts] = []
-    seen: set[uuid.UUID] = set()
+    done: set[uuid.UUID] = set()
     root_link = placed.get(root)
     stack: list[tuple[uuid.UUID, uuid.UUID | None]] = [
         (
@@ -159,9 +184,9 @@ async def outline_texts(
     ]
     while stack:
         id, parent = stack.pop()
-        if id in seen or id not in visible:
+        if id in done or id not in visible:
             continue
-        seen.add(id)
+        done.add(id)
         telling = tellings.get(id)
         source = telling.scene_entity_id if telling and telling.uses_scene_manuscript else id
         text_of = manuscripts.get(source) if source in visible else None
@@ -220,6 +245,10 @@ async def outline_texts(
                     for p in x.payloads
                     if p.id in words
                 ],
+                bylines=seen(bylines.get(id, []), names),
+                slot=cast(Literal["lead", "box", "full"], slots[id])
+                if id in slots and id in placed and placed[id].parent_entity_id in editions
+                else None,
             )
         )
         # Parts in the order the entry's read lists them: those anchored before each of its

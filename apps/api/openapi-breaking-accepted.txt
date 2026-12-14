@@ -1526,3 +1526,20 @@ GET /tenants/{tenant_id}/repositories/{repository_id}/preview added the new `sce
 GET /tenants/{tenant_id}/repositories/{repository_id}/preview added the new `scene_telling` enum value to the `entries/items/kinds/items/` response property for the response status `200`
 GET /tenants/{tenant_id}/repositories/{repository_id}/preview added the new `session` enum value to the `entries/items/kinds/items/` response property for the response status `200`
 GET /tenants/{tenant_id}/repositories/{repository_id}/preview added the new `social_web` enum value to the `entries/items/kinds/items/` response property for the response status `200`
+
+# ADR 0544: a work's look may be `newspaper`, an Edition's only, in every Writing entry response.
+POST /tenants/{tenant_id}/writing/biographies added the new `newspaper` enum value to the `look` response property for the response status `201`
+POST /tenants/{tenant_id}/writing/books added the new `newspaper` enum value to the `look` response property for the response status `201`
+POST /tenants/{tenant_id}/writing/carriers added the new `newspaper` enum value to the `look` response property for the response status `201`
+PUT /tenants/{tenant_id}/writing/carriers/{id}/coverage added the new `newspaper` enum value to the `look` response property for the response status `200`
+PUT /tenants/{tenant_id}/writing/carriers/{id}/parents added the new `newspaper` enum value to the `look` response property for the response status `200`
+POST /tenants/{tenant_id}/writing/chapters added the new `newspaper` enum value to the `look` response property for the response status `201`
+POST /tenants/{tenant_id}/writing/editions added the new `newspaper` enum value to the `look` response property for the response status `201`
+GET /tenants/{tenant_id}/writing/entries/{id} added the new `newspaper` enum value to the `look` response property for the response status `200`
+PUT /tenants/{tenant_id}/writing/entries/{id}/bylines added the new `newspaper` enum value to the `look` response property for the response status `200`
+PUT /tenants/{tenant_id}/writing/entries/{id}/composition added the new `newspaper` enum value to the `look` response property for the response status `200`
+PUT /tenants/{tenant_id}/writing/entries/{id}/look added the new `newspaper` enum value to the `look` response property for the response status `200`
+POST /tenants/{tenant_id}/writing/tellings added the new `newspaper` enum value to the `look` response property for the response status `201`
+POST /tenants/{tenant_id}/writing/tellings/{id}/independent added the new `newspaper` enum value to the `look` response property for the response status `200`
+PUT /tenants/{tenant_id}/writing/tellings/{id}/title added the new `newspaper` enum value to the `look` response property for the response status `200`
+PUT /tenants/{tenant_id}/writing/tellings/{id}/viewpoint added the new `newspaper` enum value to the `look` response property for the response status `200`
