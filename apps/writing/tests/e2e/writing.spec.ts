@@ -6784,3 +6784,25 @@ test('a Writing archive comes back in: on Home as a new book, into a Book as an 
     await context.close();
   }
 });
+
+test('Home keeps the library or repository being written in', async ({ browser }) => {
+  const { page, context, owner, user } = await world(browser, { start: false });
+  try {
+    // A second place to write, chosen by its address: Home goes back to it, not to the first one.
+    const second = await ok(
+      owner.POST('/tenants', { body: { name: `Second library ${randomUUID()}` } }),
+    );
+    await ok(
+      owner.POST('/tenants/{tenant_id}/memberships', {
+        params: { path: { tenant_id: second.id } },
+        body: { user_id: user.id, role: 'author' },
+      }),
+    );
+    await bookWith(page, second.id, ['North']);
+    await page.getByRole('link', { name: 'Home', exact: true }).first().click();
+    await expect(page).toHaveURL((url) => url.searchParams.get('tenant') === second.id);
+    await expect(page.getByRole('list', { name: 'Your works' })).toContainText('One page book');
+  } finally {
+    await context.close();
+  }
+});
