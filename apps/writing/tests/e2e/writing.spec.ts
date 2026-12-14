@@ -6902,3 +6902,168 @@ test('a Scene gets alternatives: one shown at a time, switched without choosing,
     await context.close();
   }
 });
+
+/** Share “title”, from the head: the table's one player reads it too. */
+async function shareWithPlayer(page: Page, title: string) {
+  await page.getByRole('button', { name: /Share$/ }).click();
+  const dialog = page.getByRole('dialog', { name: `Share “${title}”` });
+  await dialog.getByRole('radio', { name: /Some people/ }).check();
+  await dialog.getByRole('checkbox', { name: /Player$/ }).check();
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(dialog).toBeHidden({ timeout: 30000 });
+}
+
+test('an alternative is removed or kept alone, and a player reads only the one used (ADR 0566)', async ({
+  browser,
+}) => {
+  test.setTimeout(240000);
+  const { owner, user, page, context, tenant, api } = await world(browser, { start: false });
+  try {
+    const { reader, subject } = await tableWith(owner, tenant.id, user.id);
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'scene', 'Monologue');
+    await page
+      .getByRole('textbox', { name: 'Manuscript', exact: true })
+      .fill('Spare them, please.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await shareWithPlayer(page, 'Monologue');
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'book', 'The villain');
+    await addChapter(page, 'Act one');
+    await placeHere(page, 'scene', 'Monologue');
+    const scene = (name: string) => page.getByRole('textbox', { name: `Scene “${name}”` });
+    await expect(scene('Monologue')).toHaveValue('Spare them, please.', { timeout: 20000 });
+    const entry = new URL(page.url()).searchParams.get('entry') as string;
+    const slotNow = async (client: Client = api) =>
+      (
+        await ok(
+          client.GET('/tenants/{tenant_id}/writing/entries/{id}', {
+            params: { path: { tenant_id: tenant.id, id: entry } },
+          }),
+        )
+      ).elements.find((element) => element.kind === 'alternatives');
+
+    // Two more: one to keep, and one to remove.
+    const counter = page.locator('.slot-counter');
+    await page.getByRole('button', { name: 'Scene “Monologue”: move or more' }).click();
+    await page.getByRole('menuitem', { name: 'Add an alternative' }).click();
+    await expect(scene('Alternative 2')).toBeFocused({ timeout: 15000 });
+    await page.keyboard.type('You were always going to lose.');
+    await page.getByRole('button', { name: 'Alternatives: more' }).click();
+    await page.getByRole('menuitem', { name: 'Add an alternative' }).click();
+    await expect(counter.locator('.slot-where')).toHaveText('3 of 3', { timeout: 20000 });
+    await expect(scene('Alternative 3')).toBeFocused({ timeout: 15000 });
+    await page.keyboard.type('Run while you can.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved', {
+      timeout: 15000,
+    });
+
+    // The used one can't be removed: its menu doesn't offer it.
+    await page.keyboard.press('Control+BracketRight');
+    await expect(counter.locator('.slot-where')).toHaveText('1 of 3');
+    await page.getByRole('button', { name: 'Alternatives: more' }).click();
+    await expect(page.getByRole('menuitem', { name: /^Remove this alternative/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // Removing one asks first, naming who still reads its Scene; its Scene stays.
+    await page.keyboard.press('Control+BracketLeft');
+    await expect(counter.locator('.slot-where')).toHaveText('3 of 3');
+    await page.getByRole('button', { name: 'Alternatives: more' }).click();
+    await page.getByRole('menuitem', { name: /^Remove this alternative/ }).click();
+    const ask = page.getByRole('dialog', { name: 'Remove “Alternative 3”?' });
+    await expect(ask).toContainText('Who reads the Scene:');
+    await ask.getByRole('button', { name: 'Remove this alternative', exact: true }).click();
+    await expect(counter.locator('.slot-where')).toHaveText('1 of 2', { timeout: 20000 });
+    await expect(scene('Alternative 3')).toHaveCount(0);
+    await expect.poll(async () => (await slotNow())?.alternatives.length).toBe(2);
+    // Undo puts it back where it was.
+    await undoToast(page, 'Removed “Alternative 3” from the alternatives').click();
+    await expect
+      .poll(async () => (await slotNow())?.alternatives.length, { timeout: 15000 })
+      .toBe(3);
+    await expect(counter.locator('.slot-where')).toHaveText('3 of 3', { timeout: 20000 });
+    await expect(scene('Alternative 3')).toHaveValue('Run while you can.');
+
+    // Alternative 2 is used; the player reads it and nothing of the others.
+    await page.keyboard.press('Control+BracketLeft');
+    await counter.getByRole('button', { name: /^Use this one/ }).click();
+    await expect
+      .poll(async () => {
+        const slot = await slotNow();
+        return slot?.alternatives.indexOf(slot.chosen_id ?? '');
+      })
+      .toBe(1);
+    // The work is shared once written, and the Scene it now uses on its own page, as any Scene's
+    // text is its own (ADR 0552).
+    await shareWithPlayer(page, 'The villain');
+    const used = await ok(
+      api.GET('/tenants/{tenant_id}/writing/entries/{id}', {
+        params: { path: { tenant_id: tenant.id, id: (await slotNow())?.chosen_id as string } },
+      }),
+    );
+    await page.goto(`/?tenant=${tenant.id}&entry=${used.scene_id}`);
+    await shareWithPlayer(page, 'Alternative 2');
+    await page.goto(`/?tenant=${tenant.id}&entry=${entry}`);
+    await expect(counter.locator('.slot-where')).toHaveText('2 of 3', { timeout: 20000 });
+    const theirs = await browser.newContext({
+      storageState: {
+        cookies: [],
+        origins: [
+          {
+            origin: SITE_URL,
+            localStorage: [{ name: REFRESH_TOKEN_KEY, value: await refreshTokenFor(subject) }],
+          },
+        ],
+      },
+    });
+    try {
+      // What the API gives them: the used one, as an ordinary Scene.
+      const seen = await reaches(reader, tenant.id, entry);
+      const words = seen.texts.map((t) => t.content).join(' ');
+      expect(words).toContain('You were always going to lose.');
+      expect(words).not.toContain('Spare them');
+      expect(words).not.toContain('Run while you can');
+      expect(seen.exported).not.toContain('Spare them');
+      expect(seen.exported).not.toContain('Run while you can');
+      const theirSlot = await slotNow(reader);
+      expect(theirSlot?.alternatives).toHaveLength(1);
+
+      const reading = await theirs.newPage();
+      await reading.goto(`/?tenant=${tenant.id}&entry=${entry}&view=read`);
+      const article = reading.locator('article');
+      await expect(article).toContainText('You were always going to lose.', { timeout: 20000 });
+      await expect(article).not.toContainText('Spare them');
+      await expect(article).not.toContainText('Run while you can');
+      await expect(article).not.toContainText(/alternative/i);
+      await expect(reading.locator('.slot-counter, .work-slot')).toHaveCount(0);
+      // Its count is of the words they read, and the rail marks nothing.
+      await expect(reading.getByRole('treeitem', { name: /, 6 words$/ }).first()).toBeVisible();
+      await expect(reading.locator('.rail-issue')).toHaveCount(0);
+      await expect(reading.getByRole('treeitem', { name: /alternative|not used/i })).toHaveCount(0);
+      // Print prints Read: the same.
+      await reading.emulateMedia({ media: 'print' });
+      await expect(article).toContainText('You were always going to lose.');
+      await expect(article).not.toContainText('Spare them');
+    } finally {
+      await theirs.close();
+    }
+
+    // Keep only this one: the slot goes, the one shown in its place, used; Undo brings it back.
+    await expect(counter.locator('.slot-where')).toHaveText('2 of 3');
+    await page.getByRole('button', { name: 'Alternatives: more' }).click();
+    await page.getByRole('menuitem', { name: 'Keep only this one' }).click();
+    await expect(counter).toHaveCount(0, { timeout: 20000 });
+    await expect(scene('Alternative 2')).toHaveValue('You were always going to lose.');
+    await expect.poll(async () => await slotNow()).toBeUndefined();
+    await undoToast(page, 'Kept only “Alternative 2”').click();
+    await expect
+      .poll(async () => (await slotNow())?.alternatives.length, { timeout: 15000 })
+      .toBe(3);
+    await expect(counter.locator('.slot-where')).toHaveText('2 of 3', { timeout: 20000 });
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
+  } finally {
+    await context.close();
+  }
+});

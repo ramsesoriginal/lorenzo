@@ -17,7 +17,16 @@ import {
   segmentsOf,
 } from '@lorenzo/lorenzoscript-semilive-editor';
 import { modernAddress } from './addresses';
-import { addAlternative, chooseAlternative, keepOnly } from './alternatives';
+import {
+  addAlternative,
+  chooseAlternative,
+  confirmRemoveAlternative,
+  keepOnly,
+  keepThisOne,
+  removeAlternative,
+  restoreAlternative,
+  undoKeepThisOne,
+} from './alternatives';
 import { rememberAlternative } from './alternatives-pure';
 import { client, fetchAllPages, LorenzoApiError, loadFile, unwrap } from './api';
 import { isAuthConfigured, isAuthenticated, login, logout } from './auth';
@@ -1255,8 +1264,10 @@ async function manuscript(
           page.open(view.id);
         },
         remove: () => {
-          if (!slotOf(view.id)) removeScene(view);
-          else warning.textContent = 'Open the menu of its alternatives to change them.';
+          const slot = slotOf(view.id);
+          const alternatives = slot && slotViews.get(slot.id);
+          if (!slot) removeScene(view);
+          else if (alternatives) removeAlternativeHere(alternatives, view.id);
         },
       },
     }).catch((error: unknown) => {
@@ -1336,6 +1347,57 @@ async function manuscript(
       });
     });
   };
+  /** `telling` leaves its slot, once a question names who still reads its Scene; Undo puts it
+   * back where it was (ADR 0566). The used one stays: readers get it. */
+  const removeAlternativeHere = (view: SlotView, telling: string) => {
+    warning.textContent = '';
+    if (telling === view.chosen()) {
+      warning.textContent = 'Readers get this alternative. Use another one first, then remove it.';
+      return;
+    }
+    const name = sceneViews.get(telling)?.name() ?? 'this alternative';
+    job(async () => {
+      await settle();
+      if (!(await confirmRemoveAlternative(tenant, telling, name))) return;
+      const before = await removeAlternative(tenant, view.id, telling);
+      await page.refresh({ kind: 'key', key: `scene-${view.id}` });
+      page.done(
+        `Removed “${name}” from the alternatives`,
+        async () => {
+          await restoreAlternative(tenant, view.id, telling, before);
+          // Shown again where it was, as the page draws the slot once more.
+          const now = slotViews.get(view.id);
+          if (now && !now.alternatives().includes(telling)) {
+            const list = now.alternatives();
+            const at = before === null ? -1 : list.indexOf(before);
+            list.splice(at < 0 ? list.length : at, 0, telling);
+            now.update(list, now.chosen());
+          }
+          now?.show(telling);
+        },
+        { kind: 'key', key: `scene-${view.id}` },
+      );
+    });
+  };
+  /** The slot goes, `telling` used in its place; the others leave the work, their Scenes stay.
+   * Undo puts the slot back as it was, with the one used before (ADR 0566). */
+  const keepThisOneHere = (view: SlotView, telling: string) => {
+    warning.textContent = '';
+    const name = sceneViews.get(telling)?.name() ?? 'this alternative';
+    job(async () => {
+      await settle();
+      const kept = await keepThisOne(tenant, view.id, telling);
+      await page.refresh({ kind: 'key', key: `scene-${telling}` });
+      page.done(
+        `Kept only “${name}”`,
+        async () => {
+          await undoKeepThisOne(tenant, view.id, kept);
+          rememberAlternative(tenant, view.id, telling);
+        },
+        { kind: 'key', key: `scene-${view.id}` },
+      );
+    });
+  };
   /** The menu of a slot: its counter's ⋯, and its alternatives' grips (ADR 0566). */
   const slotMenu = (anchor: HTMLElement, slot: string) => {
     const view = slotViews.get(slot);
@@ -1355,6 +1417,23 @@ async function manuscript(
         { label: 'Move down', icon: 'down', keys: 'Alt+↓', run: () => moveScene(moving, 1) },
         { separator: true as const },
         { label: 'Open the Scene', icon: 'kind-telling', run: () => page.open(shown) },
+        { separator: true as const },
+        {
+          label: 'Keep only this one',
+          icon: 'list-check',
+          run: () => keepThisOneHere(view, shown),
+        },
+        // The used one can't go: readers get it.
+        ...(shown !== view.chosen()
+          ? [
+              {
+                label: 'Remove this alternative…',
+                icon: 'unassign',
+                danger: true,
+                run: () => removeAlternativeHere(view, shown),
+              },
+            ]
+          : []),
       ],
       { label: `Alternatives: “${name}”`, sprite: `${BRANDING_CSS_URL}/icons.svg` },
     );

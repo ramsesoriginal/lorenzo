@@ -11,7 +11,14 @@ import {
   openDialog,
   openMenu,
 } from '@lorenzo/app-shell';
-import { chooseAlternative } from './alternatives';
+import {
+  chooseAlternative,
+  confirmRemoveAlternative,
+  keepThisOne,
+  removeAlternative,
+  restoreAlternative,
+  undoKeepThisOne,
+} from './alternatives';
 import { alternativesWords } from './alternatives-pure';
 import { client, unwrap } from './api';
 import { CHAPTER_DRAG, outlineOf } from './composition';
@@ -556,6 +563,9 @@ export async function outlineRail(
 
   // Slots of alternatives (ADR 0566): the one each uses, as its own outline says.
   const isSlot = (id: string) => kinds.get(id) === 'alternatives';
+  /** A slot holding more than one alternative: one of one reads as the Scene it holds, as it does
+   * to whoever can't write the work, who gets only the one used (ADR 0566). */
+  const hasAlternatives = (id: string) => isSlot(id) && (byId.get(id)?.children.length ?? 0) > 1;
   const usedIn = (slot: string) => outlines.get(slot)?.chosen_id ?? null;
   /** Readers get `telling` from now on, with Undo, as the counter's "Use this one" does. */
   const useAlternative = (slot: string, telling: string) => {
@@ -571,6 +581,25 @@ export async function outlineRail(
       };
     });
   };
+  /** `telling` leaves the slot, once asked; its Scene stays (ADR 0566). */
+  const removeFromSlot = (slot: string, telling: string) =>
+    void change(slot, async () => {
+      if (!(await confirmRemoveAlternative(tenant, telling, name(telling)))) return null;
+      const before = await removeAlternative(tenant, slot, telling);
+      return {
+        title: `Removed “${name(telling)}” from the alternatives`,
+        undo: () => restoreAlternative(tenant, slot, telling, before),
+      };
+    });
+  /** The slot goes, `telling` in its place; the others' Scenes stay (ADR 0566). */
+  const keepInSlot = (slot: string, telling: string) =>
+    void change(telling, async () => {
+      const kept = await keepThisOne(tenant, slot, telling);
+      return {
+        title: `Kept only “${name(telling)}”`,
+        undo: () => undoKeepThisOne(tenant, slot, kept),
+      };
+    });
   /** A slot's row, and its alternatives' rows: open, use and move, the rest is the slot's own. */
   const slotMenu = (anchor: HTMLElement, id: string) => {
     const slot = isSlot(id) ? id : (byId.get(id)?.parent ?? id);
@@ -583,6 +612,24 @@ export async function outlineRail(
       { label: 'Move up', icon: 'up', keys: 'Alt ↑', run: () => void reorder(id, -1) },
       { label: 'Move down', icon: 'down', keys: 'Alt ↓', run: () => void reorder(id, 1) },
     ];
+    // The slot's own row keeps the one used; an alternative's row, that one.
+    const keeping = isSlot(id) ? used : id;
+    if (keeping)
+      entries.push(
+        { separator: true },
+        {
+          label: isSlot(id) ? `Keep only “${name(keeping)}”` : 'Keep only this one',
+          icon: 'list-check',
+          run: () => keepInSlot(slot, keeping),
+        },
+      );
+    if (!isSlot(id) && used !== id)
+      entries.push({
+        label: 'Remove this alternative…',
+        icon: 'unassign',
+        danger: true,
+        run: () => removeFromSlot(slot, id),
+      });
     openMenu(anchor, entries, { label: `More for “${name(id)}”`, sprite: SPRITE });
   };
 
@@ -682,7 +729,7 @@ export async function outlineRail(
       : '';
     const issue = row.id === root.id && issueBeside(name(row.id), work.issue_number);
     // A slot says how many alternatives it holds; one its slot doesn't use says so (ADR 0566).
-    const what = isSlot(row.id)
+    const what = hasAlternatives(row.id)
       ? `, ${alternativesWords(row.children.length)}`
       : row.unused
         ? ', not used'
@@ -714,7 +761,7 @@ export async function outlineRail(
     // says so (ADR 0566), as an issue's number stands under its name.
     const under = issue
       ? issue
-      : isSlot(row.id)
+      : hasAlternatives(row.id)
         ? alternativesWords(row.children.length)
         : row.unused
           ? 'Not used'
@@ -787,7 +834,7 @@ export async function outlineRail(
     item.append(line);
     drawn.push(item);
     into.append(item);
-    if (row.children.length) {
+    if (row.children.length && (!isSlot(row.id) || hasAlternatives(row.id))) {
       item.setAttribute('aria-expanded', 'true');
       const kids = row.children.flatMap((child) => byId.get(child) ?? []);
       kids.forEach((kid, index) => {
