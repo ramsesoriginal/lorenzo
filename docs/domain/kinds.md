@@ -13,7 +13,7 @@ An **entry** is one thing in a library or repository; its **kind** says what it 
 | Location | A place, part of at most one other ([ADR 0330](../adr/0330-locations-the-kind-and-the-part-of-tree.md)) | [Maps](../../apps/maps/README.md) |
 | Map | A drawing of entries on a sheet ([ADR 0336](../adr/0336-maps-the-kind-its-system-and-its-placements.md)) | [Maps](../../apps/maps/README.md) |
 | Connection | A road, portal or stair joining two entries ([ADR 0363](../adr/0363-connections-the-kind-and-its-two-ends.md)) | [Maps](../../apps/maps/README.md) |
-| Relationship | A tie between two entries: parent of, ally of, a standing with a group ([ADR 0399](../adr/0399-relationships-the-kind-and-its-two-ends.md)) | [Lorenzo Social](../guides/social.md); a being's page and Bench show them read only |
+| Relationship | A tie between two entries: parent of, ally of, a standing with a group ([ADR 0399](../adr/0399-relationships-the-kind-and-its-two-ends.md)) | [Lorenzo Social](../guides/social.md); a being's page shows them read only; [Bench](../../apps/bench/README.md) gives and takes them away |
 | Social web | A saved view of relationships: the entries it shows, a layout, hand placements ([ADR 0406](../adr/0406-the-social-web.md)) | [Lorenzo Social](../guides/social.md) |
 | Feature | Something an entry can have: a spell, a feat, a boon, a playbook move ([ADR 0454](../adr/0454-features-two-kinds-and-what-a-holder-has.md)) | [Command line](../../apps/cli/README.md#features-and-grants) |
 | Feature instance | What a holder has of a feature, with its own state such as uses spent; made by awarding the feature, never directly ([ADR 0454](../adr/0454-features-two-kinds-and-what-a-holder-has.md)) | [Command line](../../apps/cli/README.md#features-and-grants) |

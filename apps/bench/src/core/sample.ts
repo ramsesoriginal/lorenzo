@@ -9,12 +9,16 @@ import {
   type Backlink,
   canRename,
   canSetParents,
+  type DataKind,
   type EditableKind,
   type EffectivePage,
   type EntryState,
   type EntrySummary,
   type HeldFormula,
   KIND_ORDER,
+  type KindData,
+  kindBody,
+  kindDataProblem,
   kindRefused,
   type NewEntry,
   type NewText,
@@ -59,7 +63,7 @@ interface Text {
 
 export type SampleWrite =
   | { id: string; field: 'name' | 'parents' | 'slug'; value: string | string[] }
-  | { id: string; field: `kind:${EditableKind}`; value: boolean }
+  | { id: string; field: `kind:${EditableKind | DataKind}`; value: boolean; data?: KindData }
   | { id: string; field: 'create'; value: string }
   | { id: string; field: 'description' | 'note.add' | 'note.text'; value: string }
   | { id: string; field: `stat:${string}`; value: StatScalar | null }
@@ -413,6 +417,40 @@ export class SampleTransport implements Transport {
         : row.kinds.filter((k) => k !== kind);
       row.version++;
       this.writes.push({ id, field: `kind:${kind}`, value: on });
+    }
+    return this.state(id);
+  }
+
+  /** As the API does: the kind's own data, an entry it names that is there, the relationship rule. */
+  async setDataKind(id: string, kind: DataKind, data: KindData | null, etag: string | null) {
+    this.need();
+    this.guard(id, etag);
+    const row = this.row(id);
+    if (data && !row.kinds.includes(kind)) {
+      const body = kindBody(kind, data);
+      const problem = kindDataProblem(id, kind, body, (e) => this.rows.get(e)?.kinds ?? []);
+      if (problem) throw new RefusedError(problem);
+      for (const field of [
+        'end_a',
+        'end_b',
+        'calendar_id',
+        'parent_period_id',
+        'book_id',
+        'scene_id',
+      ] as const) {
+        const ref = body[field];
+        if (typeof ref === 'string' && !this.rows.has(ref))
+          throw new RefusedError('Entity not found');
+      }
+      row.kinds = [...row.kinds, kind].sort(
+        (a, b) => KIND_ORDER.indexOf(a) - KIND_ORDER.indexOf(b),
+      );
+      row.version++;
+      this.writes.push({ id, field: `kind:${kind}`, value: true, data: body });
+    } else if (!data && row.kinds.includes(kind)) {
+      row.kinds = row.kinds.filter((k) => k !== kind);
+      row.version++;
+      this.writes.push({ id, field: `kind:${kind}`, value: false });
     }
     return this.state(id);
   }
