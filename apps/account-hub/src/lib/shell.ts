@@ -145,7 +145,18 @@ export async function startShell(): Promise<void> {
   started = shell;
   // The hub is where the account menu's pages are.
   shell.accountLink(`${window.location.origin}/`);
-  shell.palette();
+  // The raw account data is kept for debugging (ADR 0087, 0528); the palette is where it is reached.
+  shell.palette({
+    commands: [
+      {
+        id: 'hub.debug',
+        name: 'Debug: the raw account data (GET /me)',
+        icon: 'command',
+        keywords: ['debug', 'me', 'account'],
+        run: () => window.location.assign('/debug/me/'),
+      },
+    ],
+  });
   void getAppLinks(API_BASE_URL, withoutReferrer)
     .then((registry) => shell.apps(registry))
     .catch(() => {});

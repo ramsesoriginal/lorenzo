@@ -356,7 +356,7 @@ html[data-density="dense"] .shell-app {
    1040px, and a board, a map or a wide table is exempt (ADR 0412). The padding is the spacing
    tokens, 32px above and 24px at the sides, which the container redefines to 20px and 16px on a
    phone. */
-/* A web page's frame (the shell package's AppPage with shell="web"): the app fills the window, its
+/* A web page's frame (the shell package's AppPage): the app fills the window, its
    main grows, and the status bar and tab bar stay at the bottom. */
 .shell-app--page {
   min-height: 100dvh;
