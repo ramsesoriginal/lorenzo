@@ -391,6 +391,8 @@ class Content:
     manuscript_looks: dict[uuid.UUID, str] = field(default_factory=dict)
     carrier_coverage: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     editions: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
+    # A scene appearance without a Session -> its Scene (ADR 0563); one in a Session is play.
+    scene_appearances: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
     manuscript_redirects: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     manuscript_placements: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     # A restricted passage's Information -> {before, position}: its place (ADR 0546).
@@ -640,13 +642,18 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
         Entity.id, Entity.name, where=Entity.tenant_id == t, order_by=(Entity.id,)
     ):
         c.entities[entity_id] = name
+    # A scene appearance in a Session is play, like the Session; one without is content (ADR 0563).
+    appearances = await rows(
+        SceneAppearance.entity_id,
+        SceneAppearance.scene_entity_id,
+        SceneAppearance.session_entity_id,
+        where=SceneAppearance.tenant_id == t,
+        order_by=(SceneAppearance.entity_id,),
+    )
+    c.scene_appearances = {e: scene for e, scene, played_in in appearances if played_in is None}
     excluded = set(
         await session.scalars(select(StorySession.entity_id).where(StorySession.tenant_id == t))
-    ) | set(
-        await session.scalars(
-            select(SceneAppearance.entity_id).where(SceneAppearance.tenant_id == t)
-        )
-    )
+    ) | {e for e, _, played_in in appearances if played_in is not None}
     for entity_id in excluded:
         c.entities.pop(entity_id, None)
     for field_name, source_column, target, sharing_column, tenant_column in [
@@ -699,6 +706,8 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
     c.editions = dict(
         await rows(Edition.entity_id, Edition.book_entity_id, where=Edition.tenant_id == t)
     )
+    for entity_id in c.scene_appearances:
+        c.kinds[entity_id].add("scene_appearance")
     c.manuscript_redirects = {
         source: {"destination": destination, "payload": payload, "child": child}
         for source, destination, payload, child in await rows(

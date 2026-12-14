@@ -170,7 +170,8 @@ class SceneAppearance(Base):
     )
     entity_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     tenant_id: Mapped[TenantFk]
-    session_entity_id: Mapped[uuid.UUID]
+    # None for a Scene that appears without a Session (ADR 0563): content, not play.
+    session_entity_id: Mapped[uuid.UUID | None]
     scene_entity_id: Mapped[uuid.UUID]
     position: Mapped[int]
     is_shared: Mapped[bool] = mapped_column(server_default=text("false"))

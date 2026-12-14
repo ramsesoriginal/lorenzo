@@ -351,6 +351,9 @@ REGISTRY: tuple[CopyableTable, ...] = (
     _rows(Edition, "edition", "edition", carried_by="entity"),
     _rows(Scene, "scene", "scene", carried_by="entity"),
     _rows(SceneTelling, "scene_telling", "scene_telling", carried_by="entity"),
+    # A Scene appearing without a Session (ADR 0563); one in a Session is play, and the content
+    # read leaves it out.
+    _rows(SceneAppearance, "scene_appearance", "scene_appearance", carried_by="entity"),
     _rows(SceneFact, "scene_fact", "scene", counted_on_purge=True),
     _rows(SceneEvent, "scene_event", "scene", counted_on_purge=True),
     _rows(SceneBeing, "scene_being", "scene", counted_on_purge=True),
@@ -418,7 +421,6 @@ REGISTRY: tuple[CopyableTable, ...] = (
     CopyableTable("session_sequence", SessionSequence, False, "none", "session"),
     CopyableTable("event_presentation", EventPresentation, False, "none", "event"),
     CopyableTable("story_session", StorySession, False, "none", "session"),
-    CopyableTable("scene_appearance", SceneAppearance, False, "none", "scene_appearance"),
     CopyableTable("session_gm", SessionGm, False, "none", "session"),
     CopyableTable("session_player", SessionPlayer, False, "none", "session"),
     CopyableTable("session_character", SessionCharacter, False, "none", "session"),

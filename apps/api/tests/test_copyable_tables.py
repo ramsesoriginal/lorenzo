@@ -145,7 +145,7 @@ async def test_a_copy_has_a_step_for_every_table_the_registry_says_it_copies() -
         library = Tenant(name="My Table")
         session.add_all([repository, library])
         await session.flush()
-        await seed_every_content_table(session, repository.id)
+        await seed_every_content_table(session, repository.id, with_scene_appearance=True)
         session.add(
             RepositorySubscription(
                 repository_tenant_id=repository.id, subscriber_tenant_id=library.id

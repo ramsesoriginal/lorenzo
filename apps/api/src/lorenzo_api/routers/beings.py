@@ -10,7 +10,7 @@ from fastapi_pagination import Page
 from fastapi_pagination.ext.sqlalchemy import apaginate
 from pydantic import BaseModel
 from sqlalchemy import select
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import InstrumentedAttribute, joinedload, selectinload
 
 from lorenzo_api.activity_log import record_activity
 from lorenzo_api.being_deletion import authorize_being_deletion, settle_inventory
@@ -347,7 +347,10 @@ async def list_being_sessions(
         .where(
             SceneAppearance.tenant_id == tenant_id,
             SceneBeing.being_entity_id == entity_id,
-            visible_entry_clause(vis, SceneAppearance.session_entity_id),
+            SceneAppearance.session_entity_id.is_not(None),
+            visible_entry_clause(
+                vis, cast("InstrumentedAttribute[uuid.UUID]", SceneAppearance.session_entity_id)
+            ),
             visible_entry_clause(vis, SceneAppearance.entity_id),
             visible_entry_clause(vis, SceneBeing.scene_entity_id),
         )

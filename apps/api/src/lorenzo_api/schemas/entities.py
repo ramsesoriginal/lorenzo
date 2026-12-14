@@ -106,7 +106,8 @@ class StructureFields(BaseModel):
     parent_period_id: uuid.UUID | None = None
     # An observance's rule.
     rule: RecurrenceRule | None = None
-    # The Book of an Edition, and the Scene of a Scene telling.
+    # The Book of an Edition, and the Scene of a Scene telling or of a scene appearance without a
+    # Session (ADR 0563).
     book_id: uuid.UUID | None = None
     scene_id: uuid.UUID | None = None
     # A social web's layout.
@@ -131,7 +132,7 @@ STRUCTURE_FIELDS: dict[str, frozenset[str]] = {
     "parent_period_id": frozenset({"calendar_period"}),
     "rule": frozenset({"observance"}),
     "book_id": frozenset({"edition"}),
-    "scene_id": frozenset({"scene_telling"}),
+    "scene_id": frozenset({"scene_telling", "scene_appearance"}),
     "layout": frozenset({"social_web"}),
 }
 
@@ -150,8 +151,8 @@ class EntityCreate(StructureFields):
     id: uuid.UUID | None = None
     name: str
     slug: Slug | None = None
-    # Every kind the kind route gives (RFC 0059 slices S3, S5 and S6), so an entry is all its kinds
-    # from the start, with what each structural kind needs (ADR 0560).
+    # Every kind the kind route gives (RFC 0059 slices S3, S5, S6 and S7), so an entry is all its
+    # kinds from the start, with what each structural kind needs (ADR 0560, ADR 0563).
     kinds: list[
         Literal[
             "item",
@@ -174,6 +175,7 @@ class EntityCreate(StructureFields):
             "observance",
             "edition",
             "scene_telling",
+            "scene_appearance",
         ]
     ] = []
     # A Map's system (ADR 0336), required with `map` and only with it.
@@ -225,8 +227,8 @@ class EntityKindPut(StructureFields):
     required), and the structural kinds what they need (ADR 0560): a `calendar` its
     `definition`, a `calendar_period` its `calendar_id`, `year` and, below a year, `segment`,
     `day` and `parent_period_id`, an `observance` its `calendar_id` and `rule`, an `edition` its
-    `book_id`, a `scene_telling` its `scene_id` and a `social_web` its `layout`; the body may be
-    left out for the others."""
+    `book_id`, a `scene_telling` its `scene_id`, a `scene_appearance` its `scene_id` (and no
+    Session, ADR 0563) and a `social_web` its `layout`; the body may be left out for the others."""
 
     in_public_catalog: bool | None = None
     system: dict[str, Any] | None = None

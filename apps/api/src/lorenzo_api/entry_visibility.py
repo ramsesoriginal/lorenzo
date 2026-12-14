@@ -153,7 +153,10 @@ async def require_visible_entry(
             select(
                 EntityAudience.entity_id,
                 exists().where(StorySession.entity_id == EntityAudience.entity_id),
-                exists().where(SceneAppearance.entity_id == EntityAudience.entity_id),
+                exists().where(
+                    SceneAppearance.entity_id == EntityAudience.entity_id,
+                    SceneAppearance.session_entity_id.is_not(None),
+                ),
             ).where(
                 EntityAudience.entity_id == entity_id,
                 EntityAudience.tenant_id == tenant_id,

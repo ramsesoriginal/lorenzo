@@ -5,7 +5,8 @@ An entry's kinds are the marker rows it has (`item`, `item_instance`, `being`, `
 entity table says nothing about kind (ADR 0012). These functions are the one write path to the
 markers the kind route adds and removes (`item`, `being`, `feature`, `location`, `map`, the
 kinds that need no data, ADR 0557, `connection` and `relationship` with their ends,
-ADR 0559, and the structural kinds with what they rest on, ADR 0560); `item_instance` and
+ADR 0559, and the structural kinds with what they rest on, ADR 0560, a scene appearance
+without a Session among them, ADR 0563); `item_instance` and
 `character` have their own routes (an inventory item is made from a catalog item, a being becomes
 a character by promotion).
 """
@@ -98,6 +99,7 @@ Kind = Literal[
     "observance",
     "edition",
     "scene_telling",
+    "scene_appearance",
 ]
 
 # The kinds that need no data of their own beyond their marker (RFC 0059 slice S3): any entry may
@@ -121,6 +123,8 @@ _STRUCTURAL_MARKERS: dict[str, Any] = {
     "edition": Edition,
     "scene_telling": SceneTelling,
     "social_web": SocialWeb,
+    # Without a Session (ADR 0563); one in a Session is made in its outline.
+    "scene_appearance": SceneAppearance,
 }
 
 # The combinations of kinds a repository may be published with, each as its kinds in the order
@@ -399,8 +403,9 @@ async def add_kind(
     entity_id = entity.id
     existing_kinds = await kinds_of_entry(session, entity_id)
     # Any kind on any entry (ADR 0557): what is refused here is only what would be unsound.
-    if existing_kinds & {"session", "scene_appearance"}:
-        # A session and a scene appearance are a campaign's play, never in a repository.
+    if "session" in existing_kinds or await in_session(session, entity_id):
+        # A session and a scene appearance in one are a campaign's play, never in a repository; an
+        # appearance without a Session is content (ADR 0563).
         raise InvalidKindRequestError(
             detail="A session or a scene appearance is part of play and takes no other kind."
         )
@@ -691,7 +696,7 @@ async def _structure_columns(
             words="Book",
         )
         return {"book_entity_id": data["book_id"]}
-    if kind == "scene_telling":
+    if kind in ("scene_telling", "scene_appearance"):
         need("scene_id")
         await _referenced(
             session,
@@ -701,6 +706,9 @@ async def _structure_columns(
             entity_id=data["scene_id"],
             words="Scene",
         )
+        if kind == "scene_appearance":
+            # No Session (ADR 0563): its place and play state are a Session's, so they rest.
+            return {"scene_entity_id": data["scene_id"], "session_entity_id": None, "position": 0}
         return {"scene_entity_id": data["scene_id"]}
     # A calendar period or an observance: of a calendar, locked as its own routes lock it.
     need("calendar_id", "year" if kind == "calendar_period" else "rule")
@@ -856,6 +864,10 @@ async def remove_kind(
         marker = Being
     if await session.get(marker, entity_id) is None:
         return False
+    if kind == "scene_appearance" and await in_session(session, entity_id):
+        raise EntityKindInUseError(
+            detail="This Scene appearance is in a Session: remove it through its preparation page."
+        )
     if kind == "event":
         # The participant key is deferred, so it is checked here rather than by the delete.
         if await session.scalar(
@@ -953,6 +965,13 @@ async def feature_is_held(
     )
 
 
+async def in_session(session: AsyncSession, entity_id: uuid.UUID) -> bool:
+    """Whether the entry is a scene appearance in a Session, which is play (ADR 0317); one without
+    a Session is content (ADR 0563)."""
+    appearance = await session.get(SceneAppearance, entity_id)
+    return appearance is not None and appearance.session_entity_id is not None
+
+
 async def kinds_of_entry(session: AsyncSession, entity_id: uuid.UUID) -> set[str]:
     """The entry's kinds."""
     return {
@@ -1024,7 +1043,7 @@ async def require_deletable(
         raise EntityKindInUseError(
             detail="Remove this manuscript's Editions or Chapters before deleting it."
         )
-    if kinds & {"session", "scene_appearance"}:
+    if "session" in kinds or await in_session(session, entity_id):
         raise EntityKindInUseError(
             detail="Remove this Session or Scene appearance through its preparation page"
         )
@@ -1037,7 +1056,7 @@ async def require_deletable(
         )
         is not None
     ):
-        raise EntityKindInUseError(detail="This Scene is used in a Session")
+        raise EntityKindInUseError(detail="This Scene still appears, in a Session or on its own")
     if "event" in kinds:
         from lorenzo_api.event_order_lock import lock_event_order
         from lorenzo_api.models import EventRelationship

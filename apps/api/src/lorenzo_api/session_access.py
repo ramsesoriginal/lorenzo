@@ -58,8 +58,14 @@ async def session_scope(
         )
         | managers
     )
+    # An appearance without a Session is content (ADR 0563): its own audience says who sees it.
     appearances = list(
-        await session.scalars(select(SceneAppearance).where(SceneAppearance.tenant_id == tenant_id))
+        await session.scalars(
+            select(SceneAppearance).where(
+                SceneAppearance.tenant_id == tenant_id,
+                SceneAppearance.session_entity_id.is_not(None),
+            )
+        )
     )
     return SessionScope(
         frozenset({row.entity_id for row in sessions} | {row.entity_id for row in appearances}),
@@ -91,6 +97,7 @@ async def planning_entry(session: AsyncSession, tenant_id: uuid.UUID, entity_id:
                     select(SceneAppearance.entity_id).where(
                         SceneAppearance.tenant_id == tenant_id,
                         SceneAppearance.entity_id == entity_id,
+                        SceneAppearance.session_entity_id.is_not(None),
                     ),
                 )
             )

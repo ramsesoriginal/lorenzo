@@ -585,11 +585,12 @@ async def add_entity_kind(
     ends to an entry that has the kind replaces them. The structural kinds take what they rest on
     (ADR 0560): a `calendar` its `definition`, a `calendar_period` its `calendar_id`, `year` and
     (below a year) `segment`, `day` and `parent_period_id`, an `observance` its `calendar_id` and
-    `rule`, an `edition` its `book_id`, a `scene_telling` its `scene_id` and a `social_web` its
-    `layout`; `422` without it, as for a `map` without its `system`, `404` for an entry it names
-    that the writer does not see, `409` for a date that already has its period. An entry that has
-    one keeps it as it is. Touches the entry, so its ETag moves, and is one activity entry. Both
-    honour `If-Match`.
+    `rule`, an `edition` its `book_id`, a `scene_telling` its `scene_id`, a `scene_appearance` its
+    `scene_id` (it has no Session, ADR 0563; one in a Session is play and takes no other kind) and a
+    `social_web` its `layout`; `422` without it, as for a `map` without its `system`, `404` for an
+    entry it names that the writer does not see, `409` for a date that already has its period. An
+    entry that has one keeps it as it is. Touches the entry, so its ETag moves, and is one activity
+    entry. Both honour `If-Match`.
     """
     entity = await get_entity_or_404(session, entity_id, tenant_id)
     await author_may_touch(session, tenant_id=tenant_id, user_id=user.id, entity_id=entity_id)

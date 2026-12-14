@@ -104,6 +104,7 @@ from lorenzo_api.models import (
     RepositoryReleasedRow,
     RepositoryShowcase,
     Scene,
+    SceneAppearance,
     SceneTelling,
     SocialWeb,
     SocialWebEntry,
@@ -125,12 +126,19 @@ from lorenzo_api.repository_content import Content
 
 
 async def seed_every_content_table(
-    session: AsyncSession, tenant_id: uuid.UUID, *, with_copy_records: bool = False
+    session: AsyncSession,
+    tenant_id: uuid.UUID,
+    *,
+    with_copy_records: bool = False,
+    with_scene_appearance: bool = False,
 ) -> None:
     """Flushes, doesn't commit. `with_copy_records` adds a copy record and
     one copy link of each kind, as if this tenant had copied something -
     for the RLS tests, which need a row in every table; a tenant copying
     this one would then see those rows as copies, not its own.
+    `with_scene_appearance` adds a scene appearance without a Session
+    (ADR 0563), which the publish gate does not let through yet (RFC 0059
+    slice S9), so only the tests that need a row in every table ask for it.
     """
 
     def entity(name: str) -> Entity:
@@ -833,6 +841,14 @@ async def seed_every_content_table(
             WritingBiography(entity_id=elminster.id, tenant_id=tenant_id),
         ]
     )
+    if with_scene_appearance:
+        appearance = entity("Appearance")
+        await session.flush()
+        session.add(
+            SceneAppearance(
+                entity_id=appearance.id, tenant_id=tenant_id, scene_entity_id=scene.id, position=0
+            )
+        )
     book, edition, chapter = entity("Book"), entity("Edition"), entity("Chapter")
     await session.flush()
     session.add_all(

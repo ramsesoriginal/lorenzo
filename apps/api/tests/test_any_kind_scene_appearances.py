@@ -96,8 +96,8 @@ async def test_a_new_entry_is_a_scene_appearance_without_a_session(client, test_
         assert set(both.json()["kinds"]) == {"fact", "scene_appearance"}
         # It is no planning entry, and no session hides it.
         async with admin_session_factory() as session:
-            assert not await planning_entry(session, uuid.UUID(t), uuid.UUID(appearance))
-            scope = await session_scope(session, uuid.UUID(t), test_user_id)
+            assert not await planning_entry(session, uuid.UUID(str(t)), uuid.UUID(appearance))
+            scope = await session_scope(session, uuid.UUID(str(t)), uuid.UUID(str(test_user_id)))
             assert uuid.UUID(appearance) not in scope.entries
         # It is deleted as any entry is.
         assert (await gm.delete(f"{url}/{appearance}")).status_code == 204
@@ -125,7 +125,8 @@ async def test_an_appearance_in_a_session_keeps_its_session(raw_client, fake_jwk
         played = made.json()["scenes"][-1]["id"]
         assert str((await _get(SceneAppearance, played)).session_entity_id) == sid
         # One without a session is not in the Session's outline.
-        loose = await w.author.post(
+        # An Author does not reach a scene appearance (ADR 0562); the Owner makes one.
+        loose = await w.owner.post(
             f"/tenants/{t}/entities",
             json={"name": "Loose", "kinds": ["scene_appearance"], "scene_id": scene_id},
         )
@@ -133,9 +134,9 @@ async def test_an_appearance_in_a_session_keeps_its_session(raw_client, fake_jwk
         outline = await w.author.get(base)
         assert [s["id"] for s in outline.json()["scenes"]] == [played]
         # One in a Session is play: it takes no other kind, and keeps its own.
-        assert (await w.author.put(_kinds(t, played, "fact"))).status_code == 422
-        assert (await w.author.delete(_kinds(t, played, "scene_appearance"))).status_code == 409
-        assert (await w.author.delete(f"/tenants/{t}/entities/{played}")).status_code == 409
+        assert (await w.owner.put(_kinds(t, played, "fact"))).status_code == 422
+        assert (await w.owner.delete(_kinds(t, played, "scene_appearance"))).status_code == 409
+        assert (await w.owner.delete(f"/tenants/{t}/entities/{played}")).status_code == 409
     finally:
         await w.clean_up()
 
@@ -163,4 +164,3 @@ async def test_a_repository_scene_appearance_is_copied_without_a_session(
             assert local_scene.tenant_id == scene.table
     finally:
         await cleanup(scene.tenants, [scene.author, scene.gm])
-

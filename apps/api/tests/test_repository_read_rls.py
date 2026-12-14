@@ -41,7 +41,9 @@ async def world() -> AsyncIterator[_World]:
         stranger = Tenant(name="Somebody Else")
         session.add_all([repository, subscriber, stranger])
         await session.flush()
-        await seed_every_content_table(session, repository.id, with_copy_records=True)
+        await seed_every_content_table(
+            session, repository.id, with_copy_records=True, with_scene_appearance=True
+        )
         # The profile is a repository's alone (ADR 0213), so the seed, which plays tenants use too,
         # does not carry it.
         session.add(RepositoryProfile(tenant_id=repository.id))
