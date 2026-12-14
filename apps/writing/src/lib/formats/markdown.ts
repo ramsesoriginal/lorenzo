@@ -102,18 +102,84 @@ export function fileStem(name: string): string {
   return stem || 'manuscript';
 }
 
-export type Imported = { title: string; content: string };
+export type Imported = {
+  title: string;
+  content: string;
+  /** Whether the file named itself, in its front matter or its first heading. */
+  named?: boolean;
+  /** Front matter's `description:` (or `synopsis:`, `summary:`), for the Chapter's description. */
+  description?: string;
+  /** Front matter's `notes:`, for the Chapter's notes. */
+  noteText?: string;
+  /** The front matter keys an import leaves out. */
+  dropped?: string[];
+};
 
-/** What a Markdown file says it is called, and the text without that heading and front matter. */
+const DESCRIPTION_KEYS = ['description', 'synopsis', 'summary'];
+
+const unquote = (value: string) => {
+  const quoted = /^(["'])([\s\S]*)\1$/.exec(value);
+  if (!quoted) return value;
+  return quoted[1] === '"'
+    ? (quoted[2] ?? '').replace(/\\(["\\])/g, '$1')
+    : (quoted[2] ?? '').replace(/''/g, "'");
+};
+
+/**
+ * The keys of YAML front matter, each with its text: a value on its line, quoted or not, or a block
+ * (`|` keeps its lines, `>` folds them). A value of another shape (a list, a map) is kept as its
+ * lines, for keys an import leaves out anyway.
+ */
+export function readFrontMatter(raw: string): Map<string, string> {
+  const values = new Map<string, string>();
+  const lines = raw.split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = /^([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(lines[i] ?? '');
+    if (!match) continue;
+    const key = (match[1] ?? '').toLowerCase();
+    const value = (match[2] ?? '').trim();
+    const block: string[] = [];
+    while (i + 1 < lines.length && /^(\s+\S|\s*$)/.test(lines[i + 1] ?? '')) {
+      i += 1;
+      block.push(lines[i] ?? '');
+    }
+    while (block.length > 0 && (block.at(-1) ?? '').trim() === '') block.pop();
+    const indent = Math.min(
+      ...block.filter((line) => line.trim()).map((line) => /^\s*/.exec(line)?.[0].length ?? 0),
+    );
+    const body = block.map((line) => line.slice(Number.isFinite(indent) ? indent : 0));
+    if (/^\|[+-]?$/.test(value)) values.set(key, body.join('\n').trim());
+    else if (/^>[+-]?$/.test(value))
+      values.set(
+        key,
+        body
+          .join('\n')
+          .split(/\n\s*\n/)
+          .map((paragraph) => paragraph.replace(/\s*\n\s*/g, ' ').trim())
+          .join('\n\n')
+          .trim(),
+      );
+    else values.set(key, [unquote(value), ...body.map((line) => line.trim())].join(' ').trim());
+  }
+  return values;
+}
+
+/** What a Markdown file says it is called, its text without that heading and front matter, and its
+ * front matter's description and notes (ADR 0565). */
 export function fromMarkdown(fileName: string, text: string): Imported {
-  let body = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+  let body = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   let title = '';
+  let description = '';
+  let notes = '';
+  const dropped: string[] = [];
   const front = /^---\n([\s\S]*?)\n---\n?/.exec(body);
   if (front) {
     body = body.slice(front[0].length);
-    for (const line of (front[1] ?? '').split('\n')) {
-      const match = /^title:\s*(.+)$/.exec(line);
-      if (match) title = (match[1] ?? '').trim().replace(/^["']|["']$/g, '');
+    for (const [key, value] of readFrontMatter(front[1] ?? '')) {
+      if (key === 'title') title = value;
+      else if (DESCRIPTION_KEYS.includes(key)) description = description || value;
+      else if (key === 'notes' || key === 'note') notes = value;
+      else dropped.push(key);
     }
   }
   const lines = body.split('\n');
@@ -130,6 +196,10 @@ export function fromMarkdown(fileName: string, text: string): Imported {
   return {
     title: (title || fallback || 'Untitled').slice(0, 300),
     content: divsToClassBlocks(lines.join('\n').trim()),
+    named: Boolean(title),
+    ...(description ? { description } : {}),
+    ...(notes ? { noteText: notes } : {}),
+    ...(dropped.length ? { dropped } : {}),
   };
 }
 

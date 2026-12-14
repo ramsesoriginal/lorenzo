@@ -6,6 +6,7 @@ import {
   divsToClassBlocks,
   fileStem,
   fromMarkdown,
+  readFrontMatter,
   toMarkdown,
 } from './markdown';
 
@@ -77,6 +78,7 @@ describe('Markdown in', () => {
     expect(fromMarkdown('x.md', '# Dawn\n\nThe first words.\n')).toEqual({
       title: 'Dawn',
       content: 'The first words.',
+      named: true,
     });
   });
 
@@ -84,16 +86,68 @@ describe('Markdown in', () => {
     expect(fromMarkdown('the-long_water.md', 'Just text.')).toEqual({
       title: 'the long water',
       content: 'Just text.',
+      named: false,
     });
   });
 
   it('reads and drops front matter, and keeps the title it names', () => {
     const doc = fromMarkdown('n.md', '---\ntitle: "Ferry log"\ntags: [a]\n---\n\nBody [[Ash]].');
-    expect(doc).toEqual({ title: 'Ferry log', content: 'Body [[Ash]].' });
+    expect(doc).toEqual({
+      title: 'Ferry log',
+      content: 'Body [[Ash]].',
+      named: true,
+      dropped: ['tags'],
+    });
+  });
+
+  it('takes a description and notes from front matter, and names the keys it leaves out (ADR 0565)', () => {
+    const doc = fromMarkdown(
+      'ferry.md',
+      [
+        '---',
+        'title: Ferry log',
+        "synopsis: 'The night crossing, as Ash told it.'",
+        'notes: |',
+        '  Check the tide tables.',
+        '',
+        '  Ask about the lantern.',
+        'status: draft',
+        'tags:',
+        '  - river',
+        '  - night',
+        '---',
+        'The crossing.',
+      ].join('\n'),
+    );
+    expect(doc).toEqual({
+      title: 'Ferry log',
+      content: 'The crossing.',
+      named: true,
+      description: 'The night crossing, as Ash told it.',
+      noteText: 'Check the tide tables.\n\nAsk about the lantern.',
+      dropped: ['status', 'tags'],
+    });
+  });
+
+  it('folds a > block and reads double quotes', () => {
+    expect(
+      readFrontMatter(
+        'description: >\n  One line\n  and the next.\n\n  Another.\nnote: "A \\"quoted\\" word"',
+      ),
+    ).toEqual(
+      new Map([
+        ['description', 'One line and the next.\n\nAnother.'],
+        ['note', 'A "quoted" word'],
+      ]),
+    );
   });
 
   it('handles Windows line ends and a byte order mark', () => {
-    expect(fromMarkdown('n.md', '﻿# T\r\n\r\nA\r\nB')).toEqual({ title: 'T', content: 'A\nB' });
+    expect(fromMarkdown('n.md', '﻿# T\r\n\r\nA\r\nB')).toEqual({
+      title: 'T',
+      content: 'A\nB',
+      named: true,
+    });
   });
 
   it('counts the links to review', () => {
