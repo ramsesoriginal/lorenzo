@@ -82,6 +82,7 @@ async def test_granting_publishing_browsing_and_removing(
             "Edition",
             "Chapter",
             "Telling",
+            "Appearance",
             "Joined Chapter",
             "Carrier",
         }

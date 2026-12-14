@@ -19,6 +19,7 @@ import {
   STARTS,
   shown,
   type Work,
+  workOf,
 } from './shelf-list';
 
 const ICONS: Record<string, string> = {
@@ -50,6 +51,11 @@ const KIND_WORDS: Record<string, string> = {
   carrier: 'Carrier',
   biography: 'Character biography',
 };
+
+/** Every Writing kind a work has, in words, for a reader who doesn't see the icon. */
+const kindWords = (w: Work) =>
+  [...new Set((w.kinds ?? [w.kind]).map((k) => KIND_WORDS[k]).filter(Boolean))].join(', ') ||
+  w.kind;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = '') {
   const node = document.createElement(tag);
@@ -342,14 +348,7 @@ export async function shelf(host: HTMLElement, tenant: string) {
   );
 
   const works: Work[] = [
-    ...entities
-      .filter((e) => !placed.has(e.id))
-      .map((e) => ({
-        id: e.id,
-        name: e.name,
-        kind: e.kinds[0] ?? 'scene',
-        edited: e.updated_at,
-      })),
+    ...entities.filter((e) => !placed.has(e.id)).map(workOf),
     ...biographies.map((b) => ({ id: b.id, name: b.name, kind: 'biography' })),
   ];
 
@@ -416,7 +415,7 @@ export async function shelf(host: HTMLElement, tenant: string) {
         const link = el('a', w.name, 'shelf-name');
         link.href = address(tenant, w.id);
         item.append(svg(ICONS[w.kind] ?? 'kind-chapter'), link);
-        item.append(el('span', ` ${KIND_WORDS[w.kind] ?? w.kind}`, 'visually-hidden'));
+        item.append(el('span', ` ${kindWords(w)}`, 'visually-hidden'));
         const n = words.get(w.id);
         if (n !== undefined)
           item.append(el('span', ` ${fmt(n)} ${n === 1 ? 'word' : 'words'}`, 'shelf-meta'));

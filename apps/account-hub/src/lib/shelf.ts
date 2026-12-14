@@ -264,28 +264,37 @@ export function broughtSentence(contributed: ContributionCountsOut): string {
 }
 
 // A kind as a person reads it. An entry that is an item in play is an inventory item
-// (identity.md §14.3).
+// (identity.md §14.3); an entry may have any of them (RFC 0059).
+const KIND_LABELS: Record<RepositoryEntityOut['kinds'][number], string> = {
+  item: 'Item',
+  item_instance: 'Inventory item',
+  being: 'Being',
+  character: 'Character',
+  fact: 'Fact',
+  calendar: 'Calendar',
+  clock: 'Clock',
+  calendar_period: 'Calendar period',
+  event: 'Event',
+  observance: 'Observance',
+  book: 'Book',
+  carrier: 'Carrier',
+  edition: 'Edition',
+  chapter: 'Chapter',
+  scene_telling: 'Scene telling',
+  scene: 'Scene',
+  scene_appearance: 'Scene appearance',
+  session: 'Session',
+  location: 'Location',
+  map: 'Map',
+  connection: 'Connection',
+  relationship: 'Relationship',
+  social_web: 'Social web',
+  feature: 'Feature',
+  feature_instance: 'Feature instance',
+};
+
 export function kindLabel(kind: RepositoryEntityOut['kinds'][number]): string {
-  switch (kind) {
-    case 'item':
-      return 'Item';
-    case 'item_instance':
-      return 'Inventory item';
-    case 'being':
-      return 'Being';
-    case 'character':
-      return 'Character';
-    case 'calendar_period':
-      return 'Calendar period';
-    case 'observance':
-      return 'Observance';
-    case 'event':
-      return 'Event';
-    case 'calendar':
-      return 'Calendar';
-    case 'fact':
-      return 'Fact';
-  }
+  return KIND_LABELS[kind];
 }
 
 // An entry's parents by name, from the entries loaded so far. A parent that has not been loaded

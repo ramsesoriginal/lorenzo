@@ -23,6 +23,7 @@ from lorenzo_cli.library.document import (
     GroupRow,
     StatRow,
     TemplateRow,
+    references,
 )
 from lorenzo_cli.library.formulas import canonical, from_api, stats_named
 from lorenzo_cli.library.state import EntryState, LibraryState, description_text
@@ -33,6 +34,8 @@ Verb = Literal["create", "change", "remove"]
 # level of their depth below what already exists, so a parent is always there first.
 SYSTEM, GROUP, STAT, STAT_HINTS, ENTRY = 0, 1, 2, 3, 10
 AFTER_ENTRIES, ROOT, REMOVE = 1000, 1001, 2000
+# A kind whose entries lead back to its own entry is added once they all exist, before the rest.
+KIND_LATER = 500
 
 GROUP_FIELDS = ("role", "priority", "mandatory", "position")
 STAT_FIELDS = (
@@ -293,29 +296,61 @@ class _Planner:
             self.add("change", "stat", row.name, STAT_HINTS, ", ".join(changes), **changes)
 
     def entries(self) -> None:
+        """Each new entry one level below the new entries it rests on: its parents and the entries
+        its kinds name (a Connection's ends, a period's calendar). Where those lead back to it, the
+        last kind on the way is added after every entry is made, through the kind route."""
         depths: dict[str, int] = {}
+        self.deferred: dict[str, list[str]] = {}
 
-        def depth(slug: str, seen: tuple[str, ...] = ()) -> int:
+        def edges(row: EntryRow) -> list[tuple[str, str | None]]:
+            found: list[tuple[str, str | None]] = [(p, None) for p in row.parents]
+            found += [(s, kind) for kind, data in row.data().items() for s in references(data)]
+            return found
+
+        def depth(slug: str, path: list[tuple[str, str | None]]) -> int:
+            """`path`: the slugs on the way here, each with the kind that led on (None: parent)."""
             if slug in depths:
                 return depths[slug]
             row = self.doc_entries.get(slug)
             if row is None or self.state.entry(slug) is not None:
                 return -1
-            if slug in seen:
-                self.problem(f"entry {slug}: its parents lead back to it.")
-                return 0
-            found = 1 + max([depth(p, (*seen, slug)) for p in row.parents] or [-1])
-            depths[slug] = found
-            return found
+            below = [-1]
+            for target, kind in edges(row):
+                deferred = self.deferred.get(slug, [])
+                if kind is not None and kind in deferred:
+                    continue
+                on_the_way = [s for s, _ in path]
+                if target in on_the_way or target == slug:
+                    loop = (
+                        [*path[on_the_way.index(target) :], (slug, kind)]
+                        if target != slug
+                        else [(slug, kind)]
+                    )
+                    by_kind = [(s, k) for s, k in loop if k is not None]
+                    if not by_kind:
+                        self.problem(f"entry {slug}: its parents lead back to it.")
+                        continue
+                    source, last = by_kind[-1]
+                    self.deferred.setdefault(source, []).append(last)
+                    continue
+                below.append(depth(target, [*path, (slug, kind)]))
+            depths[slug] = 1 + max(below)
+            return depths[slug]
 
         for row in self.doc.entry:
-            self.entry(row, depth(row.slug))
+            depth(row.slug, [])
+        for row in self.doc.entry:
+            self.entry(row, depths.get(row.slug, 0))
 
     def entry(self, row: EntryRow, level: int) -> None:
         where = f"entry {row.slug}"
         for parent in row.parents:
             if not self.has_entry(parent):
                 self.missing("entry", parent, f"{where}'s parent")
+        for kind, data in row.data().items():
+            for named in references(data):
+                if not self.has_entry(named):
+                    self.missing("entry", named, f"{where}'s {kind}")
         for name in [*row.stats, *row.tags]:
             if not self.has_stat(name):
                 self.missing("stat", name, where)
@@ -324,7 +359,12 @@ class _Planner:
                 self.problem(f"{where}: {name} is not a tag (a bool stat).")
         existing = self.state.entry(row.slug)
         if existing is None:
-            self.add("create", "entry", row.slug, ENTRY + max(level, 0), row.name)
+            later = self.deferred.get(row.slug, [])
+            self.add(
+                "create", "entry", row.slug, ENTRY + max(level, 0), row.name, later=tuple(later)
+            )
+            for kind in later:
+                self.add("create", "kind", f"{row.slug}: {kind}", KIND_LATER + max(level, 0))
             for name, value in row.stats.items():
                 self.add("create", "value", f"{row.slug}: {name}", AFTER_ENTRIES, repr(value))
             for name in row.tags:

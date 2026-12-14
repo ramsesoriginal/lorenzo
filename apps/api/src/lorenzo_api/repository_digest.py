@@ -30,6 +30,7 @@ from lorenzo_api.models import (
     RepositoryReleasedRow,
 )
 from lorenzo_api.repository_content import (
+    PARENT_KEYS,
     Content,
     attachments_of,
     entity_snapshot,
@@ -85,6 +86,13 @@ class Row:
     hash: str
     name: str
     facts: dict[str, Any] = field(default_factory=dict)
+    # An entity's hash without the keys of what its structural kinds rest on (`PARENT_KEYS`), as
+    # a release made before those keys hashed it; None where it has none of them. A stored hash
+    # equal to it is still released, so those keys move no older release's rows or digest.
+    legacy: str | None = None
+
+    def is_hash(self, stored: str) -> bool:
+        return stored in (self.hash, self.legacy)
 
     @property
     def key(self) -> Key:
@@ -169,6 +177,7 @@ def live_rows(content: Content) -> dict[Key, Row]:
     for entity_id, name in content.entities.items():
         if content.own("entity", entity_id):
             snapshot = entity_snapshot(content, index, entity_id, namer)
+            older = {k: v for k, v in snapshot.items() if k not in PARENT_KEYS}
             rows[("entity", entity_id, None)] = Row(
                 "entity",
                 entity_id,
@@ -191,6 +200,7 @@ def live_rows(content: Content) -> dict[Key, Row]:
                         else {}
                     ),
                 },
+                hash_of(older) if len(older) < len(snapshot) else None,
             )
     for a in attachments_of(content):
         rows[("attachment", a.child_source_id, a.parent_source_id)] = Row(
@@ -204,10 +214,21 @@ def live_rows(content: Content) -> dict[Key, Row]:
     return rows
 
 
-def digest_of(rows: Iterable[Row]) -> str:
-    """One hash over a release's rows: each row's key and hash, in a fixed order."""
-    lines = sorted(f"{r.kind}:{r.row_id}:{r.parent_id or ''}:{r.hash}" for r in rows)
+def digest_of(rows: Iterable[Row], *, legacy: bool = False) -> str:
+    """One hash over a release's rows: each row's key and hash, in a fixed order. `legacy`
+    takes each row's `legacy` hash where it has one: the digest a release made before the
+    `PARENT_KEYS` would have."""
+    lines = sorted(
+        f"{r.kind}:{r.row_id}:{r.parent_id or ''}:{(r.legacy if legacy else None) or r.hash}"
+        for r in rows
+    )
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()
+
+
+def is_digest_of(digest: str | None, rows: Iterable[Row]) -> bool:
+    """Whether `digest` is the rows' digest, as made now or before the `PARENT_KEYS`."""
+    rows = list(rows)
+    return digest in (digest_of(rows), digest_of(rows, legacy=True))
 
 
 # --- The stored rows ---------------------------------------------------------------------
@@ -253,9 +274,9 @@ def state_of(stored: dict[Key, Row], live: dict[Key, Row], key: Key) -> State:
     """Whether a row is what was released: equal hashes, and absent on both sides counts as
     equal, so a removal that was published is released and one made since is edited."""
     before, now = stored.get(key), live.get(key)
-    return (
-        "released" if (before.hash if before else None) == (now.hash if now else None) else "edited"
-    )
+    if before is None or now is None:
+        return "released" if before is None and now is None else "edited"
+    return "released" if now.is_hash(before.hash) else "edited"
 
 
 # --- Comparing ---------------------------------------------------------------------------
@@ -285,7 +306,7 @@ def compare(stored: dict[Key, Row], live: dict[Key, Row]) -> Comparison:
         before = stored.get(key)
         if before is None:
             found.added.append(row)
-        elif before.hash != row.hash:
+        elif not row.is_hash(before.hash):
             found.changed.append((before, row))
     found.removed = [row for key, row in stored.items() if key not in live]
     found.added.sort(key=_order)
@@ -578,7 +599,11 @@ async def assess(
         content=content,
         live=live,
         digest=digest,
-        matches=(release is not None and release.digest == digest) if baseline else None,
+        matches=(
+            release is not None and is_digest_of(release.digest, live.values())
+            if baseline
+            else None
+        ),
         comparison=comparison,
         hits=hits,
         warnings=warnings,
