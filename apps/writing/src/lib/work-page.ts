@@ -1193,21 +1193,29 @@ export async function workPage(
     const chosen = await askLook(book?.name ?? work.name, look, work.kind === 'edition');
     if (!chosen) return;
     const was = look;
-    const apply = async (next: Look) => {
+    /** Keep `next`; what Read has to draw again for it, if anything, is returned to run. */
+    const keep = async (next: Look) => {
       const before = look;
       look = await setLook(tenant, work.id, next);
       work.look = look;
       frame.dataset.look = look;
       // The Newspaper look sets the pieces on a grid of their own: Read is drawn again for it.
-      if (mode === 'read' && (look === 'newspaper') !== (before === 'newspaper'))
-        await open(node, { mode: 'read', focus: null });
+      return mode === 'read' && (look === 'newspaper') !== (before === 'newspaper')
+        ? () => open(node, { mode: 'read', focus: null })
+        : null;
     };
+    let redraw: (() => Promise<void>) | null;
     try {
-      await apply(chosen);
-      done(`Look: ${lookLabel(look)}`, () => apply(was));
+      redraw = await keep(chosen);
     } catch (error) {
       tell('error', error instanceof Error ? error.message : 'The look could not be changed.');
+      return;
     }
+    // Said, with Undo, once it is kept: Read drawn again for it follows, however long it takes.
+    done(`Look: ${lookLabel(look)}`, async () => {
+      await (await keep(was))?.();
+    });
+    await redraw?.();
   };
 
   // Print prints Read, and nothing else of the screen (ADR 0536); from Write, the page goes back to
