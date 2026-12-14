@@ -113,6 +113,11 @@ adds the kind and keeps the audience the entry has, opening a new row for one th
 Any entry may also be a connection or a relationship: the kind route and `POST ./entities` take
 `end_a` and `end_b` (422 without both), and an end of a relationship is never one, the entry
 itself included ([ADR 0559](../../docs/adr/0559-connections-and-relationships-combine.md)).
+A calendar, calendar period, observance, Edition, Scene telling or social web takes what it rests on the
+same way: `definition`, `calendar_id` with `year` (and `segment`, `day`, `parent_period_id` below a
+year), `calendar_id` with `rule`, `book_id`, `scene_id`, `layout` (422 without it or beside another
+kind, 404 for an entry the writer does not see, 409 for a date that has its period), and comes off
+unless something still rests on it ([ADR 0560](../../docs/adr/0560-structural-kinds-take-their-parent-in-the-kind-route.md)).
 A restricted entry that is also an item, an inventory item or a being is hidden whole from a reader
 outside its audience: it is not listed in its container, a group or a sheet, what it holds is not
 walked through, and a contents formula (a container's weight) leaves it out, so aggregates differ by
