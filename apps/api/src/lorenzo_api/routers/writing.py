@@ -32,6 +32,7 @@ from lorenzo_api.exceptions import (
     PreconditionFailedError,
 )
 from lorenzo_api.information_visibility import InformationVisibility, resolve_information_visibility
+from lorenzo_api.lorenzoscript import rename_parts
 from lorenzo_api.manuscript_alternatives import may_write_work
 from lorenzo_api.manuscript_bylines import CARRY_BYLINES, Byline, bylines_of, seen
 from lorenzo_api.manuscript_bylines import named as named_by
@@ -982,6 +983,15 @@ async def duplicate_edition(
             )
         )
     await session.flush()
+    # The copy's own texts name its own parts (ADR 0568). A Scene's text, which every telling
+    # of it shares, still names the parts it named.
+    for copied in await session.scalars(
+        select(PayloadDescription).where(
+            PayloadDescription.payload_id.in_(payload_map.values()),
+            PayloadDescription.tenant_id == tenant_id,
+        )
+    ):
+        copied.content = rename_parts(copied.content, mapping)
     for target, chosen in slots.items():
         # A copied slot keeps its alternatives and the one it uses (ADR 0566).
         session.add(
