@@ -1,5 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { decimalText, parseDecimal } from './transport';
+import {
+  canDuplicate,
+  decimalText,
+  EDITABLE_KINDS,
+  KIND_ORDER,
+  kindRefused,
+  parseDecimal,
+} from './transport';
+
+describe('kinds an author gives here (RFC 0059)', () => {
+  it('lets any entry take any free kind beside its others, a fact too', () => {
+    for (const kind of EDITABLE_KINDS) expect(kindRefused(['fact', 'being'], kind)).toBeNull();
+    expect(canDuplicate(['item', 'fact', 'scene'])).toBe(true);
+    expect(EDITABLE_KINDS).toEqual(expect.arrayContaining(['location', 'feature']));
+    expect(kindRefused(['item'], 'location')).toBeNull();
+    expect(canDuplicate(['location', 'feature'])).toBe(true);
+  });
+
+  it('keeps an inventory item out of the catalog', () => {
+    expect(kindRefused(['item_instance'], 'item')).toMatch(/inventory item/);
+    expect(kindRefused(['item_instance'], 'fact')).toBeNull();
+  });
+
+  it('lists the kinds in the order the API sends them', () => {
+    expect(
+      [...EDITABLE_KINDS].sort((a, b) => KIND_ORDER.indexOf(a) - KIND_ORDER.indexOf(b)),
+    ).toEqual(EDITABLE_KINDS);
+  });
+});
 
 describe('decimals', () => {
   it('writes a number as the API reads a float', () => {

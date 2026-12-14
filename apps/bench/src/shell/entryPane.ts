@@ -12,6 +12,7 @@ import {
   canRename,
   canSetParents,
   type EditableKind,
+  kindRefused,
   slugProblem,
 } from '../core/transport';
 
@@ -323,9 +324,21 @@ const KIND_CHOICES: { kind: EditableKind; label: string; help: string }[] = [
     label: 'Fact',
     help: 'A true statement about the world, with information attached.',
   },
+  { kind: 'clock', label: 'Clock', help: 'Something that counts towards a moment: a countdown.' },
+  { kind: 'event', label: 'Event', help: 'Something that happens, at a time.' },
+  { kind: 'book', label: 'Book', help: 'A written work, with its editions.' },
+  { kind: 'carrier', label: 'Carrier', help: 'A written thing in the world: a letter, a scroll.' },
+  { kind: 'chapter', label: 'Chapter', help: 'A part of a book.' },
+  {
+    kind: 'scene',
+    label: 'Scene',
+    help: 'A piece of a story, which can be told in several places.',
+  },
+  { kind: 'location', label: 'Location', help: 'A place in the world.' },
+  { kind: 'feature', label: 'Feature', help: 'A trait or ability an entry can have.' },
 ];
 
-/** What an entry is: item, being, both or neither (a bare entry, which is what a group is). */
+/** What an entry is: any of the kinds given here, all of them or none (a bare entry, a group). */
 function kindsEditor(bench: Bench, id: string, kinds: readonly string[]): HTMLElement {
   const box = el('div', 'kinds');
   box.setAttribute('role', 'group');
@@ -336,16 +349,12 @@ function kindsEditor(bench: Bench, id: string, kinds: readonly string[]): HTMLEl
     const input = el('input', 'sr-only');
     input.type = 'checkbox';
     input.checked = kinds.includes(choice.kind);
-    if (
-      (kinds.includes('fact') && choice.kind !== 'fact') ||
-      (choice.kind === 'fact' && kinds.some((kind) => kind !== 'fact'))
-    )
-      input.disabled = true;
     input.dataset.key = `kind:${id}:${choice.kind}`;
-    // An inventory item is of the inventory, not of the catalog.
-    if (choice.kind === 'item' && kinds.includes('item_instance')) {
+    // Only a kind the entry can't take is locked; one it has can always be taken away.
+    const refused = input.checked ? null : kindRefused(kinds, choice.kind);
+    if (refused) {
       input.disabled = true;
-      input.title = 'An inventory item is not an item of the catalog.';
+      input.title = refused;
     }
     input.addEventListener('change', () => {
       if (!redraw.active) bench.setKind(id, choice.kind, input.checked);

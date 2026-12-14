@@ -35,6 +35,7 @@ from lorenzo_api.release_document_store import ReleaseDocumentNotFoundError, rea
 from lorenzo_api.repository_content import Content, load_content, public_entry
 from lorenzo_api.repository_releases import current_release
 from lorenzo_api.repository_upstream import reads_through_release
+from lorenzo_api.schemas.entities import KIND_ORDER
 from lorenzo_api.schemas.repositories import EntityKindName
 from lorenzo_api.schemas.repository_preview import (
     PreviewDescriptionOut,
@@ -59,17 +60,7 @@ __all__ = [
 # How many entries an Owner may feature (RFC 0038 section 5, the cap its open question asks for).
 SHOWCASE_MAX = 12
 
-_KIND_ORDER: tuple[EntityKindName, ...] = (
-    "item",
-    "item_instance",
-    "being",
-    "character",
-    "fact",
-    "calendar",
-    "calendar_period",
-    "event",
-    "observance",
-)
+_KIND_ORDER: tuple[EntityKindName, ...] = KIND_ORDER
 
 Reach = Literal["none", "showcase", "all"]
 

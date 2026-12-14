@@ -16,6 +16,7 @@ from lorenzo_cli.client import ops
 from lorenzo_cli.client.errors import LorenzoApiError, LorenzoConnectionError
 from lorenzo_cli.client.models import (
     EntityCreate,
+    EntityKindPut,
     EntityParentsRequest,
     InformationCreate,
     PrerequisitesIn,
@@ -169,23 +170,50 @@ class _Writer:
 
     # --- entries ---------------------------------------------------------------------------
 
-    def _create_entry(self, action: Action, _: dict[str, Any]) -> None:
+    def _kind_fields(self, data: Any) -> dict[str, Any]:
+        """A kind's data as the API takes it: an entry's slug becomes its id (`calendar` is sent
+        as `calendar_id`)."""
+        ids = {"calendar": "calendar_id", "parent_period": "parent_period_id", "book": "book_id"}
+        ids["scene"] = "scene_id"
+        sent: dict[str, Any] = {}
+        for name, value in data.model_dump(exclude_none=True).items():
+            if name in ("end_a", "end_b") or name in ids:
+                sent[ids.get(name, name)] = self.ids.entries[value]
+            else:
+                sent[name] = value
+        return sent
+
+    def _create_entry(self, action: Action, fields: dict[str, Any]) -> None:
         row = next(e for e in self.doc.entry if e.slug == action.key)
+        later = set(fields.get("later", ()))
+        kinds = [k for k in row.kinds if k not in later]
         values: dict[str, Any] = {
             "name": row.name,
             "slug": row.slug,
-            "kinds": row.kinds,
+            "kinds": kinds,
             "parents": [self.ids.entries[p] for p in row.parents],
-            "in_public_catalog": row.public if "item" in row.kinds else None,
+            "in_public_catalog": row.public if "item" in kinds else None,
             "repeatable": row.repeatable,
             "starts_inactive": row.starts_inactive,
         }
+        for kind, data in row.data().items():
+            if kind not in later:
+                values.update(self._kind_fields(data))
         made = self.client.call(
             ops.CREATE_ENTITY,
             path=self.path,
             body=EntityCreate(**{k: v for k, v in values.items() if v is not None}),
         ).value
         self.ids.put("entries", row.slug, made.id)
+
+    def _create_kind(self, action: Action, _: dict[str, Any]) -> None:
+        slug, kind = action.key.split(": ")
+        row = next(e for e in self.doc.entry if e.slug == slug)
+        self.client.call(
+            ops.ADD_ENTITY_KIND,
+            path={**self.path, "entity_id": self.ids.entries[slug], "kind": kind},
+            body=EntityKindPut(**self._kind_fields(row.data()[kind])),
+        )
 
     def _add_parent(self, slug: str, parent: str) -> None:
         path = {**self.path, "entity_id": self.ids.entries[slug]}

@@ -1339,8 +1339,8 @@ class InventoryItemKindError(ConflictProblem):
 
 
 class RepositoryHasUnprovenKindsError(ConflictProblem):
-    """PUT .../published - an entry has a combination of kinds no round-trip matrix covers
-    (ADR 0217, RFC 0041 section 2). Carries `entries`: each entry, with its kinds."""
+    """PUT .../published - an entry has a kind that no content table of the copy registry
+    belongs to (ADR 0558; ADR 0217 before it). Carries `entries`: each entry, with its kinds."""
 
     title = "Some entries have a combination of kinds that cannot be published yet"
 
@@ -1583,6 +1583,13 @@ class PayloadReplayConflictError(ConflictProblem):
 
 class InvalidCalendarDateError(UnprocessableProblem):
     title = "That calendar date is not available"
+
+
+class CalendarPeriodTakenError(ConflictProblem):
+    """PUT /entities/{id}/kinds/calendar_period and POST /entities - the date already has its
+    calendar period, which is one a date (ADR 0309, ADR 0560)."""
+
+    title = "That date already has its calendar period"
 
 
 class TooManySavedViewsError(UnprocessableProblem):

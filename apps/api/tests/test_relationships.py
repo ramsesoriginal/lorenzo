@@ -138,10 +138,10 @@ async def test_what_makes_no_relationship_is_refused(raw_client, fake_jwks_serve
         one = await made(gm, t, a["id"], b["id"], is_public=True)
         assert (await tie(gm, t, one["id"], b["id"])).status_code == 422
         assert (await tie(gm, t, a["id"], one["id"])).status_code == 422
-        # A relationship has the kind alone.
+        # A relationship takes other kinds (ADR 0559); a connection needs its two ends.
         base = f"/tenants/{t}/entities/{one['id']}/kinds"
-        assert (await gm.put(f"{base}/item")).status_code == 422
-        assert (await gm.put(f"{base}/location")).status_code == 422
+        assert (await gm.put(f"{base}/location")).status_code == 201
+        assert (await gm.delete(f"{base}/location")).status_code == 200
         assert (await gm.put(f"{base}/connection")).status_code == 422
         thing = await entry(gm, t, "Thing")
         assert (
