@@ -24,7 +24,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorenzo_api import dice
 from lorenzo_api.activity_log import record_activity
-from lorenzo_api.entity_kinds import KIND_WORDS, feature_is_held, inventory_items_inherit
+from lorenzo_api.entity_kinds import (
+    KIND_WORDS,
+    MANUSCRIPT_KINDS,
+    feature_is_held,
+    has_manuscript_place,
+    inventory_items_inherit,
+)
 from lorenzo_api.exceptions import (
     InvalidRepositoryUpdateError,
     RepositoryCopyNeedsChoicesError,
@@ -1969,6 +1975,9 @@ class _Applier:
                 ok = False
             elif kind == "feature" and await feature_is_held(s, tenant_id=t, feature_id=e):
                 self.skip(row, "kinds", "a holder still has it here")
+                ok = False
+            elif kind in MANUSCRIPT_KINDS and await has_manuscript_place(s, t, e):
+                self.skip(row, "kinds", "it still has a place in a manuscript here")
                 ok = False
             else:
                 marker = _MARKER_MODELS[kind]

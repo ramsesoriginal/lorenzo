@@ -29,7 +29,7 @@ from lorenzo_api.models import (
     RepositoryReleasedRow,
     SceneAppearance,
 )
-from lorenzo_api.models.manuscript import Edition, SceneTelling
+from lorenzo_api.models.manuscript import Edition, ManuscriptPlacement, SceneTelling
 from lorenzo_api.repository_content import load_content
 from lorenzo_api.repository_digest import digest_of, live_rows
 from lorenzo_api.repository_updates import PARENT_KEYS
@@ -262,5 +262,41 @@ async def test_an_older_snapshot_without_the_keys_offers_no_change_and_stays_rel
         assert preview["changed"] == [], preview
         found = await w.updates()
         assert [r for r in found["changed"] if uuid.UUID(r["source_id"]) in holders] == []
+    finally:
+        await w.done()
+
+
+async def test_an_edition_with_a_place_in_a_manuscript_here_keeps_its_kind(
+    raw_client: AsyncClient, fake_jwks_server: FakeJwksServer
+) -> None:
+    w, ids = await _world(raw_client, fake_jwks_server)
+    try:
+        await _give(w, ids["Folio"], "edition", {"book_id": str(ids["Chronicle"])})
+        await _give(w, ids["Retold"], "edition", {"book_id": str(ids["Chronicle"])})
+        await w.publish(label="1.1", acknowledge_breaking=True)
+        assert await _apply(w, [("apply", ids["Folio"]), ("apply", ids["Retold"])]) == []
+        folio, retold = await _local(w, ids["Folio"]), await _local(w, ids["Retold"])
+        # The library placed its Folio in the Book's outline.
+        async with admin_session_factory() as session:
+            session.add(
+                ManuscriptPlacement(
+                    child_entity_id=folio,
+                    parent_entity_id=await _local(w, ids["Chronicle"]),
+                    tenant_id=w.table,
+                    position=0,
+                )
+            )
+            await session.commit()
+
+        await _take(w, ids["Folio"], "edition")
+        await _take(w, ids["Retold"], "edition")
+        await w.publish(label="1.2", acknowledge_breaking=True)
+        skipped = await _apply(w, [("apply", ids["Folio"]), ("apply", ids["Retold"])])
+        assert [(s["source_id"], s["field"]) for s in skipped if s["field"] == "kinds"] == [
+            (str(ids["Folio"]), "kinds")
+        ], skipped
+        assert "manuscript" in next(s["reason"] for s in skipped if s["field"] == "kinds")
+        assert await _row(Edition, folio) is not None
+        assert await _row(Edition, retold) is None
     finally:
         await w.done()
