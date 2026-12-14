@@ -6576,3 +6576,39 @@ test('a part says who wrote it, in the world, from a chip under its title, and R
     await context.close();
   }
 });
+
+test('Export opened just after switching parts stays open when the part is drawn again', async ({
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const { page, context, tenant } = await world(browser, { start: false });
+  try {
+    await bookWith(page, tenant.id, ['North', 'South']);
+    await railRow(page, 'North').click();
+    // A change the book's page last read without: opening it again shows what was kept, then
+    // draws it again once the fresh read answers (ADR 0556).
+    await page.locator('.byline-chip').click();
+    await page.getByRole('menu', { name: 'Byline' }).getByText('Type a name…').click();
+    const named = page.getByRole('dialog', { name: 'A name that is no entry' });
+    await named.getByRole('textbox', { name: 'Name' }).fill('The Editor');
+    await named.getByRole('button', { name: 'Add byline' }).click();
+    await expect(page.locator('.byline-chip')).toHaveText('by The Editor');
+    await railRow(page, 'One page book').click();
+    await openDetails(page);
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const exporting = page.getByRole('dialog', { name: 'Export' });
+    await exporting.getByRole('button', { name: 'Preview saved writing' }).click();
+    await expect(exporting.locator('article')).toContainText('South words here.');
+    await expect(exporting.locator('article')).toContainText('by The Editor');
+    const downloading = page.waitForEvent('download');
+    await exporting.getByRole('button', { name: 'Download LorenzoScript' }).click();
+    expect((await downloading).suggestedFilename()).toBe('lorenzo-writing.zip');
+    // Closed, it leaves the page; Export opens it again.
+    await exporting.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(exporting).toHaveCount(0);
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await expect(exporting.getByRole('button', { name: 'Preview saved writing' })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
