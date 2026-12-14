@@ -282,6 +282,17 @@ export async function compositionScreen(
               const payload = payloads.get(block);
               if (payload) tasks.push({ kind: 'payload', payload, into });
             }
+          } else if (item.kind === 'alternatives') {
+            // A slot reads as the alternative it uses, in its place, with nothing of the others
+            // and no title of its own (ADR 0566).
+            if (item.chosen_id)
+              tasks.push({
+                kind: 'entry',
+                id: item.chosen_id,
+                contents,
+                depth: (task.depth ?? 0) + 1,
+                into,
+              });
           } else if (item.kind !== 'payload')
             tasks.push({
               kind: 'entry',

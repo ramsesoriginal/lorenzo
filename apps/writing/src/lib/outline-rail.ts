@@ -11,6 +11,8 @@ import {
   openDialog,
   openMenu,
 } from '@lorenzo/app-shell';
+import { chooseAlternative } from './alternatives';
+import { alternativesWords } from './alternatives-pure';
 import { client, unwrap } from './api';
 import { CHAPTER_DRAG, outlineOf } from './composition';
 import { BRANDING_CSS_URL } from './config';
@@ -552,7 +554,44 @@ export async function outlineRail(
     }
   };
 
+  // Slots of alternatives (ADR 0566): the one each uses, as its own outline says.
+  const isSlot = (id: string) => kinds.get(id) === 'alternatives';
+  const usedIn = (slot: string) => outlines.get(slot)?.chosen_id ?? null;
+  /** Readers get `telling` from now on, with Undo, as the counter's "Use this one" does. */
+  const useAlternative = (slot: string, telling: string) => {
+    const was = usedIn(slot);
+    if (!was || was === telling) return;
+    void change(telling, async () => {
+      await chooseAlternative(tenant, slot, telling);
+      return {
+        title: `Readers now get “${name(telling)}”`,
+        undo: async () => {
+          await chooseAlternative(tenant, slot, was);
+        },
+      };
+    });
+  };
+  /** A slot's row, and its alternatives' rows: open, use and move, the rest is the slot's own. */
+  const slotMenu = (anchor: HTMLElement, id: string) => {
+    const slot = isSlot(id) ? id : (byId.get(id)?.parent ?? id);
+    const used = usedIn(slot);
+    const entries: MenuItem[] = [
+      { label: 'Open', keys: 'Enter', run: () => hooks.open(isSlot(id) ? (used ?? id) : id) },
+      ...(!isSlot(id) && used !== id
+        ? [{ label: 'Use this one', icon: 'list-check', run: () => useAlternative(slot, id) }]
+        : []),
+      { label: 'Move up', icon: 'up', keys: 'Alt ↑', run: () => void reorder(id, -1) },
+      { label: 'Move down', icon: 'down', keys: 'Alt ↓', run: () => void reorder(id, 1) },
+    ];
+    openMenu(anchor, entries, { label: `More for “${name(id)}”`, sprite: SPRITE });
+  };
+
   const menuFor = (anchor: HTMLElement, id: string) => {
+    const parent = byId.get(id)?.parent;
+    if (isSlot(id) || (parent && isSlot(parent))) {
+      slotMenu(anchor, id);
+      return;
+    }
     const top = id === root.id;
     const entries: MenuItem[] = [{ label: 'Open', keys: 'Enter', run: () => hooks.open(id) }];
     if (!top)
@@ -634,14 +673,21 @@ export async function outlineRail(
   // only what it shows, not its children's (WCAG 2.5.3).
   // A row counts its own words, as the prototype's rail does; the top counts the whole work in its
   // name only, since the status bar shows that figure.
-  const shownWords = (row: RailRow) => (row.id === root.id ? row.words : row.own);
+  // A slot has no words of its own: it counts the alternative it uses (ADR 0566).
+  const shownWords = (row: RailRow) => (row.id === root.id || isSlot(row.id) ? row.words : row.own);
   const label = (row: RailRow) => {
     const n = shownWords(row);
     const held = row.passages
       ? `, ${row.passages === 1 ? 'one passage' : `${row.passages} passages`} with readers of ${row.passages === 1 ? 'its' : 'their'} own`
       : '';
     const issue = row.id === root.id && issueBeside(name(row.id), work.issue_number);
-    return `${numberedTitle(name(row.id), shownNumber(row.id))}${issue ? `, ${issue}` : ''}, ${fmt(n)} ${n === 1 ? 'word' : 'words'}${held}`;
+    // A slot says how many alternatives it holds; one its slot doesn't use says so (ADR 0566).
+    const what = isSlot(row.id)
+      ? `, ${alternativesWords(row.children.length)}`
+      : row.unused
+        ? ', not used'
+        : '';
+    return `${numberedTitle(name(row.id), shownNumber(row.id))}${issue ? `, ${issue}` : ''}${what}, ${fmt(n)} ${n === 1 ? 'word' : 'words'}${held}`;
   };
   const draw = (row: RailRow, into: HTMLElement, at = 1, of = 1) => {
     const item = el('li', '', 'rail-item');
@@ -660,15 +706,25 @@ export async function outlineRail(
       ' ',
       el('span', name(row.id), 't'),
       ' ',
-      el('span', row.id === root.id ? '' : fmt(row.own), 'w'),
+      el('span', row.id === root.id ? '' : fmt(shownWords(row)), 'w'),
     );
     // An issue's number under its name (ADR 0545).
     const issue = row.id === root.id ? issueBeside(name(row.id), work.issue_number) : '';
-    if (issue) {
+    // A slot says how many alternatives it holds under its name, and one its slot doesn't use
+    // says so (ADR 0566), as an issue's number stands under its name.
+    const under = issue
+      ? issue
+      : isSlot(row.id)
+        ? alternativesWords(row.children.length)
+        : row.unused
+          ? 'Not used'
+          : '';
+    if (under) {
       const names = el('span', '', 'rail-names');
       line.querySelector('.t')?.replaceWith(names);
-      names.append(el('span', name(row.id), 't'), el('span', issue, 'rail-issue'));
+      names.append(el('span', name(row.id), 't'), ' ', el('span', under, 'rail-issue'));
     }
+    if (row.unused) line.dataset.unused = '';
     // A part holding passages says so (ADR 0546): an icon before its count, as the prototype's
     // lock, and in words in the row's name.
     if (row.passages) {
@@ -695,7 +751,8 @@ export async function outlineRail(
     });
     line.addEventListener('click', () => {
       focusRow(row.id);
-      hooks.open(row.id, 'row');
+      // A slot opens as the alternative it uses: it has no page of its own (ADR 0566).
+      hooks.open(isSlot(row.id) ? (usedIn(row.id) ?? row.id) : row.id, 'row');
     });
     if (row.id !== root.id) {
       line.draggable = true;
@@ -880,7 +937,9 @@ export async function outlineRail(
         const item = itemOf(up.id);
         item?.setAttribute('aria-label', label(up));
         const shown = item?.querySelector(':scope > .rail-row > .w');
-        if (shown && up.id !== root.id) shown.textContent = fmt(up.own);
+        if (shown && up.id !== root.id) shown.textContent = fmt(shownWords(up));
+        // An alternative its slot doesn't use adds nothing above it (ADR 0566).
+        if (up.unused) break;
       }
     },
     words: (id) => byId.get(id)?.words,

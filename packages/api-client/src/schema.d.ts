@@ -3095,7 +3095,8 @@ export interface paths {
         /**
          * Create Alternatives
          * @description Make a slot of alternatives in a telling's place (ADR 0566): the telling moves into it as
-         *     the one used, and a new Scene, with an empty text, is told after it as the second.
+         *     the one used, and a new Scene, with an empty text, is told after it as the second. A telling
+         *     already in the slot `id` gets a new alternative after it instead.
          */
         post: operations["create_alternatives"];
         delete?: never;
@@ -15781,6 +15782,11 @@ export interface components {
             bylines: components["schemas"]["Byline"][];
             /** Slot */
             slot?: ("lead" | "box" | "full") | null;
+            /**
+             * Unused
+             * @default false
+             */
+            unused: boolean;
         };
         /** OutlineOrder */
         OutlineOrder: {

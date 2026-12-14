@@ -265,9 +265,16 @@ async def test_a_player_reads_only_the_alternative_used(
             assert read_back.status_code == 200, read_back.text
             assert "By night they crossed." in read_back.text
             assert other not in read_back.text and "By day they waited." not in read_back.text
-        # The author's review and export still have both.
-        for url in (review, base + f"/writing/entries/{edition}/export"):
-            assert "By day they waited." in (await author.get(url)).text
+        # The author's review is the work as Read shows it, with the one used and no title for
+        # the slot; the author's export, the work's source, still has both.
+        reviewed = await author.get(review)
+        assert reviewed.status_code == 200, reviewed.text
+        assert "By day they waited." not in reviewed.text
+        (slot_entry,) = [e for e in reviewed.json()["entries"] if e["id"] == slot]
+        assert slot_entry["shows_title"] is False
+        assert [e["id"] for e in slot_entry["elements"]] == [telling]
+        exported = await author.get(base + f"/writing/entries/{edition}/export")
+        assert "By day they waited." in exported.text
 
         # The author still reads both.
         assert (await read(author, base, edition))["elements"][0]["alternatives"] == [

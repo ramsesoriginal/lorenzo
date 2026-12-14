@@ -5857,6 +5857,7 @@ class OutlineEntryTexts(BaseModel):
     texts: list[OutlineText] = Field(..., title="Texts")
     bylines: list[Byline] | None = Field([], title="Bylines", validate_default=True)
     slot: Slot | None = Field(None, title="Slot")
+    unused: bool | None = Field(False, title="Unused")
 
 
 class OutlineTextsPage(BaseModel):

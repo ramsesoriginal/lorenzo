@@ -1242,6 +1242,97 @@ dialog.ask-marked::backdrop {
   }
 }
 
+/* A slot of alternatives (ADR 0566): the alternative it shows stands in its place, as a Scene,
+   and beside it, in the right margin, a quiet counter, "‹ 1 of 3 ›" with "Used" or "Not used"
+   under it; above the text where the page has no room. One it doesn't use is drawn a little
+   quieter, so that what readers get is never in doubt. */
+.work-slot {
+  position: relative;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.slot-counter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-micro);
+  color: var(--text-secondary);
+}
+
+.slot-segments {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+}
+
+.slot-segments .icon-button {
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.slot-segments .icon-button:hover {
+  background: var(--fill-soft);
+  color: var(--text-primary);
+}
+
+.slot-where {
+  padding-inline: var(--space-1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.slot-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.slot-used {
+  color: var(--text-secondary);
+}
+
+.slot-unused {
+  color: var(--text-tertiary);
+}
+
+.slot-use.btn {
+  min-height: 1.75rem;
+  padding: 0 var(--space-2);
+  font-size: var(--fs-micro);
+}
+
+.work-slot[data-unused] .work-scene::before {
+  border-left-style: dashed;
+}
+
+/* 44px to touch, as every control (ADR 0566). */
+@media (pointer: coarse) {
+  .slot-segments .icon-button,
+  .slot-use.btn {
+    min-width: var(--target-min);
+    min-height: var(--target-min);
+  }
+}
+
+@container sheet (min-width: 66rem) {
+  .work-frame:not(:has(.side-drawer[data-docked="true"][data-open="true"])) .slot-counter {
+    position: absolute;
+    top: 2rem;
+    left: calc(100% + var(--space-4));
+    flex-direction: column;
+    align-items: flex-start;
+    width: 10rem;
+  }
+}
+
 /* On a phone the grip stands beside the note, above the text, and the rule closer in. */
 @media (max-width: 720px) {
   .work-scene {

@@ -6806,3 +6806,99 @@ test('Home keeps the library or repository being written in', async ({ browser }
     await context.close();
   }
 });
+
+test('a Scene gets alternatives: one shown at a time, switched without choosing, and one used (ADR 0566)', async ({
+  browser,
+}) => {
+  test.setTimeout(180000);
+  const { page, context, tenant, api } = await world(browser);
+  try {
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'scene', 'Monologue');
+    await page
+      .getByRole('textbox', { name: 'Manuscript', exact: true })
+      .fill('Spare them, please.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'book', 'The villain');
+    await addChapter(page, 'Act one');
+    await placeHere(page, 'scene', 'Monologue');
+    const scene = (name: string) => page.getByRole('textbox', { name: `Scene “${name}”` });
+    await expect(scene('Monologue')).toHaveValue('Spare them, please.', { timeout: 20000 });
+    // Nothing of alternatives shows on a page without one.
+    await expect(page.locator('.slot-counter')).toHaveCount(0);
+
+    // Its grip's menu adds one: shown in its place, the caret in it, the first still used.
+    await page.getByRole('button', { name: 'Scene “Monologue”: move or more' }).click();
+    await page.getByRole('menuitem', { name: 'Add an alternative' }).click();
+    const counter = page.locator('.slot-counter');
+    await expect(counter.locator('.slot-where')).toHaveText('2 of 2', { timeout: 20000 });
+    await expect(counter.getByText('Not used', { exact: true })).toBeVisible();
+    await expect(scene('Alternative 2')).toBeFocused({ timeout: 15000 });
+    await page.keyboard.type('You were always going to lose.');
+    await expect(scene('Monologue')).toHaveCount(0);
+
+    // Ctrl+[ shows the other, to edit there: it doesn't choose it.
+    await page.keyboard.press('Control+BracketLeft');
+    await expect(counter.locator('.slot-where')).toHaveText('1 of 2');
+    await expect(counter.getByText('Used', { exact: true })).toBeVisible();
+    await expect(scene('Monologue')).toHaveValue('Spare them, please.');
+    await expect(scene('Monologue')).toBeFocused();
+    // ›, and the palette, switch too; the second's words were saved on the way.
+    await page.getByRole('button', { name: /^Show the next alternative/ }).click();
+    await expect(scene('Alternative 2')).toHaveValue('You were always going to lose.');
+
+    // The rail lists the slot, its alternatives under it, and which one isn't used.
+    await expect(page.locator('.rail-issue')).toHaveText(['2 alternatives', 'Not used'], {
+      timeout: 20000,
+    });
+
+    // Use this one chooses it, said with Undo; the counter says it's used.
+    await page.getByRole('button', { name: 'Use this one: readers get “Alternative 2”' }).click();
+    await expect(counter.getByText('Used', { exact: true })).toBeVisible();
+    const told = async () => {
+      const slot = (
+        await ok(
+          api.GET('/tenants/{tenant_id}/writing/entries/{id}', {
+            params: {
+              path: {
+                tenant_id: tenant.id,
+                id: new URL(page.url()).searchParams.get('entry') as string,
+              },
+            },
+          }),
+        )
+      ).elements.find((element) => element.kind === 'alternatives');
+      return slot?.alternatives.indexOf(slot.chosen_id ?? '');
+    };
+    await expect.poll(told, { timeout: 15000 }).toBe(1);
+    await expect(page.locator('.rail-issue')).toHaveText(['2 alternatives', 'Not used'], {
+      timeout: 20000,
+    });
+    await undoToast(page, 'Readers now get “Alternative 2”').click();
+    await expect.poll(told, { timeout: 15000 }).toBe(0);
+    await expect(counter.getByText('Not used', { exact: true })).toBeVisible({ timeout: 15000 });
+
+    // The page remembers which one it showed.
+    await page.reload();
+    await expect(counter.locator('.slot-where')).toHaveText('2 of 2', { timeout: 20000 });
+    await expect(scene('Alternative 2')).toHaveValue('You were always going to lose.');
+
+    // The palette adds one to the Scene the caret was last in.
+    await scene('Alternative 2').click();
+    await page.locator('[data-page-title]').click();
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.getByRole('dialog').getByRole('combobox').fill('Add an alternative');
+    await page
+      .getByRole('dialog')
+      .getByRole('option', { name: /Add an alternative/ })
+      .click();
+    await expect(counter.locator('.slot-where')).toHaveText('3 of 3', { timeout: 20000 });
+    await expect(scene('Alternative 3')).toBeFocused({ timeout: 15000 });
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
+  } finally {
+    await context.close();
+  }
+});

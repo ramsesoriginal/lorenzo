@@ -71,6 +71,8 @@ class OutlineEntryTexts(BaseModel):
     bylines: list[Byline] = []
     # Its place on the page, when it is placed directly in an Edition (ADR 0544).
     slot: Literal["lead", "box", "full"] | None = None
+    # An alternative its slot doesn't use (ADR 0566): Read doesn't show it, so counts leave it out.
+    unused: bool = False
 
 
 class OutlineTextsPage(BaseModel):
@@ -111,13 +113,12 @@ async def outline_texts(
     carriers = set(
         await session.scalars(select(Carrier.entity_id).where(Carrier.tenant_id == tenant_id))
     )
-    slots_of_alternatives = set(
-        await session.scalars(
-            select(ManuscriptAlternatives.entity_id).where(
-                ManuscriptAlternatives.tenant_id == tenant_id
-            )
+    slots_of_alternatives = {
+        row.entity_id: row.chosen_entity_id
+        for row in await session.scalars(
+            select(ManuscriptAlternatives).where(ManuscriptAlternatives.tenant_id == tenant_id)
         )
-    )
+    }
     bylines: dict[uuid.UUID, list[ManuscriptByline]] = defaultdict(list)
     for byline in await session.scalars(
         select(ManuscriptByline)
@@ -266,6 +267,7 @@ async def outline_texts(
                 slot=cast(Literal["lead", "box", "full"], slots[id])
                 if id in slots and id in placed and placed[id].parent_entity_id in editions
                 else None,
+                unused=parent in slots_of_alternatives and slots_of_alternatives[parent] != id,
             )
         )
         # Parts in the order the entry's read lists them: those anchored before each of its

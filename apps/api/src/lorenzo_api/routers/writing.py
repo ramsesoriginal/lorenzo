@@ -1169,6 +1169,83 @@ async def copy_outer_audience(
             )
 
 
+async def add_alternative(
+    session: SessionDep,
+    tenant_id: uuid.UUID,
+    body: NewAlternatives,
+    response: Response,
+    user: CurrentUser,
+) -> WritingEntry:
+    """A new Scene, with an empty text, told in the slot `body.id` after `body.telling_id`, read
+    by the slot's readers, as the slot's second was made (ADR 0566). It isn't chosen."""
+    if body.alternative_id == body.telling_id:
+        raise ClientIdUnavailableError(detail="That creation id is already in use.")
+    old = await session.get(SceneTelling, body.alternative_id)
+    if old:
+        placed = await session.get(ManuscriptPlacement, body.alternative_id)
+        made = await session.get(Entity, body.alternative_id)
+        if (
+            old.scene_entity_id != body.scene_id
+            or not placed
+            or placed.parent_entity_id != body.id
+            or not made
+            or made.created_by != user.id
+        ):
+            raise ClientIdUnavailableError(detail="That creation id is already in use.")
+        response.status_code = 200
+        return await result(session, tenant_id, body.id, user, response)
+    await entry(session, tenant_id, body.id, user, lock=True)
+    for new_id in (body.scene_id, body.alternative_id):
+        if await existing_in_tenant(session, Entity, new_id, tenant_id):
+            raise ClientIdUnavailableError(detail="That creation id is already in use.")
+    telling = await session.get(SceneTelling, body.telling_id)
+    assert telling is not None
+    await create_entry(session, tenant_id, user, body.scene_id, body.name)
+    session.add(Scene(entity_id=body.scene_id, tenant_id=tenant_id))
+    await session.flush()
+    await create_entry(session, tenant_id, user, body.alternative_id, body.name)
+    session.add(
+        SceneTelling(
+            entity_id=body.alternative_id,
+            tenant_id=tenant_id,
+            scene_entity_id=body.scene_id,
+            uses_scene_manuscript=True,
+            shows_title=telling.shows_title,
+        )
+    )
+    await copy_outer_audience(session, tenant_id, body.id, [body.scene_id, body.alternative_id])
+    # Numbered again in order, with the new one just after the telling it was made from.
+    order = list(
+        await session.scalars(
+            select(ManuscriptPlacement)
+            .where(
+                ManuscriptPlacement.tenant_id == tenant_id,
+                ManuscriptPlacement.parent_entity_id == body.id,
+            )
+            .order_by(ManuscriptPlacement.position, ManuscriptPlacement.child_entity_id)
+        )
+    )
+    new = ManuscriptPlacement(
+        child_entity_id=body.alternative_id,
+        parent_entity_id=body.id,
+        tenant_id=tenant_id,
+        before_payload_id=None,
+        position=0,
+    )
+    at = next(i for i, p in enumerate(order) if p.child_entity_id == body.telling_id) + 1
+    order.insert(at, new)
+    for position, placed in enumerate(order):
+        placed.position = position
+    session.add(new)
+    slot = await session.get(Entity, body.id)
+    assert slot is not None
+    slot.updated_at = datetime.now(UTC)
+    slot.updated_by = user.id
+    await session.commit()
+    await set_tenant_rls_context(session, tenant_id)
+    return await result(session, tenant_id, body.id, user, response)
+
+
 @router.post("/alternatives", status_code=201)
 async def create_alternatives(
     tenant_id: uuid.UUID,
@@ -1178,8 +1255,16 @@ async def create_alternatives(
     user: CurrentUser,
 ) -> WritingEntry:
     """Make a slot of alternatives in a telling's place (ADR 0566): the telling moves into it as
-    the one used, and a new Scene, with an empty text, is told after it as the second."""
+    the one used, and a new Scene, with an empty text, is told after it as the second. A telling
+    already in the slot `id` gets a new alternative after it instead."""
     await author(session, tenant_id, user)
+    placed_now = await session.get(ManuscriptPlacement, body.telling_id)
+    if (
+        placed_now
+        and placed_now.parent_entity_id == body.id
+        and await session.get(ManuscriptAlternatives, body.id)
+    ):
+        return await add_alternative(session, tenant_id, body, response, user)
     old = await existing_in_tenant(session, Entity, body.id, tenant_id)
     if old:
         made = await session.get(ManuscriptAlternatives, body.id)

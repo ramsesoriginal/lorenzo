@@ -12,6 +12,8 @@ export type OutlineTexts = {
   texts: { payload_id: string; content: string; passage_id?: string | null }[];
   /** Who wrote the part, in the world, as far as the reader can see (ADR 0564). */
   bylines?: { entity_id?: string | null; name: string }[];
+  /** An alternative its slot doesn't use (ADR 0566): Read doesn't show it. */
+  unused?: boolean;
 };
 
 export type RailRow = {
@@ -27,6 +29,8 @@ export type RailRow = {
   version: string;
   /** How many passages with readers of their own this part's text holds (ADR 0546). */
   passages?: number;
+  /** An alternative its slot doesn't use: its words aren't its slot's, as Read doesn't show it. */
+  unused?: boolean;
 };
 
 /** Every page of the read; a read the outline changed under starts again, a few times at most. */
@@ -55,7 +59,8 @@ export async function readOutlineTexts(tenant: string, root: string): Promise<Ou
   }
 }
 
-/** The rail's rows, in outline order, with their levels and counts. */
+/** The rail's rows, in outline order, with their levels and counts. An unused alternative counts
+ * its own words but adds none to the parts above it (ADR 0566). */
 export function railRows(
   items: readonly OutlineTexts[],
   count: (sources: readonly string[]) => number = countSources,
@@ -76,13 +81,14 @@ export function railRows(
     };
     const passages = new Set(item.texts.map((text) => text.passage_id).filter(Boolean)).size;
     if (passages) row.passages = passages;
+    if (item.unused) row.unused = true;
     byId.set(row.id, row);
     rows.push(row);
     if (parent) byId.get(parent)?.children.push(row.id);
   }
   // In outline order every part comes after its parent, so from the end the totals add up.
   for (const row of [...rows].reverse())
-    if (row.parent) {
+    if (row.parent && !row.unused) {
       const parent = byId.get(row.parent);
       if (parent) parent.words += row.words;
     }

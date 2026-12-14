@@ -19,6 +19,16 @@ describe('insetPlaces', () => {
     ]);
     expect(places.get(null)).toEqual([{ kind: 'scene_telling', id: 't3' }]);
   });
+
+  it('puts a slot of alternatives where a Scene would stand, with its alternatives and the one used', () => {
+    const places = insetPlaces([
+      { id: 's', kind: 'alternatives', alternatives: ['t1', 't2'], chosen_id: 't2' },
+      { id: 'a', kind: 'payload' },
+    ]);
+    expect(places.get('a')).toEqual([
+      { kind: 'alternatives', id: 's', alternatives: ['t1', 't2'], chosen: 't2' },
+    ]);
+  });
 });
 
 describe('putBefore', () => {
