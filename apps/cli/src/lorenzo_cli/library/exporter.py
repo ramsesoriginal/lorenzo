@@ -11,9 +11,13 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+from pydantic import ValidationError
+
 from lorenzo_cli.client.models import StatDefinitionOut, StatGroupOut
 from lorenzo_cli.library import grants, templates
 from lorenzo_cli.library.document import (
+    ENTRY_KINDS,
+    KIND_DATA,
     Document,
     EntryRow,
     FormulaRow,
@@ -71,6 +75,33 @@ def _stat_row(stat: StatDefinitionOut, group: StatGroupOut, state: LibraryState)
     )
 
 
+def _kinds_and_data(entry: EntryState, state: LibraryState) -> dict[str, Any]:
+    """Its kinds a document carries, and each one's data with slugs for ids. A kind whose data
+    cannot be read or names an entry with no slug is left out, with a note saying so."""
+    kinds: list[str] = []
+    fields: dict[str, Any] = {}
+    for kind in entry.kinds:
+        if kind not in ENTRY_KINDS:
+            continue
+        if kind not in KIND_DATA:
+            kinds.append(kind)
+            continue
+        held = {
+            name: state.slug_of(value) if isinstance(value, UUID) else value
+            for name, value in state.kind_data.get(entry.id, {}).get(kind, {}).items()
+        }
+        try:
+            fields[kind] = KIND_DATA[kind].model_validate(held)
+        except ValidationError:
+            state.notes.append(
+                f"{entry.slug or entry.id}: its {kind} is left out; what it rests on could not be "
+                "read, or has no slug."
+            )
+            continue
+        kinds.append(kind)
+    return {"kinds": kinds, **fields}
+
+
 def _entry_row(entry: EntryState, state: LibraryState) -> EntryRow:
     stats: dict[str, Any] = {}
     tags: list[str] = []
@@ -88,8 +119,7 @@ def _entry_row(entry: EntryState, state: LibraryState) -> EntryRow:
     return EntryRow(
         slug=entry.slug or str(entry.id),
         name=entry.name,
-        kinds=[k for k in entry.kinds if k in ("item", "being", "fact", "event", "feature")]
-        or ["item"],
+        **_kinds_and_data(entry, state),
         parents=[slug for p in entry.parent_ids if (slug := state.slug_of(p)) is not None],
         stats=dict(sorted(stats.items())),
         tags=sorted(tags),
@@ -174,6 +204,17 @@ def export(state: LibraryState, system_slug: str | None) -> Document:
     )
     by_group = {g.id: g for g in groups}
     ordered = _ordered(entries, state)
+
+    # Play is not library content: an entry that is only play is left out (RFC 0059).
+    def only_play(entry: EntryState) -> bool:
+        return bool(entry.kinds) and not any(k in ENTRY_KINDS for k in entry.kinds)
+
+    for entry in ordered:
+        if only_play(entry):
+            state.notes.append(
+                f"{entry.slug or entry.id}: is only play ({', '.join(entry.kinds)}), left out."
+            )
+    ordered = [e for e in ordered if not only_play(e)]
     doc_entries = [_entry_row(e, state) for e in ordered]
     exported = {e.id for e in ordered}
     names = {s.id: s.name for s in state.stats.values()}
@@ -216,7 +257,7 @@ def export(state: LibraryState, system_slug: str | None) -> Document:
     requires = [NEUTRAL] if system_slug is not None and outside else []
 
     return Document(
-        format=1,
+        format=2 if any(e.needs_format_2() for e in doc_entries) else 1,
         name=name,
         requires=requires,
         system=system_row,

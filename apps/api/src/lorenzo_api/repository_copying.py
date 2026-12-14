@@ -964,6 +964,23 @@ class _Planner:
                 self.rows["scene"].append(
                     {"entity_id": new, "tenant_id": tenant_id, "period_entity_id": target_period}
                 )
+            if "scene_appearance" in kinds:
+                # Without a Session (ADR 0563): its place and play state are a Session's, so a
+                # copy starts them afresh.
+                appeared = self._local(c, "entity", c.scene_appearances[e])
+                if appeared is None:
+                    raise InvalidRepositoryUpdateError(
+                        detail="Copy the Scene before its scene appearance."
+                    )
+                self.rows["scene_appearance"].append(
+                    {
+                        "entity_id": new,
+                        "tenant_id": tenant_id,
+                        "session_entity_id": None,
+                        "scene_entity_id": appeared,
+                        "position": 0,
+                    }
+                )
             if "event" in kinds:
                 self.rows["story_event"].append({"entity_id": new, "tenant_id": tenant_id})
             if "clock" in kinds:
@@ -3705,6 +3722,11 @@ async def forget_copy(
         )
         await session.execute(
             delete(Edition).where(Edition.tenant_id == t, Edition.entity_id.in_(entities))
+        )
+        await session.execute(
+            delete(SceneAppearance).where(
+                SceneAppearance.tenant_id == t, SceneAppearance.entity_id.in_(entities)
+            )
         )
         await session.execute(delete(Entity).where(Entity.tenant_id == t, Entity.id.in_(entities)))
         await session.execute(

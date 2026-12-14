@@ -2,6 +2,7 @@
 
 Status: accepted with the maintainer on 2026-10-23. Implements the decisions of
 [RFC 0047](../rfcs/0047-lorenzo-writing.md); delivery is a stack of tested vertical PRs.
+Combination rules narrowed by [ADR 0557](0557-any-kind-on-any-entry.md).
 
 ## Context
 

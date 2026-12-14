@@ -12,6 +12,7 @@ from pydantic import (
 )
 
 from lorenzo_api.models import StatValueType
+from lorenzo_api.schemas.entities import EntityKind
 from lorenzo_api.schemas.repository_profiles import DeprecatedNoticeOut
 from lorenzo_api.schemas.tenants import TenantOut
 
@@ -68,17 +69,8 @@ __all__ = [
     "SubscriptionOut",
 ]
 
-EntityKindName = Literal[
-    "item",
-    "item_instance",
-    "being",
-    "character",
-    "fact",
-    "calendar",
-    "calendar_period",
-    "event",
-    "observance",
-]
+# Every kind an entry can have (ADR 0563): a browse names them all.
+EntityKindName = EntityKind
 
 # A release's words (ADR 0207). The label is free text, never parsed as a version.
 ReleaseLabel = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
@@ -300,8 +292,9 @@ class RowNameOut(BaseModel):
 
 
 class UnprovenKindOut(BaseModel):
-    """An entry whose combination of kinds no round-trip matrix covers yet (ADR 0217): a publish
-    is refused while the repository has any. `kinds` are those of `GET .../entities/{id}`."""
+    """An entry with a kind that no content table of the copy registry belongs to (ADR 0558): a
+    publish is refused while the repository has any. `kinds` are those of
+    `GET .../entities/{id}`."""
 
     id: uuid.UUID
     name: str
@@ -331,14 +324,14 @@ class ReleasePreviewOut(BaseModel):
     differ when it does not. `counts` is what a publish would record; `added`, `changed` and
     `removed` name at most 200 rows each, in the order stat groups, stats, entries,
     attachments, and the counts are always complete. `breaking` is what a publish refuses without
-    `acknowledge_breaking`, and `unproven_kinds` what it refuses always: entries whose combination
-    of kinds no round-trip matrix covers yet. `warnings` is what it says and never refuses, a parent
-    added to an item libraries hold. `descriptions_edited` is the hint of texts written or edited
-    since the release, which `matches` does not see: text edits are not tracked. `libraries_told`
-    is how many libraries hold an invitation, whom a publish would tell. `built_on_behind` lists
-    the repositories this one is built on that have a release it has not taken (ADR 0289), and
-    `built_on_blocks_publish` is whether a publish refuses for it: it does for a public repository
-    and only warns for a private one."""
+    `acknowledge_breaking`, and `unproven_kinds` what it refuses always: entries with a kind a
+    copy does not carry (ADR 0558); any combination of kinds publishes. `warnings` is what it says
+    and never refuses, a parent added to an item libraries hold. `descriptions_edited` is the hint
+    of texts written or edited since the release, which `matches` does not see: text edits are not
+    tracked. `libraries_told` is how many libraries hold an invitation, whom a publish would tell.
+    `built_on_behind` lists the repositories this one is built on that have a release it has not
+    taken (ADR 0289), and `built_on_blocks_publish` is whether a publish refuses for it: it does
+    for a public repository and only warns for a private one."""
 
     release: ReleaseOut | None
     baseline: bool

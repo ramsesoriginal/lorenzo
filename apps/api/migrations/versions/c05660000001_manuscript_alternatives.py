@@ -4,7 +4,7 @@ A Chapter with a row is a slot. `chosen_entity_id` is the telling that is used; 
 placement in the slot, checked at commit, so the chosen telling never leaves its slot.
 
 Revision ID: c05660000001
-Revises: c05450000001
+Revises: c05630000001
 Create Date: 2026-12-14 15:00:00.000000
 
 """
@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "c05660000001"
-down_revision: str | None = "c05450000001"
+down_revision: str | None = "c05630000001"
 branch_labels: Sequence[str] | None = None
 depends_on: Sequence[str] | None = None
 

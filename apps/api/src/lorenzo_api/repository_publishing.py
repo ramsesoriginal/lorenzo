@@ -103,7 +103,7 @@ async def publish_release(
     flipped: bool = False,
 ) -> Published:
     """Makes the repository's next release and everything it carries: `409` for an entry of a
-    kind no round trip proves, for the label, for breaking changes not acknowledged, and, for a
+    kind a copy does not carry, for the label, for breaking changes not acknowledged, and, for a
     public or protected repository, `409 built-on-behind` while a repository it is built on has a
     release it has not taken (ADR 0289). Then the released rows, the document and its files if the
     repository is public or protected, the pointer to the release, retention, the log, and the

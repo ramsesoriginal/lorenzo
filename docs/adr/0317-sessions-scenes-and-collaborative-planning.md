@@ -1,6 +1,7 @@
 # 0317 - Sessions, Scenes and collaborative planning
 
 Status: accepted with the maintainer on 2026-10-21; RFC 0046 slices 1-2.
+Combination rules narrowed by [ADR 0557](0557-any-kind-on-any-entry.md).
 
 ## Decision
 

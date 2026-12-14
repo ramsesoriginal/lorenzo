@@ -272,6 +272,20 @@ async def writing_kind(session: SessionDep, id: uuid.UUID) -> WritingKind:
     return kind
 
 
+async def writing_kinds(session: SessionDep, id: uuid.UUID) -> set[str]:
+    """Every Writing kind an entry has: an entry may hold more than one (ADR 0557)."""
+    models = {
+        "carrier": Carrier,
+        "book": Book,
+        "edition": Edition,
+        "chapter": Chapter,
+        "scene_telling": SceneTelling,
+        "scene": Scene,
+        "biography": WritingBiography,
+    }
+    return {kind for kind, model in models.items() if await session.get(model, id)}
+
+
 def passage_element(passage: Passage) -> Element:
     return Element(
         id=passage.id, kind="passage", name=None, payloads=[p.id for p in passage.payloads]
@@ -1556,7 +1570,7 @@ async def change_bylines(
     author can see; one naming an entry they can't see stays where it was."""
     await author(session, tenant_id, user)
     row = await entry(session, tenant_id, id, user, lock=True)
-    if await writing_kind(session, id) not in CARRY_BYLINES:
+    if not await writing_kinds(session, id) & CARRY_BYLINES:
         raise InvalidKindRequestError(
             detail="Only a Scene, a Chapter or a Carrier says who wrote it."
         )

@@ -2,6 +2,7 @@
 
 Status: accepted, decided with the maintainer on 2026-11-05; [RFC 0049](../rfcs/0049-lorenzo-social-relationships-and-social-webs.md)
 slice 1. The shape follows [ADR 0363](0363-connections-the-kind-and-its-two-ends.md). Nothing in Maps changes.
+Its "combines with no other kind" line is superseded by [ADR 0559](0559-connections-and-relationships-combine.md); other combination rules narrowed by [ADR 0557](0557-any-kind-on-any-entry.md).
 
 ## Context
 

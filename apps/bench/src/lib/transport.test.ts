@@ -659,6 +659,46 @@ describe('apiTransport', () => {
         message: 'Inventory items inherit from it.',
       });
     });
+
+    it('gives a data kind with PUT and only its own data', async () => {
+      const { transport, calls } = setup(() => json(entry, { status: 201, etag: '"n"' }));
+      const state = await transport.setDataKind(
+        E,
+        'relationship',
+        { end_a: P, end_b: E, one_way: true, scene_id: 'stray' },
+        '"old"',
+      );
+      expect(calls[0]).toMatchObject({
+        method: 'PUT',
+        url: `${base}/kinds/relationship`,
+        ifMatch: '"old"',
+        body: { end_a: P, end_b: E, one_way: true },
+      });
+      expect(state.etag).toBe('"n"');
+    });
+
+    it('takes a data kind away with DELETE and no data', async () => {
+      const { transport, calls } = setup(() => json(entry, { etag: '"n"' }));
+      await transport.setDataKind(E, 'map', null, null);
+      expect(calls[0]).toMatchObject({
+        method: 'DELETE',
+        url: `${base}/kinds/map`,
+        body: undefined,
+      });
+    });
+
+    it("a refused data kind carries the server's words", async () => {
+      for (const [status, detail] of [
+        [422, 'end_a and end_b are required'],
+        [404, 'Entity not found'],
+        [409, 'That date already has its period'],
+      ] as const) {
+        const { transport } = setup(() => json({ detail }, { status }));
+        await expect(
+          transport.setDataKind(E, 'edition', { book_id: P }, null),
+        ).rejects.toMatchObject({ name: 'RefusedError', message: detail });
+      }
+    });
   });
 
   describe('stats', () => {
