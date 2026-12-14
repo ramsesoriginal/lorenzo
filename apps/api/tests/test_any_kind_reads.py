@@ -14,7 +14,7 @@ from test_placement import entry
 from test_story_sessions import world
 
 from lorenzo_api.features import manages_holder
-from lorenzo_api.models import CampaignGm, ItemInstance, Tenant
+from lorenzo_api.models import CampaignGm, EntityAudience, ItemInstance, Tenant
 
 
 async def test_a_repository_browse_names_every_kind_of_an_entry(
@@ -134,3 +134,48 @@ async def test_the_detail_names_what_an_appearance_and_an_edition_rest_on(client
         assert detail["appearance_scene_id"] is None
     finally:
         await delete_tenant(t)
+
+
+async def test_the_detail_hides_a_scene_or_book_the_reader_does_not_see(
+    raw_client, fake_jwks_server
+):
+    """A reader who sees the entry but not its Scene or its Edition's Book reads the entry with
+    `appearance_scene_id` and `edition_book_id` null; the GM reads both."""
+    w, _, _ = await world(raw_client, fake_jwks_server)
+    try:
+        t, gm, player = w.tenant_id, w.owner, w.outsider
+        scene = await entry(gm, t, "Secret ambush", ("scene",))
+        book = await entry(gm, t, "Secret book", ("book",))
+        visit = await entry(gm, t, "The ambush, again")
+        put = await gm.put(
+            f"/tenants/{t}/entities/{visit}/kinds/scene_appearance", json={"scene_id": scene}
+        )
+        assert put.status_code == 201, put.text
+        tome = await entry(gm, t, "Tome", ("book",))
+        put = await gm.put(f"/tenants/{t}/entities/{tome}/kinds/edition", json={"book_id": book})
+        assert put.status_code == 201, put.text
+        async with admin_session_factory() as session:
+            for shown, public in ((visit, True), (tome, True), (scene, False), (book, False)):
+                audience = await session.get(EntityAudience, uuid.UUID(shown))
+                if audience is None:
+                    session.add(
+                        EntityAudience(entity_id=uuid.UUID(shown), tenant_id=t, is_public=public)
+                    )
+                else:
+                    audience.is_public = public
+            await session.commit()
+
+        assert (await player.get(f"/tenants/{t}/entities/{scene}")).status_code == 404
+        seen = await player.get(f"/tenants/{t}/entities/{visit}")
+        assert seen.status_code == 200, seen.text
+        assert "scene_appearance" in seen.json()["kinds"]
+        assert seen.json()["appearance_scene_id"] is None
+        seen = await player.get(f"/tenants/{t}/entities/{tome}")
+        assert seen.status_code == 200, seen.text
+        assert seen.json()["edition_book_id"] is None
+        assert (await gm.get(f"/tenants/{t}/entities/{visit}")).json()[
+            "appearance_scene_id"
+        ] == scene
+        assert (await gm.get(f"/tenants/{t}/entities/{tome}")).json()["edition_book_id"] == book
+    finally:
+        await w.clean_up()
