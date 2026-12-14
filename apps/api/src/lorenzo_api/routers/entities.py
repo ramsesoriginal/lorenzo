@@ -145,6 +145,7 @@ from lorenzo_api.schemas.entities import (
     InformationOrderRequest,
     InformationOut,
     ResolvedSlugOut,
+    stray_structure,
 )
 from lorenzo_api.schemas.knowledge import InformationAudience
 from lorenzo_api.schemas.library_counts import LibraryCountOut
@@ -509,6 +510,7 @@ async def create_entity(
         end_a=body.end_a,
         end_b=body.end_b,
         one_way=body.one_way,
+        structure=body.structure(),
     )
     if body.visibility is not None:
         audience = await session.get(EntityAudience, entity.id)
@@ -565,9 +567,14 @@ async def add_entity_kind(
     beside its others (ADR 0557), and keeps the audience it has (ADR 0561): one without an audience
     row gets an open one. `connection` and `relationship` take their `end_a` and `end_b` in the body
     (ADR 0559, `422` without them; an end of a relationship is never one, ADR 0399); sending other
-    ends to an entry that has the kind replaces them. `social_web` is made by its own route
-    (`422`), and so is a `map` without its `system`. Touches the entry, so its
-    ETag moves, and is one activity entry. Both honour `If-Match`.
+    ends to an entry that has the kind replaces them. The structural kinds take what they rest on
+    (ADR 0560): a `calendar` its `definition`, a `calendar_period` its `calendar_id`, `year` and
+    (below a year) `segment`, `day` and `parent_period_id`, an `observance` its `calendar_id` and
+    `rule`, an `edition` its `book_id`, a `scene_telling` its `scene_id` and a `social_web` its
+    `layout`; `422` without it, as for a `map` without its `system`, `404` for an entry it names
+    that the writer does not see, `409` for a date that already has its period. An entry that has
+    one keeps it as it is. Touches the entry, so its ETag moves, and is one activity entry. Both
+    honour `If-Match`.
     """
     entity = await get_entity_or_404(session, entity_id, tenant_id)
     await author_may_touch(session, tenant_id=tenant_id, user_id=user.id, entity_id=entity_id)
@@ -595,6 +602,9 @@ async def add_entity_kind(
         raise InvalidKindRequestError(
             detail=f"end_a, end_b and one_way belong to a connection or relationship, not {kind}"
         )
+    structure = body.structure() if body is not None else {}
+    if stray := stray_structure(structure, {kind}):
+        raise InvalidKindRequestError(detail=f"{', '.join(stray)} do not belong to {kind}")
     result = await add_kind(
         session,
         tenant_id=tenant_id,
@@ -608,6 +618,7 @@ async def add_entity_kind(
         end_a=end_a,
         end_b=end_b,
         one_way=one_way,
+        structure=structure,
     )
     if result != "unchanged":
         await record_activity(
@@ -644,8 +655,9 @@ async def remove_entity_kind(
     (ADR 0217), whether or not it had the kind. `409` for `item` while an inventory item inherits
     from the entry directly, and for `being` while the entry is a character: demote it first.
     `409` too for a kind something still refers to the entry as (an Event's participants, a
-    clock's readings, a book's Editions, a scene's appearances, a manuscript's placements). The
-    audience row stays while any kind remains (ADR 0557).
+    clock's readings, a book's Editions, a scene's appearances or tellings, a manuscript's
+    placements, a calendar's periods and observances, a period's own periods and dated entries).
+    The audience row stays while any kind remains (ADR 0557).
     Honours `If-Match`, touches the entry and is one activity entry.
     """
     entity = await get_entity_or_404(session, entity_id, tenant_id)

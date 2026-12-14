@@ -80,6 +80,7 @@ from lorenzo_api.models import (
     RepositoryCopyLinkSystem,
     RepositoryCopyLinkTemplate,
     RepositorySubscription,
+    SocialWeb,
     StatDefinition,
     StatDefinitionEnumValue,
     StatGroup,
@@ -199,11 +200,26 @@ _MARKER_MODELS: dict[str, Any] = {
     "book": Book,
     "carrier": Carrier,
     "chapter": Chapter,
+    # Structural kinds whose snapshot carries what they rest on (ADR 0560).
+    "calendar": Calendar,
+    "social_web": SocialWeb,
 }
 # Of those, the ones that carry the entry audience: an entry that gains one keeps its audience
 # (ADR 0561), as the kind route has it, so one with no row gets an open one.
 _OPEN_AUDIENCE_KINDS = frozenset(
-    {"fact", "event", "clock", "scene", "book", "carrier", "chapter", "connection", "relationship"}
+    {
+        "fact",
+        "event",
+        "clock",
+        "scene",
+        "book",
+        "carrier",
+        "chapter",
+        "connection",
+        "relationship",
+        "calendar",
+        "social_web",
+    }
 )
 
 _LINK_MODELS: dict[str, Any] = {
@@ -1192,9 +1208,12 @@ class _Applier:
             await s.flush()
             return True
         if name == "social_web":
-            from lorenzo_api.models import SocialWeb, SocialWebEntry, SocialWebType
+            from lorenzo_api.models import SocialWebEntry, SocialWebType
 
             web = await s.get(SocialWeb, e)
+            if web is None and change.upstream is None:
+                # The kind went with this update (ADR 0560).
+                return True
             if web is None or web.tenant_id != t:
                 self.skip(row, name, "The local entry is no longer a social web")
                 return False
@@ -1390,6 +1409,9 @@ class _Applier:
         if name == "calendar_definition":
             from lorenzo_calendar import CalendarDefinition
 
+            if change.upstream is None and await s.get(Calendar, e) is None:
+                # The kind went with this update (ADR 0560).
+                return True
             calendar_definition = CalendarDefinition.model_validate(change.upstream).model_dump(
                 mode="json"
             )
@@ -1945,6 +1967,30 @@ class _Applier:
                         ok = False
                         continue
                     values.update(ends)
+                if kind == "calendar":
+                    # A calendar has its definition (ADR 0560); its reckonings follow as their
+                    # own field of the same update.
+                    from lorenzo_calendar import CalendarDefinition
+                    from pydantic import ValidationError
+
+                    try:
+                        values["definition"] = CalendarDefinition.model_validate(
+                            row.upstream.get("calendar_definition")
+                        ).model_dump(mode="json")
+                    except ValidationError:
+                        self.skip(row, "kinds", "The calendar's definition did not come with it")
+                        ok = False
+                        continue
+                if kind == "social_web":
+                    # A social web has its layout; its members, types and the rest follow as
+                    # the `social_web` field of the same update.
+                    web = row.upstream.get("social_web") or {}
+                    if not web.get("layout"):
+                        self.skip(row, "kinds", "The social web's layout did not come with it")
+                        ok = False
+                        continue
+                    values["layout"] = web["layout"]
+                    values["layout_seed"] = web.get("layout_seed") or 1
                 if kind == "map":
                     # A Map has its system (ADR 0336); its look and subject follow as their own
                     # fields of the same update.

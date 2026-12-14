@@ -1585,6 +1585,13 @@ class InvalidCalendarDateError(UnprocessableProblem):
     title = "That calendar date is not available"
 
 
+class CalendarPeriodTakenError(ConflictProblem):
+    """PUT /entities/{id}/kinds/calendar_period and POST /entities - the date already has its
+    calendar period, which is one a date (ADR 0309, ADR 0560)."""
+
+    title = "That date already has its calendar period"
+
+
 class TooManySavedViewsError(UnprocessableProblem):
     title = "Too many saved views"
 
