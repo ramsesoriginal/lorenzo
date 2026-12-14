@@ -10,6 +10,7 @@ import uuid
 from typing import Any
 
 from _admin_db import admin_session_factory
+from _author_world import make_item, make_world
 from _fake_jwks import FakeJwksServer
 from _release_world import release_world
 from conftest import delete_tenant, make_tenant
@@ -323,3 +324,39 @@ async def test_a_calendar_and_a_social_web_added_upstream_reach_the_library(
         assert await _get(SocialWeb, await _local(w, dagger)) is None
     finally:
         await w.done()
+
+
+async def test_a_period_or_observance_needs_write_access_on_its_calendar(
+    raw_client: AsyncClient, fake_jwks_server: FakeJwksServer
+) -> None:
+    w = await make_world(raw_client, fake_jwks_server)
+    try:
+        t = w.tenant_id
+        # A calendar that is also a being is out of an Author's reach (ADR 0562).
+        made = await w.owner.post(
+            f"/tenants/{t}/entities",
+            json={"name": "Living year", "kinds": ["being", "calendar"], "definition": DEFINITION},
+        )
+        assert made.status_code == 201, made.text
+        calendar = made.json()["id"]
+        # The Author reads it but does not write it, as its own routes have it.
+        assert (await w.author.get(f"/tenants/{t}/calendars/{calendar}")).status_code == 200
+        own = await w.author.post(f"/tenants/{t}/calendars/{calendar}/periods", json={"year": 9})
+        assert own.status_code == 403, own.text
+        bodies = {
+            "calendar_period": {"calendar_id": calendar, "year": 3},
+            "observance": {"calendar_id": calendar, "rule": {"segment": "first", "day": 1}},
+        }
+        for kind, body in bodies.items():
+            mine = await make_item(w.author, t, f"Author's {kind}")
+            refused = await w.author.put(_kinds(t, mine, kind), json=body)
+            assert refused.status_code == 403, (kind, refused.text)
+            new = await w.author.post(
+                f"/tenants/{t}/entities", json={"name": "X", "kinds": ["item", kind], **body}
+            )
+            assert new.status_code == 403, (kind, new.text)
+            owned = await make_item(w.owner, t, f"Owner's {kind}")
+            allowed = await w.owner.put(_kinds(t, owned, kind), json=body)
+            assert allowed.status_code == 201, (kind, allowed.text)
+    finally:
+        await w.clean_up()

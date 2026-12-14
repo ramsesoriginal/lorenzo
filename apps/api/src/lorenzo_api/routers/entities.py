@@ -1,7 +1,7 @@
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Annotated, Literal, cast
+from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, Depends, Form, Header, Query, Request, Response, UploadFile
 from fastapi_pagination import Page, paginate
@@ -493,6 +493,10 @@ async def create_entity(
     await require_tenant_participant(session, tenant_id=tenant_id, user=user)
     if not kinds or not set(kinds) <= {"event", "fact"}:
         await get_tenant_context(tenant_id, session, user, request)
+    if {"calendar_period", "observance"} & set(kinds):
+        await _may_write_calendar(
+            session, tenant_id=tenant_id, user=user, structure=body.structure()
+        )
     await author_may_use_kinds(session, tenant_id=tenant_id, user_id=user.id, kinds=kinds)
     entity = await create_entry(
         session,
@@ -546,6 +550,17 @@ async def create_entity(
     )
     response.headers["ETag"] = etag_for(out.updated_at)
     return out
+
+
+async def _may_write_calendar(
+    session: SessionDep, *, tenant_id: uuid.UUID, user: CurrentUser, structure: dict[str, Any]
+) -> None:
+    """A calendar period or observance is written under its calendar: the writer needs write access
+    on it, as the calendar's own period and observance routes ask (ADR 0560). A calendar that is
+    not there is left to the kind's own check, the generic 404."""
+    calendar_id = structure.get("calendar_id")
+    if calendar_id is not None and await session.get(Calendar, calendar_id) is not None:
+        await authorize_entity_write(session, entity_id=calendar_id, tenant_id=tenant_id, user=user)
 
 
 @router.put("/{entity_id}/kinds/{kind}", dependencies=[Depends(get_tenant_context)])
@@ -605,6 +620,8 @@ async def add_entity_kind(
     structure = body.structure() if body is not None else {}
     if stray := stray_structure(structure, {kind}):
         raise InvalidKindRequestError(detail=f"{', '.join(stray)} do not belong to {kind}")
+    if kind in ("calendar_period", "observance"):
+        await _may_write_calendar(session, tenant_id=tenant_id, user=user, structure=structure)
     result = await add_kind(
         session,
         tenant_id=tenant_id,
