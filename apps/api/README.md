@@ -110,6 +110,9 @@ Ancestry and LorenzoScript links remain independent of About ([ADR 0305](../../d
 An entry of other kinds may also be a fact, an Event or a Clock: `PUT .../entities/{id}/kinds/{kind}`
 adds the kind and keeps the audience the entry has, opening a new row for one that had none
 ([ADR 0561](../../docs/adr/0561-audience-of-a-gained-kind.md), [docs/domain/kinds.md](../../docs/domain/kinds.md)).
+Any entry may also be a connection or a relationship: the kind route and `POST ./entities` take
+`end_a` and `end_b` (422 without both), and an end of a relationship is never one, the entry
+itself included ([ADR 0559](../../docs/adr/0559-connections-and-relationships-combine.md)).
 A restricted entry that is also an item, an inventory item or a being is hidden whole from a reader
 outside its audience: it is not listed in its container, a group or a sheet, what it holds is not
 walked through, and a contents formula (a container's weight) leaves it out, so aggregates differ by
