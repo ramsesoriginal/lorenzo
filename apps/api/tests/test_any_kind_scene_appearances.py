@@ -239,3 +239,22 @@ async def test_an_author_reaches_an_appearance_without_a_session(raw_client, fak
         assert touched.status_code in (403, 404), touched.text
     finally:
         await w.clean_up()
+
+
+async def test_an_author_gives_an_entry_a_scene(raw_client, fake_jwks_server):
+    w, _, _ = await world(raw_client, fake_jwks_server)
+    try:
+        t = w.tenant_id
+        author = await make_actor(raw_client, fake_jwks_server, "writer", roles=_NO_PLATFORM_ROLES)
+        await add_member(w.owner, t, author, "author")
+        made = await author.post(
+            f"/tenants/{t}/entities", json={"name": "Ambush", "kinds": ["scene"]}
+        )
+        assert made.status_code == 201, made.text
+        bare = await author.post(f"/tenants/{t}/entities", json={"name": "Lore", "kinds": ["fact"]})
+        assert bare.status_code == 201, bare.text
+        gained = await author.put(_kinds(t, bare.json()["id"], "scene"))
+        assert gained.status_code == 201, gained.text
+        assert set(gained.json()["kinds"]) == {"fact", "scene"}
+    finally:
+        await w.clean_up()
