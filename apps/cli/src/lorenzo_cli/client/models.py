@@ -3109,18 +3109,6 @@ class PreviewDescriptionOut(BaseModel):
     content: str = Field(..., title="Content")
 
 
-class Kind29(StrEnum):
-    item = "item"
-    item_instance = "item_instance"
-    being = "being"
-    character = "character"
-    fact = "fact"
-    calendar = "calendar"
-    calendar_period = "calendar_period"
-    event = "event"
-    observance = "observance"
-
-
 class PreviewInputOut(BaseModel):
     stat_definition_id: UUID = Field(..., title="Stat Definition Id")
     name: str = Field(..., title="Name")
@@ -3580,9 +3568,25 @@ class Kind37(StrEnum):
     character = "character"
     fact = "fact"
     calendar = "calendar"
+    clock = "clock"
+    location = "location"
+    map = "map"
+    connection = "connection"
+    relationship = "relationship"
+    social_web = "social_web"
+    feature = "feature"
+    feature_instance = "feature_instance"
     calendar_period = "calendar_period"
     event = "event"
     observance = "observance"
+    book = "book"
+    carrier = "carrier"
+    edition = "edition"
+    chapter = "chapter"
+    scene_telling = "scene_telling"
+    scene = "scene"
+    scene_appearance = "scene_appearance"
+    session = "session"
 
 
 class RepositoryEntityOut(BaseModel):
@@ -6717,7 +6721,7 @@ class PageStatDefinitionOut(BaseModel):
 class PreviewEntityOut(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
-    kinds: list[Kind29] = Field(..., title="Kinds")
+    kinds: list[Kind21] = Field(..., title="Kinds")
     parents: list[PreviewParentOut] = Field(..., title="Parents")
     featured: bool = Field(..., title="Featured")
     text_visible: bool = Field(..., title="Text Visible")
