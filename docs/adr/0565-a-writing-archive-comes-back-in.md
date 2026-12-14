@@ -45,13 +45,13 @@ What the archive never held stays out, as ADR 0478 says: notes, descriptions, hi
 
 The archive names entries outside the work: a telling's Scene, a viewpoint character, an entry a byline names, a passage's readers, an issue's in-world date. Each is linked again if an entry with that id exists in this library and the Author can read it. Otherwise:
 
-| What the archive names        | If found                                       | If not found                                                                                 |
-| ----------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| A telling's Scene             | a telling of that Scene, with its own text     | a new Scene, named for the telling; tellings that shared one text in the archive share it again |
-| A viewpoint                   | kept                                           | dropped                                                                                      |
-| A byline's entry              | kept                                           | kept as a typed name, the name the archive gives                                             |
-| A passage's readers           | each reader found is kept                      | a reader not found is dropped; a passage left with no readers is readable by Authors only     |
-| An Edition's in-world date    | kept                                           | dropped; the number stays                                                                    |
+| What the archive names     | If found                                   | If not found                                                                                    |
+| -------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| A telling's Scene          | a telling of that Scene, with its own text | a new Scene, named for the telling; tellings that shared one text in the archive share it again |
+| A viewpoint                | kept                                       | dropped                                                                                         |
+| A byline's entry           | kept                                       | kept as a typed name, the name the archive gives                                                |
+| A passage's readers        | each reader found is kept                  | a reader not found is dropped; a passage left with no readers is readable by Authors only       |
+| An Edition's in-world date | kept                                       | dropped; the number stays                                                                       |
 
 - **A Scene found in the library keeps its own text.** A telling that used the Scene's shared text in the archive comes back with that text as its own, so an import never changes what the library already says about a Scene.
 - **A passage is never read more widely than in the archive.** Dropping a reader narrows it; it falls back to Authors only, never to everyone. Readers are only in an Author's archive: an archive made by a reviewer comes back with every passage readable by Authors only.
