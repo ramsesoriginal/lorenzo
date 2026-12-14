@@ -8,7 +8,7 @@ from _admin_db import admin_session_factory
 from _fake_jwks import FakeJwksServer
 from _repository_actors import cleanup, make_actor
 from _repository_fixtures import seed_every_content_table
-from conftest import make_campaign
+from conftest import delete_tenant, make_campaign, make_tenant
 from httpx import AsyncClient
 from test_placement import entry
 from test_story_sessions import world
@@ -106,3 +106,31 @@ async def test_a_being_that_is_an_item_instance_is_managed_as_either(raw_client,
                 ), kind
     finally:
         await w.clean_up()
+
+
+async def test_the_detail_names_what_an_appearance_and_an_edition_rest_on(client, test_user_id):
+    """`GET /entities/{id}` names the Scene a Scene appearance shows and the Book an Edition is of
+    (RFC 0059 slice S8), so a client reads every kind's data, also beside another kind."""
+    t = await make_tenant(test_user_id)
+    gm = client
+    try:
+        scene = await entry(gm, t, "Ambush", ("scene",))
+        visit = await entry(gm, t, "The ambush, again")
+        put = await gm.put(
+            f"/tenants/{t}/entities/{visit}/kinds/scene_appearance", json={"scene_id": scene}
+        )
+        assert put.status_code == 201, put.text
+        first = await entry(gm, t, "First book", ("book",))
+        tome = await entry(gm, t, "Tome", ("book",))
+        put = await gm.put(f"/tenants/{t}/entities/{tome}/kinds/edition", json={"book_id": first})
+        assert put.status_code == 201, put.text
+
+        detail = (await gm.get(f"/tenants/{t}/entities/{visit}")).json()
+        assert detail["appearance_scene_id"] == scene
+        assert detail["edition_book_id"] is None
+        detail = (await gm.get(f"/tenants/{t}/entities/{tome}")).json()
+        assert detail["kinds"] == ["book", "edition"]
+        assert detail["edition_book_id"] == first
+        assert detail["appearance_scene_id"] is None
+    finally:
+        await delete_tenant(t)
