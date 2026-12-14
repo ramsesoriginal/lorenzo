@@ -14,6 +14,7 @@ from uuid import UUID
 from lorenzo_cli.client.models import StatDefinitionOut, StatGroupOut
 from lorenzo_cli.library import grants, templates
 from lorenzo_cli.library.document import (
+    ENTRY_KINDS,
     Document,
     EntryRow,
     FormulaRow,
@@ -88,8 +89,7 @@ def _entry_row(entry: EntryState, state: LibraryState) -> EntryRow:
     return EntryRow(
         slug=entry.slug or str(entry.id),
         name=entry.name,
-        kinds=[k for k in entry.kinds if k in ("item", "being", "fact", "event", "feature")]
-        or ["item"],
+        kinds=[k for k in entry.kinds if k in ENTRY_KINDS] or ["item"],
         parents=[slug for p in entry.parent_ids if (slug := state.slug_of(p)) is not None],
         stats=dict(sorted(stats.items())),
         tags=sorted(tags),

@@ -154,6 +154,8 @@ lorenzo check -t our-table                                 # what the stats get 
 lorenzo export dnd5e -t our-table -o my-dnd5e.toml         # the system as it is now, to change and apply again
 ```
 
+An entry's `kinds` may be any set of the kinds that need no data of their own (`item`, `being`, `fact`, `clock`, `event`, `book`, `carrier`, `chapter`, `scene`, `location`, `feature`; [RFC 0059](../../docs/rfcs/0059-any-kind-on-any-entry.md)), kept in that order; with none it is an `item`. An export keeps every one of them an entry has; a kind that needs data of its own (a Map's system, a Connection's ends and the like) is left out of the document.
+
 Each step is in its own section below: [starters](#starters), [library documents](#game-systems-and-library-documents), [templates and campaigns](#templates-campaigns-and-beings), [features and grants](#features-and-grants), [formulas](#formulas) and [the check](#checking-a-library). To publish a system for other tables, put it in a repository instead ([Publishing a repository](#publishing-a-repository)).
 
 ## Starters

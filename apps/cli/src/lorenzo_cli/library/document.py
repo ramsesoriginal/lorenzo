@@ -11,7 +11,14 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 FORMAT = 1
 SYSTEM_SLUG = r"^[a-z][a-z0-9]{0,31}$"
@@ -34,7 +41,34 @@ StatRole = Literal[
     "is_container",
 ]
 GroupRole = Literal["physical", "economic", "destroyable", "damaging", "tags"]
-EntryKind = Literal["item", "being", "fact", "event", "feature"]
+# The kinds a document can give an entry: those that need no data of their own (RFC 0059, ADR 0557),
+# in the API's order. An entry's kinds are an ordered set in this order (ADR 0563).
+ENTRY_KINDS: tuple[str, ...] = (
+    "item",
+    "being",
+    "fact",
+    "clock",
+    "event",
+    "book",
+    "carrier",
+    "chapter",
+    "scene",
+    "location",
+    "feature",
+)
+EntryKind = Literal[
+    "item",
+    "being",
+    "fact",
+    "clock",
+    "event",
+    "book",
+    "carrier",
+    "chapter",
+    "scene",
+    "location",
+    "feature",
+]
 Value = bool | int | float | str
 
 
@@ -101,6 +135,11 @@ class EntryRow(_Row):
     prerequisites: list[Comparison] | None = Field(
         None, description="A feature's prerequisites, as a whole list."
     )
+
+    @field_validator("kinds")
+    @classmethod
+    def _kinds_in_order(cls, kinds: list[EntryKind]) -> list[EntryKind]:
+        return sorted(set(kinds), key=ENTRY_KINDS.index)
 
 
 class FormulaRow(BaseModel):
