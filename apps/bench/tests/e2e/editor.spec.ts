@@ -2020,3 +2020,23 @@ test.describe('the explorer keeps its place, and the Links pane shows the connec
     await expect(page.locator('.pane-links')).toContainText('ZombieDescription');
   });
 });
+
+test('a kind that needs data is given through its form, and a refusal shows there', async ({
+  page,
+}) => {
+  await page.locator('[data-entry="ashfang"]').click();
+  await page.getByLabel('Give a kind that needs data').selectOption({ label: 'Relationship' });
+  const form = page.getByRole('form', { name: /a Relationship/ });
+  await form.getByRole('combobox', { name: 'One end' }).selectOption({ label: 'Ashfang' });
+  await form.getByRole('combobox', { name: 'The other end' }).selectOption({ label: 'Beast' });
+  await form.getByRole('button', { name: 'Make it a relationship' }).click();
+  await expect(form.getByRole('alert')).toHaveText(/own ends/);
+  await form.getByRole('combobox', { name: 'One end' }).selectOption({ label: 'Zombie' });
+  await form.getByRole('button', { name: 'Make it a relationship' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: /Relationship/ })).toBeChecked();
+  expect((await writes(page)).at(-1)).toMatchObject({ id: 'ashfang', field: 'kind:relationship' });
+  // Taken away with no data.
+  await page.getByRole('checkbox', { name: /Relationship/ }).click({ force: true });
+  await expect(page.getByRole('checkbox', { name: /Relationship/ })).toHaveCount(0);
+});

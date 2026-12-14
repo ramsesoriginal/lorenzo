@@ -97,7 +97,21 @@ async def manages_holder(
     are its members', ADR 0124); for a being or group in none, an administrator and the GMs ADR
     0151 names; for an item instance, whoever manages its owner, or any GM in the tenant when
     nobody owns it. In a repository, an Author, whose reach is every entry (ADR 0219)."""
-    if kind == "item_instance":
+    # An entry that is a being (or group) and an inventory item too has the managers of both
+    # (RFC 0059): whoever manages it as one or the other manages it.
+    managed = kind != "item_instance" and await can_manage_owner(
+        session, user_id=user_id, owner_entity_id=holder_id, tenant_id=tenant_id
+    )
+    is_instance = kind == "item_instance" or (
+        not managed
+        and await session.scalar(
+            select(ItemInstance.entity_id).where(
+                ItemInstance.entity_id == holder_id, ItemInstance.tenant_id == tenant_id
+            )
+        )
+        is not None
+    )
+    if not managed and is_instance:
         owner = await session.scalar(
             select(Ownership.owner_character_id).where(
                 Ownership.owned_entity_id == holder_id, Ownership.tenant_id == tenant_id
@@ -111,10 +125,6 @@ async def manages_holder(
             else await can_manage_any_campaign_in_tenant(
                 session, user_id=user_id, tenant_id=tenant_id
             )
-        )
-    else:
-        managed = await can_manage_owner(
-            session, user_id=user_id, owner_entity_id=holder_id, tenant_id=tenant_id
         )
     return managed or await can_author_entry(
         session, tenant_id=tenant_id, user_id=user_id, entity_id=holder_id

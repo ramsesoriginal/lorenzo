@@ -7,7 +7,8 @@ from fastapi import APIRouter, Query, Request, Response, UploadFile
 from fastapi_pagination import Page
 from fastapi_pagination.ext.sqlalchemy import apaginate
 from pydantic import AwareDatetime
-from sqlalchemy import delete, select, text
+from sqlalchemy import Select, and_, delete, or_, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from lorenzo_api.activity_log import record_activity
@@ -369,6 +370,30 @@ async def list_my_notifications(
     return page
 
 
+async def _hidden_changed_entries(
+    session: AsyncSession, *, user_id: uuid.UUID, stmt: Select[tuple[EntityChange]]
+) -> dict[uuid.UUID, frozenset[uuid.UUID]]:
+    """Per tenant, the entries of the caller's change rows that tenant's entry gate hides from
+    them. One resolution per tenant the rows come from."""
+    from lorenzo_api.information_visibility import resolve_information_visibility
+
+    rows = (
+        await session.execute(
+            stmt.with_only_columns(EntityChange.tenant_id, EntityChange.entity_id).distinct()
+        )
+    ).tuples()
+    by_tenant: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for tenant_id, entity_id in rows:
+        by_tenant.setdefault(tenant_id, set()).add(entity_id)
+    hidden: dict[uuid.UUID, frozenset[uuid.UUID]] = {}
+    for tenant_id, entity_ids in by_tenant.items():
+        await set_tenant_rls_context(session, tenant_id)
+        vis = await resolve_information_visibility(session, user_id=user_id, tenant_id=tenant_id)
+        if found := vis.hidden_entry_ids & entity_ids:
+            hidden[tenant_id] = frozenset(found)
+    return hidden
+
+
 @router.get("/me/changes")
 async def list_my_changes(
     user: CurrentUser,
@@ -393,6 +418,18 @@ async def list_my_changes(
     )
     if since is not None:
         stmt = stmt.where(EntityChange.occurred_at >= since)
+    # An entry the caller may not see is not named here either (ADR 0561): its rows are left out,
+    # tenant by tenant, as the entry gate of that tenant decides.
+    hidden = await _hidden_changed_entries(session, user_id=user.id, stmt=stmt)
+    if hidden:
+        stmt = stmt.where(
+            ~or_(
+                *(
+                    and_(EntityChange.tenant_id == tenant_id, EntityChange.entity_id.in_(ids))
+                    for tenant_id, ids in hidden.items()
+                )
+            )
+        )
     stmt = stmt.order_by(EntityChange.occurred_at.desc(), EntityChange.id)
 
     def _out(rows: Sequence[EntityChange]) -> list[EntityChangeOut]:

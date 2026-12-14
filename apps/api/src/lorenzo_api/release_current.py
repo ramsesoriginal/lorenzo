@@ -27,7 +27,7 @@ from lorenzo_api.repository_digest import (
     Breaking,
     compare,
     detect,
-    digest_of,
+    is_digest_of,
     live_rows,
     replace_stored_rows,
     split,
@@ -84,7 +84,7 @@ async def make_release_current(
             "made current again"
         ) from None
     rows = live_rows(content)
-    if release.digest is not None and digest_of(rows.values()) != release.digest:
+    if release.digest is not None and not is_digest_of(release.digest, rows.values()):
         raise ReleaseDocumentCorruptError(
             f"the document of release {release.id} does not hash to the digest it was made with"
         )
