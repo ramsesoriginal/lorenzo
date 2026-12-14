@@ -12,6 +12,7 @@ from pydantic import (
 )
 
 from lorenzo_api.models import StatValueType
+from lorenzo_api.schemas.entities import EntityKind
 from lorenzo_api.schemas.repository_profiles import DeprecatedNoticeOut
 from lorenzo_api.schemas.tenants import TenantOut
 
@@ -68,17 +69,8 @@ __all__ = [
     "SubscriptionOut",
 ]
 
-EntityKindName = Literal[
-    "item",
-    "item_instance",
-    "being",
-    "character",
-    "fact",
-    "calendar",
-    "calendar_period",
-    "event",
-    "observance",
-]
+# Every kind an entry can have (ADR 0563): a browse names them all.
+EntityKindName = EntityKind
 
 # A release's words (ADR 0207). The label is free text, never parsed as a version.
 ReleaseLabel = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
