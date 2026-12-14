@@ -33,8 +33,9 @@ line endings and any authored BOM. `locale` retains the source locale. Picture p
 file bytes. Unknown image extensions use `.bin`; `media_type` remains authoritative.
 
 Entries retain names, kinds, ordered elements, available numbering/contents settings, their `look`
-(`book`, `tome`, `scroll` or `newspaper`; null is Plain) and their reader-scoped presentation. For
-an Edition, `book_name` is the name of its Book, except in a reviewer's export. `number` is the displayed Chapter number; `contents` contains ordered
+(`book`, `tome`, `scroll` or `newspaper`; null is Plain) and their reader-scoped presentation. When
+the root is an Edition, the manifest's `book_name` is the name of its Book, except in a reviewer's
+export. `number` is the displayed Chapter number; `contents` contains ordered
 `id`, `label`, `depth` rows. Null settings mean no explicit settings row. Generated numbering and
 contents are not inserted into the authored source files. Footnotes and LorenzoScript headings
 remain local to their text payload; a rendering should scope their DOM IDs per occurrence.
