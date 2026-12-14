@@ -6,6 +6,7 @@ import {
   divsToClassBlocks,
   fileStem,
   fromMarkdown,
+  readFrontMatter,
   toMarkdown,
 } from './markdown';
 
@@ -33,6 +34,33 @@ describe('Markdown out', () => {
     expect(md).not.toContain('[^a]');
   });
 
+  it('writes a byline as an italic line, its words taken literally (ADR 0564)', () => {
+    const md = toMarkdown([
+      { kind: 'heading', depth: 2, text: 'Whispers' },
+      { kind: 'byline', text: 'by Orlea *the* Vint_ and [Tam]' },
+      { kind: 'text', content: 'Gossip.' },
+    ]);
+    expect(md).toBe('## Whispers\n\n*by Orlea \\*the\\* Vint\\_ and \\[Tam\\]*\n\nGossip.\n');
+  });
+
+  it('writes an issue’s dateline as an italic line under its title (ADR 0545)', () => {
+    const md = toMarkdown([
+      { kind: 'heading', depth: 1, text: 'The Crier' },
+      { kind: 'dateline', text: 'No. 14 · 14 Reaping 1347' },
+      { kind: 'text', content: 'News.' },
+    ]);
+    expect(md).toBe('# The Crier\n\n*No. 14 · 14 Reaping 1347*\n\nNews.\n');
+  });
+
+  it('leaves a piece’s slot out: it is the Newspaper look’s (ADR 0544)', () => {
+    const md = toMarkdown([
+      { kind: 'piece', slot: 'lead' },
+      { kind: 'heading', depth: 2, text: 'Fire' },
+      { kind: 'text', content: 'Smoke.' },
+    ]);
+    expect(md).toBe('## Fire\n\nSmoke.\n');
+  });
+
   it('leaves a single text as it is', () => {
     expect(toMarkdown([{ kind: 'text', content: 'One[^x].\n\n[^x]: n' }])).toContain('[^x]');
   });
@@ -50,6 +78,7 @@ describe('Markdown in', () => {
     expect(fromMarkdown('x.md', '# Dawn\n\nThe first words.\n')).toEqual({
       title: 'Dawn',
       content: 'The first words.',
+      named: true,
     });
   });
 
@@ -57,16 +86,68 @@ describe('Markdown in', () => {
     expect(fromMarkdown('the-long_water.md', 'Just text.')).toEqual({
       title: 'the long water',
       content: 'Just text.',
+      named: false,
     });
   });
 
   it('reads and drops front matter, and keeps the title it names', () => {
     const doc = fromMarkdown('n.md', '---\ntitle: "Ferry log"\ntags: [a]\n---\n\nBody [[Ash]].');
-    expect(doc).toEqual({ title: 'Ferry log', content: 'Body [[Ash]].' });
+    expect(doc).toEqual({
+      title: 'Ferry log',
+      content: 'Body [[Ash]].',
+      named: true,
+      dropped: ['tags'],
+    });
+  });
+
+  it('takes a description and notes from front matter, and names the keys it leaves out (ADR 0565)', () => {
+    const doc = fromMarkdown(
+      'ferry.md',
+      [
+        '---',
+        'title: Ferry log',
+        "synopsis: 'The night crossing, as Ash told it.'",
+        'notes: |',
+        '  Check the tide tables.',
+        '',
+        '  Ask about the lantern.',
+        'status: draft',
+        'tags:',
+        '  - river',
+        '  - night',
+        '---',
+        'The crossing.',
+      ].join('\n'),
+    );
+    expect(doc).toEqual({
+      title: 'Ferry log',
+      content: 'The crossing.',
+      named: true,
+      description: 'The night crossing, as Ash told it.',
+      noteText: 'Check the tide tables.\n\nAsk about the lantern.',
+      dropped: ['status', 'tags'],
+    });
+  });
+
+  it('folds a > block and reads double quotes', () => {
+    expect(
+      readFrontMatter(
+        'description: >\n  One line\n  and the next.\n\n  Another.\nnote: "A \\"quoted\\" word"',
+      ),
+    ).toEqual(
+      new Map([
+        ['description', 'One line and the next.\n\nAnother.'],
+        ['note', 'A "quoted" word'],
+      ]),
+    );
   });
 
   it('handles Windows line ends and a byte order mark', () => {
-    expect(fromMarkdown('n.md', '﻿# T\r\n\r\nA\r\nB')).toEqual({ title: 'T', content: 'A\nB' });
+    expect(fromMarkdown('n.md', '﻿# T\r\n\r\nA\r\nB')).toEqual({
+      title: 'T',
+      content: 'A\nB',
+      named: true,
+    });
   });
 
   it('counts the links to review', () => {

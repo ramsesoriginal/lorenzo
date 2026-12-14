@@ -109,11 +109,11 @@ async def test_what_makes_no_connection_is_refused(raw_client, fake_jwks_server)
         # An end the writer cannot see is the generic 404.
         secret = await place(gm, t, "Hidden keep")
         assert (await connect(player, t, a["id"], secret["id"])).status_code in (403, 404)
-        # A connection has the kind alone.
+        # A connection takes other kinds (ADR 0559), and the kind needs its two ends.
         one = await made(gm, t, a["id"], b["id"], is_public=True)
         base = f"/tenants/{t}/entities/{one['id']}/kinds"
-        assert (await gm.put(f"{base}/item")).status_code == 422
-        assert (await gm.put(f"{base}/location")).status_code == 422
+        assert (await gm.put(f"{base}/location")).status_code == 201
+        assert (await gm.delete(f"{base}/location")).status_code == 200
         thing = await entry(gm, t, "Thing")
         assert (await gm.put(f"/tenants/{t}/entities/{thing}/kinds/connection")).status_code == 422
         refused = await gm.post(

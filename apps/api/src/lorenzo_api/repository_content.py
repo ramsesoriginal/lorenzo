@@ -86,12 +86,14 @@ from lorenzo_api.models import (
     LivedBefore,
     Location,
     LocationPart,
+    ManuscriptByline,
     ManuscriptContents,
     ManuscriptLook,
     ManuscriptNumbering,
     ManuscriptPassage,
     ManuscriptPlacement,
     ManuscriptRedirect,
+    ManuscriptSlot,
     Map,
     MapLayer,
     MapPlacement,
@@ -328,8 +330,11 @@ class Content:
     entities: dict[uuid.UUID, str] = field(default_factory=dict)
     kinds: dict[uuid.UUID, set[str]] = field(default_factory=lambda: defaultdict(set))
     in_public_catalog: dict[uuid.UUID, bool] = field(default_factory=dict)
-    # An item or a feature whose instances start with the `active` switch off (ADR 0447, 0454).
+    # An item or a feature whose instances start with the `active` switch off (ADR 0447, 0454):
+    # the Item row's value, or the Feature row's for a feature that is no item.
     starts_inactive: dict[uuid.UUID, bool] = field(default_factory=dict)
+    # The Feature row's value for an entry that is also an item, which has its own above.
+    feature_starts_inactive: dict[uuid.UUID, bool] = field(default_factory=dict)
     # A feature a holder may have twice (ADR 0454).
     repeatable: dict[uuid.UUID, bool] = field(default_factory=dict)
     slugs: dict[uuid.UUID, str] = field(default_factory=dict)
@@ -386,8 +391,17 @@ class Content:
     manuscript_numbering: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     # entry -> its look, where it isn't Plain (ADR 0553).
     manuscript_looks: dict[uuid.UUID, str] = field(default_factory=dict)
+    # part -> its bylines in order, each {"entity": the entry it names, "name": a typed name},
+    # one of the two set (ADR 0564).
+    manuscript_bylines: dict[uuid.UUID, list[dict[str, Any]]] = field(default_factory=dict)
+    # Each newspaper piece's slot that isn't Column (ADR 0544).
+    manuscript_slots: dict[uuid.UUID, str] = field(default_factory=dict)
+    # An Edition's issue number, where it has one (ADR 0545).
+    edition_numbers: dict[uuid.UUID, int] = field(default_factory=dict)
     carrier_coverage: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     editions: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
+    # A scene appearance without a Session -> its Scene (ADR 0563); one in a Session is play.
+    scene_appearances: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
     manuscript_redirects: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     manuscript_placements: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     # A restricted passage's Information -> {before, position}: its place (ADR 0546).
@@ -450,6 +464,12 @@ class Content:
         """Whether a row is this tenant's own - not a copy, and not merged
         into from a copy (RFC 0024 amendment A8)."""
         return local_id not in getattr(self.links, kind)
+
+    def feature_inactive(self, entity_id: uuid.UUID) -> bool:
+        """Whether instances of the entry's Feature start switched off (ADR 0454)."""
+        return self.feature_starts_inactive.get(
+            entity_id, self.starts_inactive.get(entity_id, False)
+        )
 
 
 async def load_links(session: AsyncSession, tenant_id: uuid.UUID) -> Links:
@@ -631,13 +651,18 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
         Entity.id, Entity.name, where=Entity.tenant_id == t, order_by=(Entity.id,)
     ):
         c.entities[entity_id] = name
+    # A scene appearance in a Session is play, like the Session; one without is content (ADR 0563).
+    appearances = await rows(
+        SceneAppearance.entity_id,
+        SceneAppearance.scene_entity_id,
+        SceneAppearance.session_entity_id,
+        where=SceneAppearance.tenant_id == t,
+        order_by=(SceneAppearance.entity_id,),
+    )
+    c.scene_appearances = {e: scene for e, scene, played_in in appearances if played_in is None}
     excluded = set(
         await session.scalars(select(StorySession.entity_id).where(StorySession.tenant_id == t))
-    ) | set(
-        await session.scalars(
-            select(SceneAppearance.entity_id).where(SceneAppearance.tenant_id == t)
-        )
-    )
+    ) | {e for e, _, played_in in appearances if played_in is not None}
     for entity_id in excluded:
         c.entities.pop(entity_id, None)
     for field_name, source_column, target, sharing_column, tenant_column in [
@@ -687,9 +712,17 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
     c.writing_biographies = {
         e for (e,) in await rows(WritingBiography.entity_id, where=WritingBiography.tenant_id == t)
     }
-    c.editions = dict(
-        await rows(Edition.entity_id, Edition.book_entity_id, where=Edition.tenant_id == t)
+    # One read for the Editions and their numbers (ADR 0545).
+    edition_rows = await rows(
+        Edition.entity_id,
+        Edition.book_entity_id,
+        Edition.issue_number,
+        where=Edition.tenant_id == t,
     )
+    c.editions = {e: book for e, book, _ in edition_rows}
+    c.edition_numbers = {e: number for e, _, number in edition_rows if number is not None}
+    for entity_id in c.scene_appearances:
+        c.kinds[entity_id].add("scene_appearance")
     c.manuscript_redirects = {
         source: {"destination": destination, "payload": payload, "child": child}
         for source, destination, payload, child in await rows(
@@ -728,6 +761,19 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
     c.manuscript_looks = dict(
         await rows(
             ManuscriptLook.entity_id, ManuscriptLook.look, where=ManuscriptLook.tenant_id == t
+        )
+    )
+    for part, named, typed in await rows(
+        ManuscriptByline.entity_id,
+        ManuscriptByline.named_entity_id,
+        ManuscriptByline.name,
+        where=ManuscriptByline.tenant_id == t,
+        order_by=(ManuscriptByline.entity_id, ManuscriptByline.position),
+    ):
+        c.manuscript_bylines.setdefault(part, []).append({"entity": named, "name": typed})
+    c.manuscript_slots = dict(
+        await rows(
+            ManuscriptSlot.entity_id, ManuscriptSlot.slot, where=ManuscriptSlot.tenant_id == t
         )
     )
     c.manuscript_numbering = dict(
@@ -771,7 +817,10 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
     ):
         c.kinds[entity_id].add("feature")
         c.repeatable[entity_id] = repeatable
-        c.starts_inactive[entity_id] = inactive
+        if "item" in c.kinds[entity_id]:
+            c.feature_starts_inactive[entity_id] = inactive
+        else:
+            c.starts_inactive[entity_id] = inactive
     for kind, model in (
         ("feature_instance", FeatureInstance),
         ("book", Book),
@@ -2020,6 +2069,13 @@ def entity_snapshot(
         # Said only when true, so the snapshot of an item that starts active is what it was
         # before ADR 0447 (no update is proposed for it).
         "starts_inactive": content.starts_inactive.get(entity_id) or None,
+        # An item that is also a feature keeps the feature's own value apart, said only when true,
+        # so the snapshot of an entry with one of the two markers is what it was.
+        **(
+            {"feature_starts_inactive": True}
+            if content.feature_starts_inactive.get(entity_id)
+            else {}
+        ),
         # Likewise said only when true (ADR 0454): an entry that is no feature has none.
         "repeatable": content.repeatable.get(entity_id) or None,
         "slug": content.slugs.get(entity_id),

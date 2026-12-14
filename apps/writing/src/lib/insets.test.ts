@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { insetPlaces, nameFromWords, placed, stepped } from './insets';
+import { dropTo, insetPlaces, nameFromWords, putBefore, standsBefore, stepTo } from './insets';
 
 describe('insetPlaces', () => {
   it('puts passages and Scenes before the block that follows them, in order, and leaves Chapters out', () => {
@@ -21,28 +21,42 @@ describe('insetPlaces', () => {
   });
 });
 
-describe('stepped', () => {
-  it('moves past one element, whatever it is', () => {
-    expect(stepped(['a', 't', 'b'], 't', -1)).toEqual(['t', 'a', 'b']);
-    expect(stepped(['a', 't', 'b'], 't', 1)).toEqual(['a', 'b', 't']);
+describe('putBefore', () => {
+  const order = ['a', 's', 'b', 'c'].map((id) => ({ id }));
+  const ids = (list: { id: string }[] | null) => list?.map((x) => x.id) ?? null;
+  it('puts it before another, or last', () => {
+    expect(ids(putBefore(order, 's', 'c'))).toEqual(['a', 'b', 's', 'c']);
+    expect(ids(putBefore(order, 's', 'a'))).toEqual(['s', 'a', 'b', 'c']);
+    expect(ids(putBefore(order, 's', null))).toEqual(['a', 'b', 'c', 's']);
   });
-  it('refuses past either end', () => {
-    expect(stepped(['t', 'a'], 't', -1)).toBeNull();
-    expect(stepped(['a', 't'], 't', 1)).toBeNull();
-    expect(stepped(['a'], 't', 1)).toBeNull();
+  it('says when nothing changes or a place is missing', () => {
+    expect(putBefore(order, 's', 'b')).toBeNull();
+    expect(putBefore(order, 's', 's')).toBeNull();
+    expect(putBefore(order, 's', 'x')).toBeNull();
+    expect(putBefore(order, 'x', 'a')).toBeNull();
   });
 });
 
-describe('placed', () => {
-  it('puts it before or after the target', () => {
-    expect(placed(['t', 'a', 'b', 'c'], 't', 'c', false)).toEqual(['a', 'b', 't', 'c']);
-    expect(placed(['t', 'a', 'b', 'c'], 't', 'c', true)).toEqual(['a', 'b', 'c', 't']);
-    expect(placed(['a', 'b', 't'], 't', 'a', false)).toEqual(['t', 'a', 'b']);
+describe('where a move goes', () => {
+  const order = ['a', 's', 'b', 'c'].map((id) => ({ id }));
+  it('steps past one element either way, and not past either end', () => {
+    expect(stepTo(order, 's', -1)).toBe('a');
+    expect(stepTo(order, 's', 1)).toBe('c');
+    expect(stepTo(order, 'b', 1)).toBeNull();
+    expect(stepTo(order, 'a', -1)).toBeUndefined();
+    expect(stepTo(order, 'c', 1)).toBeUndefined();
   });
-  it('says when nothing changes', () => {
-    expect(placed(['a', 't', 'b'], 't', 'b', false)).toBeNull();
-    expect(placed(['a', 't', 'b'], 't', 'a', true)).toBeNull();
-    expect(placed(['a', 't'], 't', 't', true)).toBeNull();
+  it('drops before or after a target', () => {
+    expect(dropTo(order, 's', 'c', false)).toBe('c');
+    expect(dropTo(order, 's', 'b', true)).toBe('c');
+    expect(dropTo(order, 's', 'c', true)).toBeNull();
+    expect(dropTo(order, 's', 'a', true)).toBe('b');
+    expect(dropTo(order, 's', 's', true)).toBeUndefined();
+  });
+  it('says what it stands before, past what is left out', () => {
+    expect(standsBefore(order, 's')).toBe('b');
+    expect(standsBefore(order, 's', new Set(['b']))).toBe('c');
+    expect(standsBefore(order, 'c')).toBeNull();
   });
 });
 

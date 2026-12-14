@@ -841,6 +841,9 @@ importers:
       '@lorenzo/lorenzoscript-semilive-editor':
         specifier: workspace:*
         version: link:../../packages/lorenzoscript-semilive-editor
+      '@lorenzo/period-picker':
+        specifier: workspace:*
+        version: link:../../packages/period-picker
       '@lorenzo/repo-ui':
         specifier: workspace:*
         version: link:../../packages/repo-ui

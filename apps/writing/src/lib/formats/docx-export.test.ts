@@ -97,6 +97,47 @@ describe('Word out, named styles and looks (ADR 0553)', () => {
   const withText = (document: string, words: string) =>
     paragraphs(document).find((p) => p.includes(`>${words}<`)) ?? '';
 
+  it('writes a byline in its own paragraph style, from Normal, as the look sets it (ADR 0564)', () => {
+    const parts: Part[] = [
+      { kind: 'heading', depth: 1, text: 'Whispers' },
+      { kind: 'byline', text: 'by Orlea Vint' },
+      text('Gossip.'),
+    ];
+    const plain = read(parts);
+    expect(withText(plain.document, 'by Orlea Vint')).toContain('<w:pStyle w:val="Byline"/>');
+    const style = (styles: string) =>
+      /<w:style [^>]*w:styleId="Byline">.*?<\/w:style>/.exec(styles)?.[0] ?? '';
+    const ofPlain = style(plain.get('word/styles.xml'));
+    expect(ofPlain).toContain('<w:name w:val="Byline"/><w:basedOn w:val="Normal"/>');
+    expect(ofPlain).toContain('<w:i/>');
+    const ofTome = style(read(parts, 'tome').get('word/styles.xml'));
+    expect(ofTome).toContain('<w:jc w:val="center"/>');
+    expect(ofTome).toContain('<w:smallCaps/>');
+  });
+
+  it('writes an issue’s dateline in its own paragraph style under the title (ADR 0545)', () => {
+    const parts: Part[] = [
+      { kind: 'heading', depth: 1, text: 'The Crier' },
+      { kind: 'dateline', text: 'No. 14 · 14 Reaping 1347' },
+      text('News.'),
+    ];
+    const plain = read(parts);
+    const lines = paragraphs(plain.document);
+    const at = lines.findIndex((p) => p.includes('>No. 14 · 14 Reaping 1347<'));
+    expect(lines[at]).toContain('<w:pStyle w:val="Dateline"/>');
+    expect(lines[at - 1]).toContain('>The Crier<');
+    const style = (styles: string) =>
+      /<w:style [^>]*w:styleId="Dateline">.*?<\/w:style>/.exec(styles)?.[0] ?? '';
+    const ofPlain = style(plain.get('word/styles.xml'));
+    expect(ofPlain).toContain('<w:name w:val="Dateline"/><w:basedOn w:val="Normal"/>');
+    expect(ofPlain).toContain('<w:smallCaps/>');
+    expect(ofPlain).not.toContain('<w:pBdr>');
+    expect(style(read(parts, 'book').get('word/styles.xml'))).toContain('<w:jc w:val="center"/>');
+    const ofPaper = style(read(parts, 'newspaper').get('word/styles.xml'));
+    expect(ofPaper).toContain('<w:top ');
+    expect(ofPaper).toContain('<w:bottom ');
+  });
+
   it('defines a paragraph style of each name, from Normal', () => {
     const styles = read([text('Words.')]).get('word/styles.xml');
     for (const [id, name] of [
@@ -217,5 +258,70 @@ describe('Word out, named styles and looks (ADR 0553)', () => {
         ),
       );
     expect(true).toBe(true);
+  });
+});
+
+describe('Word out, the Newspaper look (ADR 0544)', () => {
+  const ISSUE: Part[] = [
+    { kind: 'heading', depth: 1, text: 'The Crier' },
+    text('Issue 14.'),
+    { kind: 'piece', slot: 'lead' },
+    { kind: 'heading', depth: 2, text: 'Fire at the Mill' },
+    { kind: 'byline', text: 'by Orlea Vint' },
+    text('The mill burned.'),
+    { kind: 'piece', slot: 'column' },
+    { kind: 'heading', depth: 2, text: 'Weather' },
+    text('Rain.'),
+    { kind: 'piece', slot: 'box' },
+    { kind: 'heading', depth: 2, text: 'Notices' },
+    text('Lost: a goat.'),
+    { kind: 'piece', slot: 'full' },
+    { kind: 'heading', depth: 2, text: 'Letters' },
+    text('Dear editor.'),
+  ];
+  /** Each section's columns, in order, and the text that ends it. */
+  const sections = (document: string) =>
+    [...document.matchAll(/<w:sectPr>(.*?)<\/w:sectPr>/g)].map((m) =>
+      Number(/<w:cols w:num="(\d)"/.exec(m[1] ?? '')?.[1] ?? 1),
+    );
+  const paragraphOf = (document: string, words: string) =>
+    (document.match(/<w:p>.*?<\/w:p>/g) ?? []).find((p) => p.includes(`>${words}<`)) ?? '';
+
+  it('sets the masthead across the page, a Lead in two columns, the pieces after it in three', () => {
+    const { document } = read(ISSUE, 'newspaper');
+    // The masthead, the Lead, the Column and the Box together, then the Full width piece.
+    expect(sections(document)).toEqual([1, 2, 3, 1]);
+    // Every section runs on from the one before, on the same page.
+    expect(document.match(/<w:type w:val="continuous"\/>/g)).toHaveLength(4);
+    // A section ends after its last piece and before the next one's heading.
+    const end = document.indexOf('<w:cols w:num="2"');
+    expect(document.indexOf('The mill burned.')).toBeLessThan(end);
+    expect(document.indexOf('Weather')).toBeGreaterThan(end);
+  });
+
+  it('rules a Box round, and nothing else', () => {
+    const { document } = read(ISSUE, 'newspaper');
+    for (const words of ['Notices', 'Lost: a goat.'])
+      expect(paragraphOf(document, words)).toContain('<w:pBdr>');
+    for (const words of ['Weather', 'Rain.', 'Dear editor.', 'The mill burned.'])
+      expect(paragraphOf(document, words)).not.toContain('<w:pBdr>');
+  });
+
+  it('ends the body in the columns of the last piece', () => {
+    const { document } = read(ISSUE.slice(0, 10), 'newspaper');
+    expect(sections(document)).toEqual([1, 2, 3]);
+  });
+
+  it('leaves slots to the Newspaper look: another look sets the pieces one after another', () => {
+    const { document } = read(ISSUE, 'book');
+    expect(sections(document)).toEqual([1]);
+    expect(document).not.toContain('<w:pBdr>');
+  });
+
+  it('sets a byline in small capitals, to the left', () => {
+    const styles = read(ISSUE, 'newspaper').get('word/styles.xml');
+    const style = /<w:style [^>]*w:styleId="Byline">.*?<\/w:style>/.exec(styles)?.[0] ?? '';
+    expect(style).toContain('<w:smallCaps/>');
+    expect(style).not.toContain('<w:jc w:val="center"/>');
   });
 });

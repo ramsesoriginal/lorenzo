@@ -1,14 +1,30 @@
 // A manuscript as the flat, ordered parts a file format needs: headings, texts and pictures (ADR
 // 0521). It follows the same walk as the printable export, so a Markdown or Word file has the same
 // order, the same numbers and the same selected passages as what is printed.
+import { bylineWords } from '../byline-words';
+import { dateline } from '../issue-words';
 import type { ExportSnapshot } from '../manuscript-export';
+import { type Slot, slotOf } from '../slot-words';
 
 export type Part =
   | { kind: 'heading'; depth: number; text: string }
+  /** An issue's number and in-world date, under its title: "No. 14 · 14 Reaping 1347" (ADR 0545). */
+  | { kind: 'dateline'; text: string }
+  /** Who wrote the part, in the world, under its heading: "by Orlea Vint" (ADR 0564). */
+  | { kind: 'byline'; text: string }
+  /** Where a piece of an issue starts, and its place on the page (ADR 0544): the parts placed
+   * directly in an Edition. Word sets the Newspaper look's slots by it; Markdown leaves it out. */
+  | { kind: 'piece'; slot: Slot }
   | { kind: 'text'; content: string }
   | { kind: 'picture'; mediaType: string; data: string };
 
-type Task = { kind: 'entry' | 'payload'; id: string; selected?: string; depth: number };
+type Task = {
+  kind: 'entry' | 'payload';
+  id: string;
+  selected?: string;
+  depth: number;
+  piece?: boolean;
+};
 
 export function exportParts(snapshot: ExportSnapshot): Part[] {
   const entries = new Map(snapshot.entries.map((entry) => [entry.id, entry]));
@@ -34,6 +50,7 @@ export function exportParts(snapshot: ExportSnapshot): Part[] {
     }
     const entry = entries.get(task.id);
     if (!entry) continue;
+    if (task.piece) parts.push({ kind: 'piece', slot: slotOf(entry.slot) });
     // A Scene whose title isn't shown is written as part of the text around it (ADR 0552).
     if (task.id === snapshot.root_id || entry.shows_title !== false)
       parts.push({
@@ -41,6 +58,12 @@ export function exportParts(snapshot: ExportSnapshot): Part[] {
         depth: Math.min(task.depth, 6),
         text: `${entry.number ? `${entry.number} ` : ''}${entry.name}`,
       });
+    // An issue's dateline, under its title.
+    const dated =
+      task.id === snapshot.root_id ? dateline(entry.issue_number, entry.issue_date?.name) : '';
+    if (dated) parts.push({ kind: 'dateline', text: dated });
+    // Under the heading, or at the part's start when it has none.
+    if (entry.bylines?.length) parts.push({ kind: 'byline', text: bylineWords(entry.bylines) });
     if (entry.joined)
       parts.push({ kind: 'text', content: 'This section was joined to another section.' });
     for (const element of [...entry.elements].reverse()) {
@@ -62,7 +85,12 @@ export function exportParts(snapshot: ExportSnapshot): Part[] {
           depth: task.depth + 1,
         });
       else if (element.kind === 'chapter' || element.kind === 'scene_telling')
-        pending.push({ kind: 'entry', id: element.id, depth: task.depth + 1 });
+        pending.push({
+          kind: 'entry',
+          id: element.id,
+          depth: task.depth + 1,
+          piece: task.id === snapshot.root_id && entry.kind === 'edition',
+        });
     }
   }
   return parts;

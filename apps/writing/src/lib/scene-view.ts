@@ -10,7 +10,7 @@ import {
 } from '@lorenzo/information-editor';
 import { parse, render } from '@lorenzo/lorenzoscript';
 import { client, loadFile, unwrap } from './api';
-import { entityOf, outlineOf } from './composition';
+import { editorOf, entityOf, outlineOf } from './composition';
 import { insetPlaces } from './insets';
 
 type TextEditor = { value(): string; focus(): void; destroy(): void };
@@ -271,11 +271,7 @@ export function sceneView(options: {
           },
         }),
       );
-    const editor = await unwrap(
-      await client.GET('/tenants/{tenant_id}/information/{information_id}/editor', {
-        params: { path: { tenant_id: tenant, information_id: found.id } },
-      }),
-    );
+    const editor = await editorOf(tenant, found.id);
     if (!alive) return;
     info = editor;
     receipt = { id: editor.id, information: editor };

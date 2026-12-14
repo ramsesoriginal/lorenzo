@@ -44,8 +44,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import Protocol
 
-from sqlalchemy import ColumnElement, exists, false, or_, select, true, union_all
+from sqlalchemy import ColumnElement, event, exists, false, or_, select, true, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import ORMExecuteState, Session
 
 from lorenzo_api.campaign_access import (
     campaignless_holders_for,
@@ -143,6 +144,14 @@ class InformationVisibility:
             and entity_id in self.hidden_entry_ids
             and entity_id not in self.audience_hidden_entry_ids
         )
+
+    @property
+    def audience_hidden(self) -> frozenset[uuid.UUID]:
+        """What the audiences hide from this reader. A restricted physical entry is hidden whole
+        (ADR 0561): its contents with it, and its share of its containers' aggregates."""
+        if self.audience_hidden_entry_ids is None:
+            return self.hidden_entry_ids
+        return self.audience_hidden_entry_ids
 
     def can_see(self, info: Information) -> bool:
         """info.knowledge_links must already be eager-loaded (raise_on_sql,
@@ -362,7 +371,46 @@ async def resolve_information_reader(
     )
 
 
+_MEMO = "information_visibility"
+
+
+def _forget(session: Session, *_: object) -> None:
+    session.info.pop(_MEMO, None)
+
+
+def _forget_on_write(state: ORMExecuteState) -> None:
+    if not state.is_select:
+        _forget(state.session)
+
+
+# What a user sees is worked out once per request (ADR 0556): kept on the request's session and
+# forgotten as soon as the session writes anything, so a read after a write sees the write.
+for _name in ("after_flush", "after_commit", "after_rollback", "after_soft_rollback"):
+    event.listen(Session, _name, _forget)
+event.listen(Session, "do_orm_execute", _forget_on_write)
+
+
 async def resolve_information_visibility(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    tenant_id: uuid.UUID,
+    tier: tuple[bool, bool] | None = None,
+) -> InformationVisibility:
+    """`_resolve_information_visibility`, once per session for each user, library and tier until
+    the session writes (ADR 0556)."""
+    memo: dict[object, InformationVisibility] = session.info.setdefault(_MEMO, {})
+    key = (user_id, tenant_id, tier)
+    found = memo.get(key)
+    if found is None:
+        found = await _resolve_information_visibility(
+            session, user_id=user_id, tenant_id=tenant_id, tier=tier
+        )
+        session.info.setdefault(_MEMO, {})[key] = found
+    return found
+
+
+async def _resolve_information_visibility(
     session: AsyncSession,
     *,
     user_id: uuid.UUID,
@@ -602,21 +650,30 @@ async def resolve_information_visibility(
     own_entry_ids = own_entry_ids | frozenset(character_ids) | owned
     event_manager = await manages_events(session, tenant_id=tenant_id, user_id=user_id)
     if event_manager:
-        from lorenzo_api.models import Clock
+        from lorenzo_api.models import Being, Clock, ItemInstance
 
-        # Clocks and Locations are authored world content in the library GMs' reach, as Facts
-        # and Events are (ADR 0330). What a Location is part of, and what is at it, never
-        # widens this set.
-        gm_reachable_ids |= event_fact_ids | frozenset(
+        # Facts, Events, Clocks and Locations are authored world content in the library GMs'
+        # reach (ADR 0330). What a Location is part of, and what is at it, never widens this set.
+        # On an entry that is also a being or an item, these markers add nothing: it keeps only
+        # the reach its physical side gives (ADR 0562).
+        world = union_all(
+            select(Fact.entity_id).where(Fact.tenant_id == tenant_id),
+            select(StoryEvent.entity_id).where(StoryEvent.tenant_id == tenant_id),
+            select(Clock.entity_id).where(Clock.tenant_id == tenant_id),
+            select(Location.entity_id).where(Location.tenant_id == tenant_id),
+            select(Map.entity_id).where(Map.tenant_id == tenant_id),
+            select(Connection.entity_id).where(Connection.tenant_id == tenant_id),
+            select(Relationship.entity_id).where(Relationship.tenant_id == tenant_id),
+            select(SocialWeb.entity_id).where(SocialWeb.tenant_id == tenant_id),
+        ).subquery()
+        physical = union_all(
+            select(Being.entity_id).where(Being.tenant_id == tenant_id),
+            select(Item.entity_id).where(Item.tenant_id == tenant_id),
+            select(ItemInstance.entity_id).where(ItemInstance.tenant_id == tenant_id),
+        )
+        gm_reachable_ids |= frozenset(
             await session.scalars(
-                union_all(
-                    select(Clock.entity_id).where(Clock.tenant_id == tenant_id),
-                    select(Location.entity_id).where(Location.tenant_id == tenant_id),
-                    select(Map.entity_id).where(Map.tenant_id == tenant_id),
-                    select(Connection.entity_id).where(Connection.tenant_id == tenant_id),
-                    select(Relationship.entity_id).where(Relationship.tenant_id == tenant_id),
-                    select(SocialWeb.entity_id).where(SocialWeb.tenant_id == tenant_id),
-                )
+                select(world.c.entity_id).where(world.c.entity_id.not_in(physical))
             )
         )
     participant_event_ids = (
@@ -637,6 +694,7 @@ async def resolve_information_visibility(
         Chapter,
         Edition,
         Scene,
+        SceneAppearance,
         SceneTelling,
         WritingBiography,
     )
@@ -653,6 +711,15 @@ async def resolve_information_visibility(
         author_entry_ids |= frozenset(
             await session.scalars(select(Scene.entity_id).where(Scene.tenant_id == tenant_id))
         )
+        # A scene appearance without a Session, as a Scene (ADR 0563).
+        author_entry_ids |= frozenset(
+            await session.scalars(
+                select(SceneAppearance.entity_id).where(
+                    SceneAppearance.tenant_id == tenant_id,
+                    SceneAppearance.session_entity_id.is_(None),
+                )
+            )
+        )
     if (
         author_sees_all
         or await membership_role_of(session, tenant_id=tenant_id, user_id=user_id)
@@ -662,6 +729,47 @@ async def resolve_information_visibility(
             author_entry_ids |= frozenset(
                 await session.scalars(select(model.entity_id).where(model.tenant_id == tenant_id))
             )
+    if author_entry_ids and not author_sees_all:
+        # An Author's reach follows the strictest kind (ADR 0562): an entry that is also a being,
+        # a character, an instance, a session or an appearance is not theirs in a library.
+        # A Writing biography is a being by construction (ADR 0342), so being one alone keeps it
+        # in reach; a biography that is also a character does not.
+        from lorenzo_api.models import (
+            Being,
+            FeatureInstance,
+            ItemInstance,
+            SceneAppearance,
+            StorySession,
+        )
+
+        author_entry_ids -= frozenset(
+            await session.scalars(
+                union_all(
+                    select(Being.entity_id).where(
+                        Being.tenant_id == tenant_id,
+                        Being.entity_id.not_in(
+                            select(WritingBiography.entity_id).where(
+                                WritingBiography.tenant_id == tenant_id
+                            )
+                        ),
+                    ),
+                    *(
+                        select(model.entity_id).where(model.tenant_id == tenant_id)
+                        for model in (
+                            Character,
+                            ItemInstance,
+                            FeatureInstance,
+                            StorySession,
+                        )
+                    ),
+                    # One without a Session is content, reached as a Scene is (ADR 0563).
+                    select(SceneAppearance.entity_id).where(
+                        SceneAppearance.tenant_id == tenant_id,
+                        SceneAppearance.session_entity_id.is_not(None),
+                    ),
+                )
+            )
+        )
     vis = InformationVisibility(
         session_entry_ids=scope.entries,
         session_reader_ids=scope.readers,
@@ -720,4 +828,8 @@ async def resolve_information_visibility(
                 )
             )
         hidden |= await hidden_by_source_ids(session, tenant_id)
-    return replace(vis, hidden_entry_ids=hidden, audience_hidden_entry_ids=audience_hidden)
+    vis = replace(vis, hidden_entry_ids=hidden, audience_hidden_entry_ids=audience_hidden)
+    # What a contents formula leaves out for this reader (ADR 0561), kept for the reads below it
+    # in the same request, so an aggregate costs no second resolution.
+    session.info.setdefault("audience_hidden", {})[(tenant_id, user_id)] = vis.audience_hidden
+    return vis

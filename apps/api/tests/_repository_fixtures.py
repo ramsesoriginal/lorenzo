@@ -75,12 +75,14 @@ from lorenzo_api.models import (
     LivedBefore,
     Location,
     LocationPart,
+    ManuscriptByline,
     ManuscriptContents,
     ManuscriptLook,
     ManuscriptNumbering,
     ManuscriptPassage,
     ManuscriptPlacement,
     ManuscriptRedirect,
+    ManuscriptSlot,
     Map,
     MapLayer,
     MapPlacement,
@@ -104,6 +106,7 @@ from lorenzo_api.models import (
     RepositoryReleasedRow,
     RepositoryShowcase,
     Scene,
+    SceneAppearance,
     SceneTelling,
     SocialWeb,
     SocialWebEntry,
@@ -125,7 +128,10 @@ from lorenzo_api.repository_content import Content
 
 
 async def seed_every_content_table(
-    session: AsyncSession, tenant_id: uuid.UUID, *, with_copy_records: bool = False
+    session: AsyncSession,
+    tenant_id: uuid.UUID,
+    *,
+    with_copy_records: bool = False,
 ) -> None:
     """Flushes, doesn't commit. `with_copy_records` adds a copy record and
     one copy link of each kind, as if this tenant had copied something -
@@ -833,6 +839,14 @@ async def seed_every_content_table(
             WritingBiography(entity_id=elminster.id, tenant_id=tenant_id),
         ]
     )
+    # A scene appearance without a Session is content (ADR 0563).
+    appearance = entity("Appearance")
+    await session.flush()
+    session.add(
+        SceneAppearance(
+            entity_id=appearance.id, tenant_id=tenant_id, scene_entity_id=scene.id, position=0
+        )
+    )
     book, edition, chapter = entity("Book"), entity("Edition"), entity("Chapter")
     await session.flush()
     session.add_all(
@@ -842,7 +856,9 @@ async def seed_every_content_table(
         ]
     )
     await session.flush()
-    session.add(Edition(entity_id=edition.id, book_entity_id=book.id, tenant_id=tenant_id))
+    session.add(
+        Edition(entity_id=edition.id, book_entity_id=book.id, tenant_id=tenant_id, issue_number=14)
+    )
     session.add(
         ManuscriptContents(entity_id=edition.id, tenant_id=tenant_id, settings={"enabled": True})
     )
@@ -850,6 +866,18 @@ async def seed_every_content_table(
         ManuscriptNumbering(entity_id=edition.id, tenant_id=tenant_id, settings={"enabled": True})
     )
     session.add(ManuscriptLook(entity_id=edition.id, tenant_id=tenant_id, look="tome"))
+    session.add_all(
+        [
+            ManuscriptByline(
+                entity_id=chapter.id, tenant_id=tenant_id, position=0, named_entity_id=book.id
+            ),
+            ManuscriptByline(
+                entity_id=chapter.id, tenant_id=tenant_id, position=1, name="The Editor"
+            ),
+        ]
+    )
+    # The chapter is placed in the edition below, so its slot counts (ADR 0544).
+    session.add(ManuscriptSlot(entity_id=chapter.id, tenant_id=tenant_id, slot="lead"))
     await session.flush()
     session.add(
         ManuscriptPlacement(

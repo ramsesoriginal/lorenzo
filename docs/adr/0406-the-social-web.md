@@ -3,6 +3,7 @@
 Status: accepted, decided with the maintainer on 2026-11-05; [RFC 0049](../rfcs/0049-lorenzo-social-relationships-and-social-webs.md)
 slice 8. In the shape of the Map ([ADR 0336](0336-maps-the-kind-its-system-and-its-placements.md)) and
 [ADR 0351](0351-writing-placements-in-bulk.md).
+Combination rules narrowed by [ADR 0557](0557-any-kind-on-any-entry.md).
 
 ## Context
 

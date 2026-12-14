@@ -1436,3 +1436,73 @@ test('a GM records a verdict on a note, and its outcome shows where the note is 
     await page.context().close();
   }
 });
+
+test('a Scene says where it is told in Writing, and whose text each telling has (ADR 0555)', async ({
+  browser,
+}) => {
+  const w = await world();
+  const page = await signedIn(browser, w.subject);
+  try {
+    const scene = await ok(
+      w.gm.POST('/tenants/{tenant_id}/scenes', {
+        params: { path: w.path },
+        body: { name: 'At the ford', is_public: true },
+      }),
+    );
+    await page.goto(`/scene/?tenant=${w.tenant.id}&id=${scene.id}`);
+    await expect(page.getByRole('heading', { name: 'Told in' })).toBeVisible();
+    await expect(page.getByText('Not told in a book yet')).toBeVisible();
+    const telling = await ok(
+      w.gm.POST('/tenants/{tenant_id}/writing/tellings', {
+        params: { path: w.path },
+        body: {
+          name: 'Crossing at dawn',
+          scene_id: scene.id,
+          uses_scene_manuscript: true,
+          shows_title: true,
+        },
+      }),
+    );
+    const book = await ok(
+      w.gm.POST('/tenants/{tenant_id}/writing/books', {
+        params: { path: w.path },
+        body: { name: 'River journeys' },
+      }),
+    );
+    const edition = book.editions[0]?.id ?? '';
+    const outline = await ok(
+      w.gm.GET('/tenants/{tenant_id}/writing/entries/{id}', {
+        params: { path: { ...w.path, id: edition } },
+      }),
+    );
+    await ok(
+      w.gm.PUT('/tenants/{tenant_id}/writing/entries/{id}/composition', {
+        params: { path: { ...w.path, id: edition }, header: { 'if-match': outline.version } },
+        body: { elements: [telling.id] },
+      }),
+    );
+    await ok(
+      w.gm.POST('/tenants/{tenant_id}/writing/tellings', {
+        params: { path: w.path },
+        body: {
+          name: 'A loose draft',
+          scene_id: scene.id,
+          uses_scene_manuscript: true,
+          shows_title: true,
+        },
+      }),
+    );
+    await page.reload();
+    const told = page.getByRole('listitem').filter({ hasText: 'Crossing at dawn' });
+    await expect(told).toContainText('In River journeys · the Scene’s text');
+    await expect(page.getByRole('listitem').filter({ hasText: 'A loose draft' })).toContainText(
+      'Not placed in a book yet',
+    );
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
+  } finally {
+    await page.context().close();
+    await w.gm.DELETE('/tenants/{tenant_id}', { params: { path: w.path } });
+  }
+});

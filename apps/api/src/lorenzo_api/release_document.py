@@ -49,7 +49,7 @@ from lorenzo_api.repository_content import (
 )
 from lorenzo_api.roles import DEFINITION_ROLES, GROUP_ROLES
 
-FORMAT = 55
+FORMAT = 60
 _DEFINITION_ROLES = frozenset(DEFINITION_ROLES)
 _GROUP_ROLES = frozenset(GROUP_ROLES)
 
@@ -404,6 +404,7 @@ _CONTENT = _dataclass(
         "kinds": _id_map(_TEXT_SET),
         "in_public_catalog": _id_map(_PLAIN),
         "starts_inactive": _id_map(_PLAIN),
+        "feature_starts_inactive": _id_map(_PLAIN),
         "repeatable": _id_map(_PLAIN),
         "slugs": _id_map(_PLAIN),
         "prototypes": _pairs(_ID, _ID),
@@ -658,6 +659,7 @@ _CONTENT = _dataclass(
         "scene_beings": _keyed(_PLAIN),
         "scenes": _id_map(_optional(_ID)),
         "editions": _id_map(_ID),
+        "scene_appearances": _id_map(_ID),
         "tellings": _id_map(
             _record(
                 {"scene": _ID, "viewpoint": _optional(_ID), "shared": _PLAIN, "titled": _PLAIN},
@@ -677,6 +679,16 @@ _CONTENT = _dataclass(
         "manuscript_contents": _id_map(_PLAIN),
         "manuscript_numbering": _id_map(_PLAIN),
         "manuscript_looks": _id_map(_PLAIN),
+        "manuscript_bylines": _id_map(
+            _list(
+                _record(
+                    {"entity": _optional(_ID), "name": _optional(_PLAIN)},
+                    name="Content.manuscript_bylines",
+                )
+            )
+        ),
+        "manuscript_slots": _id_map(_PLAIN),
+        "edition_numbers": _id_map(_PLAIN),
         "carrier_coverage": _id_map(
             _record(
                 {
@@ -1068,6 +1080,32 @@ def _read_v54(document: Document, files: Mapping[str, bytes]) -> Content:
 
 
 def _read_v55(document: Document, files: Mapping[str, bytes]) -> Content:
+    # Before format 56 an item that was also a feature had one value for both (the feature's).
+    return _read_v56({**document, "feature_starts_inactive": {}}, files)
+
+
+def _read_v56(document: Document, files: Mapping[str, bytes]) -> Content:
+    # Before format 57 no part had a byline (ADR 0564).
+    return _read_v57({**document, "manuscript_bylines": {}}, files)
+
+
+def _read_v57(document: Document, files: Mapping[str, bytes]) -> Content:
+    # Before format 58 every newspaper piece was a Column (ADR 0544).
+    return _read_v58({**document, "manuscript_slots": {}}, files)
+
+
+def _read_v58(document: Document, files: Mapping[str, bytes]) -> Content:
+    # Before format 59 no Edition had a number of its own (ADR 0545).
+    return _read_v59({**document, "edition_numbers": {}}, files)
+
+
+def _read_v59(document: Document, files: Mapping[str, bytes]) -> Content:
+    # Before format 60 a scene appearance always had a Session and no repository held one
+    # (ADR 0563).
+    return _read_v60({**document, "scene_appearances": {}}, files)
+
+
+def _read_v60(document: Document, files: Mapping[str, bytes]) -> Content:
     content: Content = _CONTENT.decode(document, dict(files))
     return content
 
@@ -1130,6 +1168,11 @@ READERS: dict[int, Callable[[Document, Mapping[str, bytes]], Content]] = {
     53: _read_v53,
     54: _read_v54,
     55: _read_v55,
+    56: _read_v56,
+    57: _read_v57,
+    58: _read_v58,
+    59: _read_v59,
+    60: _read_v60,
 }
 
 

@@ -3,6 +3,7 @@
 // search, then what has been shared with them.
 import { openMenu, pageState, regionState } from '@lorenzo/app-shell';
 import { client, fetchAllPages, unwrap } from './api';
+import { chooseArchive, importArchive, rememberImport } from './archive-import';
 import { outlineOf } from './composition';
 import { BRANDING_CSS_URL } from './config';
 import { importDocuments, readDocument, sortFiles } from './formats/import';
@@ -18,6 +19,7 @@ import {
   STARTS,
   shown,
   type Work,
+  workOf,
 } from './shelf-list';
 
 const ICONS: Record<string, string> = {
@@ -49,6 +51,11 @@ const KIND_WORDS: Record<string, string> = {
   carrier: 'Carrier',
   biography: 'Character biography',
 };
+
+/** Every Writing kind a work has, in words, for a reader who doesn't see the icon. */
+const kindWords = (w: Work) =>
+  [...new Set((w.kinds ?? [w.kind]).map((k) => KIND_WORDS[k]).filter(Boolean))].join(', ') ||
+  w.kind;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = '') {
   const node = document.createElement(tag);
@@ -220,7 +227,15 @@ export async function shelf(host: HTMLElement, tenant: string) {
           doc.notes.map((note) => `${readable[i]?.name ?? 'a file'}: ${note}`),
         );
         const folder = readable[0]?.webkitRelativePath.split('/')[0];
-        const done = await importDocuments(tenant, docs, folder || 'Imported writing');
+        // Each file by its path under the folder chosen, which nests its Chapters (ADR 0565).
+        const files = docs.map((doc, i) => ({
+          path:
+            readable[i]?.webkitRelativePath.split('/').slice(1).join('/') ||
+            readable[i]?.name ||
+            '',
+          doc,
+        }));
+        const done = await importDocuments(tenant, files, folder || 'Imported writing');
         const link = el('a', done.chapters === 1 ? `Open “${done.name}”` : `Open “${done.name}”`);
         link.href = address(tenant, done.entry);
         status.replaceChildren(
@@ -228,7 +243,7 @@ export async function shelf(host: HTMLElement, tenant: string) {
             done.links ? `, with ${done.links} [[links]] to review` : ''
           }${skipped.length ? `; left out: ${skipped.join(', ')}` : ''}${
             notes.length ? `; ${notes.join('; ')}` : ''
-          }. `,
+          }${done.dropped.length ? `; front matter keys left out: ${done.dropped.join(', ')}` : ''}. `,
           link,
         );
       } catch (error) {
@@ -238,6 +253,21 @@ export async function shelf(host: HTMLElement, tenant: string) {
       }
     })();
   });
+  // A Writing archive comes back in as a new copy, and its page opens (ADR 0565).
+  const bringBack = async () => {
+    const file = await chooseArchive();
+    if (!file) return;
+    for (const control of controls) control.disabled = true;
+    status.textContent = `Importing “${file.name}”…`;
+    try {
+      const made = await importArchive(tenant, file);
+      rememberImport(made);
+      location.assign(address(tenant, made.open_id));
+    } catch (error) {
+      status.textContent = message(error);
+      for (const control of controls) control.disabled = false;
+    }
+  };
   more.addEventListener('click', () =>
     openMenu(
       more,
@@ -248,6 +278,7 @@ export async function shelf(host: HTMLElement, tenant: string) {
         })),
         { label: 'Import Markdown or Word files', run: () => pick(false) },
         { label: 'Import a folder of Markdown or Word files', run: () => pick(true) },
+        { label: 'Import a Writing archive (.zip)', run: () => void bringBack() },
       ],
       { label: 'Start something else', sprite: `${BRANDING_CSS_URL}/icons.svg` },
     ),
@@ -317,14 +348,7 @@ export async function shelf(host: HTMLElement, tenant: string) {
   );
 
   const works: Work[] = [
-    ...entities
-      .filter((e) => !placed.has(e.id))
-      .map((e) => ({
-        id: e.id,
-        name: e.name,
-        kind: e.kinds[0] ?? 'scene',
-        edited: e.updated_at,
-      })),
+    ...entities.filter((e) => !placed.has(e.id)).map(workOf),
     ...biographies.map((b) => ({ id: b.id, name: b.name, kind: 'biography' })),
   ];
 
@@ -391,7 +415,7 @@ export async function shelf(host: HTMLElement, tenant: string) {
         const link = el('a', w.name, 'shelf-name');
         link.href = address(tenant, w.id);
         item.append(svg(ICONS[w.kind] ?? 'kind-chapter'), link);
-        item.append(el('span', ` ${KIND_WORDS[w.kind] ?? w.kind}`, 'visually-hidden'));
+        item.append(el('span', ` ${kindWords(w)}`, 'visually-hidden'));
         const n = words.get(w.id);
         if (n !== undefined)
           item.append(el('span', ` ${fmt(n)} ${n === 1 ? 'word' : 'words'}`, 'shelf-meta'));

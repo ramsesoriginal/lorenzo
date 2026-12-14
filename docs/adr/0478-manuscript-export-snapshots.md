@@ -77,3 +77,7 @@ structure and assets; PDF uses the renderer and fonts authors already see. Brows
 and page settings vary by platform, so the UI names the actual operation. Automatic PDF file
 delivery, advanced layout, other formats, cross-document headings/footnotes and an importer remain
 outside this slice, consistently with RFC 0047's deferred publishing features.
+
+## Addendum (2026-12-14): the archive comes back in
+
+[ADR 0565](0565-a-writing-archive-comes-back-in.md) adds the importer this ADR left out: the API reads a `lorenzo-writing/1` archive back in as a new work, or as a new Edition of a Book. To make the round trip whole, the snapshot gains the work's look and, for an Edition, its Book's name, and an Author's export keeps the ids of a telling's Scene and viewpoint when the Author can read them. A reviewer's export still leaves them out. The archive's README no longer says that no importer is provided.

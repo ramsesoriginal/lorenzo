@@ -23,6 +23,7 @@ import { libraryName } from './names';
 import { notes } from './notes';
 import { periodControl } from './periods';
 import { start } from './sign-in';
+import { tellingsPanel } from './tellings';
 
 const href = (tenant: string, id: string, slug?: string | null) =>
   `/scene/?${new URLSearchParams({ tenant, ...(slug ? { slug } : { id }) })}`;
@@ -257,6 +258,7 @@ export async function mountScene() {
           grid.append(
             await referencePanel(tenant, 'scenes', id, scene.can_manage, refresh),
             await notes(tenant, id, () => void refresh(), 'scene'),
+            await tellingsPanel(tenant, id),
           );
           // The parts of a Scene are cards in two columns where there is room (screen 21).
           for (const [index, node] of [...grid.children].entries())

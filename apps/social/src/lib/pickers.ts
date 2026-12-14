@@ -54,7 +54,7 @@ export function entryPicker(
     try {
       const rows = (
         await (options.find ?? ((t, q) => findEntries(t, q, options.kind)))(tenant, text)
-      ).filter((row) => row.id !== options.exclude?.() && !row.kinds.includes('relationship'));
+      ).filter((row) => row.id !== options.exclude?.());
       if (mine !== latest) return;
       found = rows;
       // A list box starts with nothing selected, but a one-row select picks its first option

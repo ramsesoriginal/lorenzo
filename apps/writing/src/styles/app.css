@@ -588,6 +588,69 @@
   margin: 0 0 var(--space-5);
 }
 
+/* Who wrote the part, in the world (ADR 0564): a quiet chip in the meta line that opens the
+   Byline menu, "by Orlea Vint" or "Add a byline". */
+.byline-chip,
+.slot-chip {
+  min-block-size: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+
+.byline-chip[data-empty="true"] {
+  color: var(--text-tertiary);
+}
+
+.byline-chip:hover,
+.slot-chip:hover {
+  color: var(--text-primary);
+}
+
+/* In Read and print, a line under the part's title; an entry's name opens its card. Plain and
+   Scroll set it in italic, in the meta type; Book and Tome in small capitals, centred. */
+.read-byline {
+  margin: calc(var(--space-2) * -1) 0 var(--space-4);
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  font-style: italic;
+}
+
+.byline-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+
+.work[data-mode="read"]:is([data-look="book"], [data-look="tome"]) .read-byline {
+  font-style: normal;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.06em;
+  text-align: center;
+}
+
+/* What an entry wrote, on its card. */
+.entry-dialog-wrote h3 {
+  margin: var(--space-2) 0 0;
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+}
+
+.entry-dialog-wrote ul {
+  max-height: 10rem;
+  overflow: auto;
+}
+
 .work-title:focus {
   outline: none;
 }
@@ -658,6 +721,21 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* An issue's number under its name in the rail's top row (ADR 0545). */
+.rail-names {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding-block: var(--space-1);
+}
+
+.rail-issue {
+  color: var(--text-tertiary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-micro);
 }
 
 .rail-row .w {
@@ -861,11 +939,6 @@
 /* On the page the paragraph being written shows its caret, not a box. */
 .work-text .ls-semilive-blocks .ls-block:not(.ls-block-open):hover {
   background: transparent;
-}
-
-.ls-semilive-blocks .ls-block[data-selected] {
-  background: var(--fill-soft);
-  outline: 2px solid var(--border-subtle);
 }
 
 .ls-semilive-field {
@@ -1569,6 +1642,12 @@ details.card > summary {
     display: none;
   }
 
+  /* The rail is not printed, so the page takes the whole width: left in the rail's column, a
+     Tome page, sized by its container, would print nothing. */
+  .work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .work-body,
   .work-body .ls-content {
     color: var(--brand-ink);
@@ -1581,6 +1660,10 @@ details.card > summary {
 
   .work-body .ls-content :is(h2, h3) {
     break-after: avoid-page;
+  }
+
+  .read-byline .byline-name {
+    text-decoration: none;
   }
 }
 
@@ -1656,7 +1739,12 @@ details.card > summary {
 
 .work[data-mode="read"]:is([data-look="book"], [data-look="tome"])
   :where(article.ls-content)
-  > :is(section:first-child, h2 + section)
+  > :is(
+    section:first-child,
+    h2 + section,
+    .read-byline:first-child + section,
+    h2 + .read-byline + section
+  )
   > p:first-of-type::first-letter {
   float: left;
   margin: 0.08em 0.08em 0 0;
@@ -1730,6 +1818,175 @@ details.card > summary {
   color: var(--look-quiet);
 }
 
+/* Newspaper (ADR 0544): an Edition's pieces side by side on a three-column page, each in its slot,
+   in outline order. Write keeps its own measure; the page is Read's and print's. */
+.work[data-look="newspaper"] {
+  --font-document: var(--font-display);
+}
+
+.work[data-mode="read"][data-look="newspaper"] {
+  --measure: 67.5rem;
+  --look-paper: color-mix(in srgb, var(--surface-warm) 35%, var(--surface-canvas));
+  --look-ink: var(--text-primary);
+  --look-quiet: var(--text-secondary);
+  --look-rule: var(--border-strong);
+}
+
+.work[data-mode="read"][data-look="newspaper"] .work-main {
+  container: reading / inline-size;
+}
+
+.work[data-mode="read"][data-look="newspaper"] .work-body {
+  background: var(--look-paper);
+  color: var(--look-ink);
+}
+
+.work[data-mode="read"][data-look="newspaper"] :is(.read-tools, .read-notes, .caption) {
+  color: var(--look-quiet);
+}
+
+/* An issue's dateline (ADR 0545): its number and date under its name, in the interface type, in
+   small capitals. Newspaper sets it between the masthead's double rule and a single one; Book on
+   the title page, under the name. */
+.read-dateline {
+  margin: calc(var(--space-2) * -1) 0 var(--space-4);
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-meta);
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.06em;
+}
+
+.work[data-mode="read"]:is([data-look="book"], [data-look="tome"], [data-look="newspaper"])
+  .read-dateline {
+  color: var(--look-quiet);
+  text-align: center;
+}
+
+.work[data-mode="read"][data-look="newspaper"] .work-body > h1:has(+ .read-dateline) {
+  margin-bottom: 0;
+}
+
+.work[data-mode="read"][data-look="newspaper"] .read-dateline {
+  margin: 0 0 var(--space-4);
+  padding-block: var(--space-1);
+  border-bottom: 1px solid var(--look-ink);
+  color: var(--look-ink);
+}
+
+.work[data-mode="read"][data-look="book"] .work-body > h1:has(+ .read-dateline) {
+  min-height: 0;
+  margin-top: 20vh;
+  margin-bottom: var(--space-3);
+}
+
+.work[data-mode="read"][data-look="book"] .read-dateline {
+  margin-bottom: max(var(--space-7), 20vh);
+}
+
+/* The masthead: the issue's name, centred over a double rule. */
+.work[data-mode="read"][data-look="newspaper"] .work-body > h1 {
+  margin-bottom: var(--space-4);
+  padding-bottom: var(--space-2);
+  border-bottom: 3px double var(--look-ink);
+  font-size: clamp(2rem, 6cqi, 3.2rem);
+  letter-spacing: 0.04em;
+  line-height: 1;
+  text-align: center;
+}
+
+.np {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-5) 1.5rem;
+  align-items: start;
+  overflow: hidden;
+}
+
+.np > .piece {
+  position: relative;
+  min-width: 0;
+  column-gap: 1.5rem;
+  column-rule: 1px solid var(--look-rule);
+}
+
+/* A rule between the columns of the page. */
+.np > .piece::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: -0.75rem;
+  border-left: 1px solid var(--look-rule);
+}
+
+.np > .piece > :is(h2, .read-byline) {
+  column-span: all;
+}
+
+.np > .piece > h2 {
+  margin: 0 0 var(--space-1);
+  font-size: 1.5rem;
+  line-height: 1.15;
+  text-align: left;
+}
+
+.np > .piece > h2[data-depth]:not([data-depth="1"]) {
+  font-size: 1.15rem;
+}
+
+.np > .piece :is(figure, blockquote, img, .in-world) {
+  break-inside: avoid;
+}
+
+.np > .piece[data-slot="lead"] {
+  grid-column: span 2;
+  column-count: 2;
+}
+
+.np > .piece[data-slot="lead"] > h2:first-child {
+  font-size: 2.2rem;
+}
+
+.np > .piece[data-slot="full"] {
+  grid-column: 1 / -1;
+  column-count: 3;
+}
+
+.np > .piece[data-slot="box"] {
+  padding: var(--space-3);
+  border: 1px solid var(--look-ink);
+}
+
+/* Bylines: small capitals, set left, above the piece's first line. */
+.work[data-mode="read"][data-look="newspaper"] .read-byline {
+  margin: 0 0 var(--space-2);
+  font-style: normal;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.06em;
+  text-align: left;
+}
+
+@container reading (max-width: 45rem) {
+  .np {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .np > .piece[data-slot="full"] {
+    column-count: 2;
+  }
+}
+
+@container reading (max-width: 30rem) {
+  .np {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .np > .piece[data-slot] {
+    grid-column: 1;
+    column-count: 1;
+  }
+}
+
 @media print {
   .work[data-mode="read"]:is([data-look="book"], [data-look="tome"], [data-look="scroll"])
     .work-body {
@@ -1750,7 +2007,54 @@ details.card > summary {
     break-after: page;
   }
 
+  /* With a dateline, the title page ends after it. */
+  .work[data-look="book"] .work-body > h1:has(+ .read-dateline) {
+    min-height: 0;
+    margin-top: 40vh;
+    break-after: auto;
+  }
+
+  .work[data-look="book"] .read-dateline {
+    break-after: page;
+  }
+
   .work[data-look="scroll"] .work-body .ls-content > h2:not(:first-child) {
+    break-before: auto;
+  }
+  .work[data-mode="read"][data-look="newspaper"] .work-body {
+    print-color-adjust: exact;
+  }
+
+  .work[data-mode="read"][data-look="newspaper"] .work-body .ls-content {
+    background: transparent;
+    color: inherit;
+  }
+
+  /* The printed page has the three columns, whatever the width of the screen. */
+  .work[data-mode="read"] .np {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .work[data-mode="read"] .np > .piece {
+    break-inside: avoid;
+  }
+
+  .work[data-mode="read"] .np > .piece[data-slot="lead"] {
+    grid-column: span 2;
+    column-count: 2;
+  }
+
+  .work[data-mode="read"] .np > .piece[data-slot="full"] {
+    grid-column: 1 / -1;
+    column-count: 3;
+  }
+
+  .work[data-mode="read"] .np > .piece:is([data-slot="column"], [data-slot="box"]) {
+    grid-column: auto;
+    column-count: 1;
+  }
+
+  .work .np > .piece > h2 {
     break-before: auto;
   }
 }
@@ -1875,6 +2179,27 @@ details.card > summary {
 .look-preview[data-look="scroll"] .look-title {
   width: 30%;
   justify-self: center;
+}
+
+.look-preview[data-look="newspaper"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: color-mix(in srgb, var(--surface-warm) 35%, var(--surface-canvas));
+}
+
+.look-preview[data-look="newspaper"] :is(.look-title, .look-rule) {
+  grid-column: 1 / -1;
+  justify-self: center;
+}
+
+.look-preview[data-look="newspaper"] .look-rule {
+  visibility: visible;
+  width: 100%;
+  height: 1px;
+}
+
+.look-preview[data-look="newspaper"] > .look-line {
+  height: 1.6rem;
+  background: repeating-linear-gradient(var(--text-secondary) 0 2px, transparent 2px 5px);
 }
 
 /* Home: one centred column (the prototype's shelf). */
@@ -2284,4 +2609,21 @@ article.ls-content .in-world-notes {
   article.ls-content :is(.notice, .in-world, .pull-quote, .epigraph) {
     break-inside: avoid;
   }
+}
+
+/* The issue's date in its settings: the date in words, and the button that changes it. */
+.settings-date {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* What a new issue shares and copies, said once where its date is asked for (ADR 0545). */
+.settings-arrival {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--border-strong);
+  background: var(--surface-muted);
+  font-size: var(--fs-meta);
 }

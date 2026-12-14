@@ -1,20 +1,24 @@
 import { createLorenzoClient } from '@lorenzo/api-client';
 import { getAccessToken } from './auth';
 import { API_BASE_URL } from './config';
-import { forgetReads } from './shared-read';
+import { forgetReads, wrote } from './shared-read';
 
 export { fetchAllPages, LorenzoApiError, unwrap } from '@lorenzo/api-client';
 export const client = createLorenzoClient({
   baseUrl: API_BASE_URL,
   getAccessToken,
-  // A write forgets the reads kept for the page, before it is sent and once it is answered.
+  // A write makes the reads kept for the page stale, and forgets what it names, before it is sent
+  // and once it is answered (ADR 0556).
   fetch: async (input) => {
     const write = input instanceof Request && input.method !== 'GET' && input.method !== 'HEAD';
-    if (write) forgetReads();
+    if (write) wrote(input.url);
     try {
-      return await fetch(input, { cache: 'no-store' });
+      const response = await fetch(input, { cache: 'no-store' });
+      // Refused: what is kept may hold what this viewer may no longer read.
+      if ([401, 403].includes(response.status) || (write && response.status === 404)) forgetReads();
+      return response;
     } finally {
-      if (write) forgetReads();
+      if (write) wrote(input.url);
     }
   },
 });

@@ -28,7 +28,7 @@ from lorenzo_api.dependencies import (
 )
 from lorenzo_api.entity_access import prototype_descendants_cte
 from lorenzo_api.entity_parents import replace_parents
-from lorenzo_api.entry_visibility import unhidden, visible_entry_clause
+from lorenzo_api.entry_visibility import require_visible_entry, unhidden, visible_entry_clause
 from lorenzo_api.etag import check_if_match, etag_for
 from lorenzo_api.exceptions import (
     ClientIdUnavailableError,
@@ -233,6 +233,12 @@ async def list_items(
         .where(VItem.tenant_id == tenant_id)
         .options(*_ITEM_OPTIONS)
         .where(await unhidden(session, tenant_id, VItem.entity_id))
+        .where(
+            visible_entry_clause(
+                await resolve_information_visibility(session, user_id=user.id, tenant_id=tenant_id),
+                VItem.entity_id,
+            )
+        )
         .order_by(Entity.name, VItem.entity_id)
     )
     if not await _is_member(session, tenant_id=tenant_id, user=user):
@@ -302,6 +308,8 @@ async def get_item(
     """Any tenant participant reads a catalog item, public or not (ADR
     0116); its information stays filtered to what they may see."""
     await require_tenant_participant(session, tenant_id=tenant_id, user=user)
+    # An entry whose audience leaves the caller out is not found, as on every other entry read.
+    await require_visible_entry(session, entity_id=entity_id, tenant_id=tenant_id, user_id=user.id)
     view = await _get_v_item_or_404(tenant_id, entity_id, session)
     return await _item_read(view, request, response, session, user)
 

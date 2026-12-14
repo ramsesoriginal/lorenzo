@@ -5,16 +5,12 @@ import { outlineOf } from './composition';
 
 type Entry = Awaited<ReturnType<typeof outlineOf>>;
 
-/** The entry at the top of the work `id` is part of, and the way down to `id`. */
+/** The entry at the top of the work `id` is part of, and the way down to `id`: the entry says
+ * its way up, and the entries on it are read together (ADR 0556). */
 export async function pathToTop(tenant: string, id: string): Promise<Entry[]> {
-  const chain: Entry[] = [];
-  let next: string | null | undefined = id;
-  for (let depth = 0; next && depth < 24; depth++) {
-    const entry: Entry = await outlineOf(tenant, next);
-    chain.unshift(entry);
-    next = entry.parent_id;
-  }
-  return chain;
+  const entry = await outlineOf(tenant, id);
+  const above = await Promise.all(entry.path.map((step) => outlineOf(tenant, step.id)));
+  return [...above, entry];
 }
 
 export const hasOutline = (entry: Entry) =>

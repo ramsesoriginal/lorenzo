@@ -6,6 +6,13 @@ import type { bindShell, MenuItem, PaletteCommand } from '@lorenzo/app-shell';
 import { openMenu } from '@lorenzo/app-shell';
 import type { DraftPayload } from '@lorenzo/information-editor';
 import { LorenzoApiError } from './api';
+import {
+  chooseArchive,
+  importArchive,
+  rememberImport,
+  showImportDetails,
+  takeImport,
+} from './archive-import';
 import { askTitle, splitAfterCaret, undoSplit } from './blocks';
 import { deleteWork, namedTogether, renameEntry, whatDeleteTakes } from './book';
 import { CHAPTER_DRAG, compositionScreen, outlineOf, writingAddress } from './composition';
@@ -24,6 +31,7 @@ import { reviewAddress } from './review';
 import { settingsPlace } from './settings-place';
 import { choiceOf, openShare, readWorkShare, restoreReaders, type WorkShare } from './share';
 import { readersInWords } from './share-words';
+import { freshly, instantly, onRefreshed } from './shared-read';
 import { rememberWork, takeFresh } from './shelf-list';
 import { readWorkTexts, type TextChange, writeTexts } from './work-texts';
 
@@ -47,6 +55,9 @@ export type Mounted = {
   focusMode(): void;
   /** Show the source, or formatted again (Ctrl+/). */
   source(): void;
+  /** Whether the writer is writing in it now: typing not saved yet, or the caret in a text. A
+   * part is not drawn again under them (ADR 0556). */
+  busy?(): boolean;
   /** Draw History and compare for the part into `host` (RFC 0058 M13); `leave` closes it. */
   history(host: HTMLElement, leave: () => void): Promise<void>;
   /** The part's texts as they are on the page now, unsaved typing included. */
@@ -61,6 +72,8 @@ export type { DraftPayload };
 export type PageHooks = {
   /** Read the outline and the part again, in place, then put focus at `place`. */
   refresh(place?: FocusPlace | null): Promise<void>;
+  /** The part's outline changed and the part shows it already: the rail reads it again. */
+  outlined(): void;
   /** Open another part of the work. */
   open(id: string): void;
   /** Say that a change was made on the server, with Undo when it can be taken back (ADR 0540). */
@@ -376,6 +389,7 @@ export async function workPage(
         shell?.toast({ kind: 'error', title: text });
       },
       settings: (section) => void openSettings(section),
+      ...(book ? { importEdition: () => void importEdition() } : {}),
       hide: () => toggleRail(false),
       made: async (id) => {
         await loadRail();
@@ -573,6 +587,13 @@ export async function workPage(
       body.removeAttribute('aria-busy');
     }
   };
+  // Details asked for while a part is drawn is the next part's: it is opened, or closed, once that
+  // part is on the page. A part drawn again keeps Details as it was (writing.ts).
+  let detailsAsked = false;
+  const details = () => {
+    if (mounted) mounted.details();
+    else detailsAsked = !detailsAsked;
+  };
   const drawPart = async () => {
     // The part shown stays, inert, until the next one is drawn over it: the page never goes blank
     // while the next part is read.
@@ -583,12 +604,16 @@ export async function workPage(
     } finally {
       previous?.destroy();
     }
+    // Read and the places have no Details.
+    if (detailsAsked && mounted) (mounted as Mounted).details();
+    detailsAsked = false;
   };
   const drawNext = async () => {
     drawHead();
     rail?.current(node);
     const hooks: PageHooks = {
       refresh: (focus) => refresh(focus),
+      outlined: () => void loadRail().catch(() => {}),
       open: (id) => void open(id),
       done: (title, undo, focus) => done(title, undo, focus),
       step: (step) => record(step),
@@ -637,6 +662,7 @@ export async function workPage(
         // Another Edition is a work of its own, on a page of its own.
         open: (id) => location.assign(pageAddress(tenant, id, 'write')),
         top: () => void open(work.id, { place: 'settings', focus: { kind: 'title' } }),
+        done: (title, undo) => done(title, undo),
       });
       return;
     }
@@ -654,10 +680,23 @@ export async function workPage(
   };
 
   /** Read the outline and the part again, in place, and put focus at `focus`. */
-  const refresh = (focus: FocusPlace | null = keeper.current()) =>
-    keeper.around(async () => {
+  const refresh = (focus: FocusPlace | null = keeper.current()) => {
+    freshly();
+    return keeper.around(async () => {
       await Promise.all([loadRail(), draw()]);
     }, focus);
+  };
+  // A part opened again is drawn from what was read before, at once, and each read is made again
+  // behind it: when one answers otherwise, the part is drawn again, unless the writer is writing
+  // in it, or something is open over it (ADR 0556).
+  let again: ReturnType<typeof setTimeout> | undefined;
+  onRefreshed(() => {
+    clearTimeout(again);
+    again = setTimeout(() => {
+      if (!mounted || mounted.busy?.() || over || place) return;
+      void refresh().catch(() => {});
+    }, 120);
+  });
 
   // One history for the page's lifetime, typing and structure in the order they happened (ADR 0540).
   const steps = pageHistory();
@@ -790,6 +829,16 @@ export async function workPage(
         keywords: ['look', 'style', 'book', 'tome', 'scroll', 'theme', 'appearance'],
         run: () => void chooseLook(),
       },
+      ...(book
+        ? [
+            {
+              id: 'writing.import-edition',
+              name: 'Import an Edition',
+              keywords: ['import', 'archive', 'zip', 'edition', 'issue'],
+              run: () => void importEdition(),
+            },
+          ]
+        : []),
       {
         id: 'writing.print',
         name: 'Print',
@@ -866,6 +915,8 @@ export async function workPage(
     )
       history.pushState({ node, mode, place }, '', address() + hash);
     const focus = how.focus === 'page' || how.focus === undefined ? null : how.focus;
+    // Saved first, then drawn from what is kept (ADR 0556).
+    instantly();
     await keeper.around(async () => {
       await draw();
       if (was.node !== node && !wide.matches && railOpen) toggleRail(false, false);
@@ -1139,13 +1190,17 @@ export async function workPage(
 
   // The work's look, chosen in the Look sheet (ADR 0553), with Undo.
   const chooseLook = async () => {
-    const chosen = await askLook(book?.name ?? work.name, look);
+    const chosen = await askLook(book?.name ?? work.name, look, work.kind === 'edition');
     if (!chosen) return;
     const was = look;
     const apply = async (next: Look) => {
+      const before = look;
       look = await setLook(tenant, work.id, next);
       work.look = look;
       frame.dataset.look = look;
+      // The Newspaper look sets the pieces on a grid of their own: Read is drawn again for it.
+      if (mode === 'read' && (look === 'newspaper') !== (before === 'newspaper'))
+        await open(node, { mode: 'read', focus: null });
     };
     try {
       await apply(chosen);
@@ -1185,7 +1240,7 @@ export async function workPage(
               label: 'Details',
               icon: 'layout-inspect',
               keys: `${mod()} Alt I`,
-              run: () => mounted?.details(),
+              run: details,
             },
           ]
         : []),
@@ -1225,6 +1280,9 @@ export async function workPage(
         run: () => void share(),
       },
       ...part.work,
+      ...(book
+        ? [{ label: 'Import an Edition…', icon: 'upload', run: () => void importEdition() }]
+        : []),
       ...(work.kind === 'edition'
         ? [{ label: 'Review and reviewers', href: reviewAddress(tenant, work.id) }]
         : []),
@@ -1243,6 +1301,24 @@ export async function workPage(
     ];
     openMenu(more, items, { label: 'More for this work', sprite: SPRITE });
   });
+
+  // An Edition's Writing archive comes in as this Book's newest Edition, which opens (ADR 0565).
+  const importEdition = async () => {
+    if (!book) return;
+    const file = await chooseArchive();
+    if (!file) return;
+    try {
+      await mounted?.leave();
+      say(`Importing “${file.name}”…`);
+      const made = await importArchive(tenant, file, book.id);
+      rememberImport(made);
+      location.assign(writingAddress(tenant, made.open_id));
+    } catch (error) {
+      const text = error instanceof Error ? error.message : 'The archive could not be imported.';
+      say(text);
+      shell?.toast({ kind: 'error', title: text });
+    }
+  };
 
   // The work's name in the head renames it, where the rail does not show it (ADR 0536): a book
   // renames the Book and, while they share it, its Edition.
@@ -1340,7 +1416,7 @@ export async function workPage(
       toggleRail();
     } else if (event.altKey && (key === 'i' || event.code === 'KeyI')) {
       event.preventDefault();
-      mounted?.details();
+      details();
     } else if (event.shiftKey && key === 'f') {
       event.preventDefault();
       toggleFocus();
@@ -1414,6 +1490,23 @@ export async function workPage(
   // A work just made on the shelf opens with the caret in its first text, ready to type (Q1).
   // (Drawn by draw(), which the compiler cannot see from here.)
   const part = mounted as Mounted | null;
+  // A work an import just made says what was made, with Details for what was left out (ADR 0565).
+  const imported = takeImport(options.entry);
+  if (imported) {
+    say(imported.title);
+    shell?.toast({
+      kind: 'ok',
+      title: imported.title,
+      ...(imported.details.length
+        ? {
+            action: {
+              label: 'Details',
+              run: () => showImportDetails(imported.title, imported.details),
+            },
+          }
+        : {}),
+    });
+  }
   const first = takeFresh(options.entry) && mode === 'write' ? part?.texts()[0] : undefined;
   if (first) part?.select(first.payload, 0, 0);
   else if (!(location.hash && show(location.hash)) && !describeFocus(document.activeElement))

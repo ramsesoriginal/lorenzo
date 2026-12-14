@@ -620,7 +620,10 @@ test('a Book has nested Chapters, mixed reading order and independent Editions',
     await rowMenu(page, 'Journeys', 'Editions…');
     await page.getByLabel('Name of the new edition').fill('Revised edition');
     await page.getByRole('button', { name: 'Make another edition', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Revised edition', exact: true })).toBeVisible();
+    // The Edition is copied on the server, then opened: a first draw.
+    await expect(page.getByRole('heading', { name: 'Revised edition', exact: true })).toBeVisible({
+      timeout: 15000,
+    });
     await railRow(page, 'Departure').click();
     await expect(manuscript).toHaveValue('The boat left.');
     await manuscript.fill('The boat waited.');
@@ -1014,6 +1017,8 @@ test('split saved prose between sections and make its second part a Chapter', as
     await dialog.getByLabel('Title').fill('A new beginning');
     await dialog.getByRole('button', { name: 'Make a Chapter' }).click();
     await expect(railRow(page, 'A new beginning')).toBeVisible();
+    // The rail can show it before the part is drawn again, inert until then.
+    await expect(page.locator('.work-body[aria-busy]')).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
     expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
       [],
@@ -3290,6 +3295,86 @@ test('the Live layout shows paragraphs formatted and opens the one clicked to wr
   }
 });
 
+test('words selected on the page, in one paragraph or across several, are typed over and deleted as one (ADR 0554)', async ({
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const { page, context } = await world(browser);
+  try {
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill(
+      'The ferryman knew every crossing, and none of them twice.\n\nHe rowed with **both** hands, slowly.\n\nThe far bank waited.\n\nNobody came.',
+    );
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await more(page, 'Show the source');
+    const blocks = page.locator('.ls-semilive-blocks > .ls-block');
+    await expect(blocks).toHaveCount(4);
+    const drag = async (from: Locator, fromWords: string, to: Locator, toWords: string) => {
+      const box = async (where: Locator, words: string) =>
+        where.evaluate((el, w) => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+            const at = t.textContent?.indexOf(w) ?? -1;
+            if (at < 0) continue;
+            const r = document.createRange();
+            r.setStart(t, at);
+            r.setEnd(t, at + 1);
+            const b = r.getBoundingClientRect();
+            return { x: b.left + 1, y: b.top + b.height / 2 };
+          }
+          throw new Error(w);
+        }, words);
+      const a = await box(from, fromWords);
+      const z = await box(to, toWords);
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      await page.mouse.move((a.x + z.x) / 2, (a.y + z.y) / 2, { steps: 4 });
+      await page.mouse.move(z.x, z.y, { steps: 4 });
+      await page.mouse.up();
+    };
+    const source = page.locator('textarea.editor-content').first();
+    // From the middle of one paragraph to the middle of the next, none of them open: Backspace
+    // takes all of it, the bold's markup too, and typing goes on where it was.
+    await drag(blocks.nth(0), 'every', blocks.nth(1), 'hands');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('X');
+    await expect(source).toHaveValue(
+      'The ferryman knew Xhands, slowly.\n\nThe far bank waited.\n\nNobody came.',
+    );
+    // From the paragraph being written on into the next one.
+    await drag(page.locator('.ls-block-open'), 'X', blocks.nth(1), 'bank');
+    // Focus stays in the text, on the paragraph that was open, so the keys reach it.
+    await expect(blocks.nth(0)).toBeFocused();
+    await page.keyboard.type('Y');
+    await expect(source).toHaveValue('The ferryman knew Ybank waited.\n\nNobody came.');
+    // Undo takes back one edit at a time.
+    await page.keyboard.press('Control+z');
+    await expect(source).toHaveValue(
+      'The ferryman knew Xhands, slowly.\n\nThe far bank waited.\n\nNobody came.',
+    );
+    // A word in a paragraph not open: a double click opens it with the word selected.
+    await page.keyboard.press('Escape');
+    await blocks
+      .nth(2)
+      .getByText('Nobody came.')
+      .dblclick({ position: { x: 5, y: 5 } });
+    await page.keyboard.type('Everybody');
+    await expect(source).toHaveValue(
+      'The ferryman knew Xhands, slowly.\n\nThe far bank waited.\n\nEverybody came.',
+    );
+    // Words dragged over in one paragraph not open: typing replaces just them.
+    await page.keyboard.press('Escape');
+    await drag(blocks.nth(1), 'far', blocks.nth(1), 'waited');
+    await page.keyboard.type('near bank ');
+    await expect(source).toHaveValue(
+      'The ferryman knew Xhands, slowly.\n\nThe near bank waited.\n\nEverybody came.',
+    );
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+  } finally {
+    await context.close();
+  }
+});
+
 test('the paragraph being written stays formatted, its markup only at the caret, and every byte kept', async ({
   browser,
 }) => {
@@ -4524,7 +4609,74 @@ async function dragOnto(
 const railNames = (page: Page, level: number) =>
   page.locator(`.rail-item[aria-level="${level}"] > .rail-row .t`);
 
-test('the Scenes placed in a Chapter are rearranged in its text: by keys, by their menu and dragged', async ({
+test('a part opened before shows at once, and as the server has it once read again (ADR 0556)', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { page, context, tenant, api } = await world(browser);
+  try {
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'book', 'Kept book');
+    await addChapter(page, 'One');
+    await page.getByRole('textbox', { name: 'Manuscript', exact: true }).fill('One words.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    const one = new URL(page.url()).searchParams.get('entry') as string;
+    await addChapter(page, 'Two');
+    const title = (name: string) => page.getByRole('heading', { level: 1, name, exact: true });
+    // Read once more after the typing, which forgets what One's text was.
+    await railRow(page, 'One').click();
+    await expect(page.getByText('One words.').first()).toBeVisible({ timeout: 15000 });
+    await railRow(page, 'Two').click();
+    await expect(title('Two')).toBeVisible({ timeout: 15000 });
+    // Past the moment within which a read asked again shares the answer, and is not read again.
+    await page.waitForTimeout(2100);
+
+    // Changed elsewhere meanwhile, and every read of the API held: One shows at once, as it was.
+    const path = { tenant_id: tenant.id };
+    const entity = await ok(
+      api.GET('/tenants/{tenant_id}/entities/{entity_id}', {
+        params: { path: { ...path, entity_id: one } },
+      }),
+    );
+    const info = entity.information.find((i) => i.type === 'manuscript')?.id as string;
+    const editor = await ok(
+      api.GET('/tenants/{tenant_id}/information/{information_id}/editor', {
+        params: { path: { ...path, information_id: info } },
+      }),
+    );
+    const payload = editor.payloads[0] as { id: string; updated_at: string; locale?: string };
+    await ok(
+      api.PATCH('/tenants/{tenant_id}/payloads/{payload_id}', {
+        params: {
+          path: { ...path, payload_id: payload.id },
+          header: { 'if-match': `W/"${payload.updated_at}"` },
+        },
+        body: { content: 'One words, changed.', locale: payload.locale ?? 'en-US' },
+      }),
+    );
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route('**/tenants/**', async (route) => {
+      if (route.request().method() === 'GET') await held;
+      await route.continue();
+    });
+    await railRow(page, 'One').click();
+    await expect(title('One')).toBeVisible({ timeout: 1000 });
+    await expect(page.getByText('One words.', { exact: true }).first()).toBeVisible({
+      timeout: 1000,
+    });
+    // Read again behind it, it is drawn as the server has it.
+    answer();
+    await expect(page.getByText('One words, changed.').first()).toBeVisible({ timeout: 15000 });
+    await page.unroute('**/tenants/**');
+  } finally {
+    await context.close();
+  }
+});
+
+test('the Scenes placed in a Chapter are rearranged in its text, at once: by keys, by their menu and dragged', async ({
   browser,
 }) => {
   test.setTimeout(150000);
@@ -4579,9 +4731,17 @@ test('the Scenes placed in a Chapter are rearranged in its text: by keys, by the
     await page.getByRole('menuitem', { name: /^Move up/ }).click();
     await order(['Noon', 'Dusk', 'Dawn'], 'Moved “Dusk” up');
 
-    // Dragged, before another: in a window where the toasts are below the text.
+    // Dragged, before another: in a window where the toasts are below the text, once each Scene
+    // drawn again shows its text, and scrolled so that both are in it.
     await page.setViewportSize({ width: 1280, height: 1400 });
-    await dragGrip(page, grip('Dawn'), page.getByRole('group', { name: 'Scene “Noon”' }), 'top');
+    for (const name of ['Noon', 'Dusk', 'Dawn'])
+      await expect(page.getByRole('textbox', { name: `Scene “${name}”`, exact: true })).toHaveValue(
+        `${name} prose.`,
+        { timeout: 15000 },
+      );
+    const noon = page.getByRole('group', { name: 'Scene “Noon”' });
+    await noon.evaluate((scene) => window.scrollBy(0, scene.getBoundingClientRect().top - 200));
+    await dragGrip(page, grip('Dawn'), noon, 'top');
     await order(['Dawn', 'Noon', 'Dusk'], 'Moved “Dawn”');
     await page.reload();
     await order(['Dawn', 'Noon', 'Dusk']);
@@ -4592,6 +4752,43 @@ test('the Scenes placed in a Chapter are rearranged in its text: by keys, by the
     await expect(titles).toHaveText(['Dawn', 'Dusk'], { timeout: 15000 });
     await undoToast(page, 'Removed “Noon” from here').click();
     await expect(titles).toHaveText(['Dawn', 'Noon', 'Dusk'], { timeout: 15000 });
+    await expect(railNames(page, 3)).toHaveText(['Dawn', 'Noon', 'Dusk'], { timeout: 15000 });
+
+    // A move shows at once, while the server is still to answer, and the rail follows its answer
+    // (ADR 0556).
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route('**/composition', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await grip('Dusk').focus();
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect(titles).toHaveText(['Dawn', 'Dusk', 'Noon'], { timeout: 1000 });
+    await expect(grip('Dusk')).toBeFocused();
+    await expect(railNames(page, 3)).toHaveText(['Dawn', 'Noon', 'Dusk']);
+    answer();
+    await expect(railNames(page, 3)).toHaveText(['Dawn', 'Dusk', 'Noon'], { timeout: 15000 });
+    await page.unroute('**/composition');
+
+    // Refused, it goes back to where the server has it, and the page says why.
+    await page.route('**/composition', (route) =>
+      route.fulfill({
+        status: 403,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({ title: 'Forbidden', detail: 'This outline can’t be changed.' }),
+      }),
+    );
+    await grip('Dusk').focus();
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect(titles).toHaveText(['Dusk', 'Dawn', 'Noon'], { timeout: 1000 });
+    await expect(page.getByText('This outline can’t be changed.').first()).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(titles).toHaveText(['Dawn', 'Dusk', 'Noon'], { timeout: 15000 });
+    await page.unroute('**/composition');
     expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
       [],
     );
@@ -4697,7 +4894,10 @@ test('a Scene’s note in the margin opens its card: what it is about, its title
     }
     await page.goto(`/?tenant=${tenant.id}&entry=${chapter.id}`);
     const inText = page.getByRole('group', { name: 'Scene “The crossing”, shared' });
-    await expect(inText.getByText('Across the dark water the boat moved slowly.')).toBeVisible();
+    // The first draw of the whole part: under a full parallel run it takes up to 7 seconds here.
+    await expect(inText.getByText('Across the dark water the boat moved slowly.')).toBeVisible({
+      timeout: 15000,
+    });
     const note = page.getByRole('button', { name: 'Scene, shared: details of “The crossing”' });
     const card = page.getByRole('dialog', { name: 'The crossing' });
 
@@ -4902,7 +5102,7 @@ test('a Chapter dropped on the edge of a rail row lands before it', async ({ bro
   }
 });
 
-test('the rail reorders within a parent and joins on an Alt drop', async ({ browser }) => {
+test('the rail reorders within a parent at once and joins on an Alt drop', async ({ browser }) => {
   test.setTimeout(150000);
   const { page, context, tenant } = await world(browser);
   try {
@@ -4912,8 +5112,39 @@ test('the rail reorders within a parent and joins on an Alt drop', async ({ brow
     await page.getByRole('textbox', { name: 'Manuscript', exact: true }).fill('Dusk words.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     await addChapter(page, 'Dune');
+    // The row shows in its new place at once, while the server is still to answer (ADR 0556).
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route('**/composition', async (route) => {
+      await held;
+      await route.continue();
+    });
     await dragOnto(page, 'Dune', 'Dawn', 'top', { from: 'rail' });
+    await expect(railNames(page, 2)).toHaveText(['Dune', 'Dawn', 'Dusk'], { timeout: 1000 });
+    answer();
+    await expect(page.getByRole('status').filter({ hasText: 'Moved “Dune”' }).first()).toBeVisible({
+      timeout: 15000,
+    });
+    await page.unroute('**/composition');
+    await expect(railNames(page, 2)).toHaveText(['Dune', 'Dawn', 'Dusk']);
+    // Refused, it goes back to where the server has it.
+    await page.route('**/composition', (route) =>
+      route.fulfill({
+        status: 403,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({ title: 'Forbidden', detail: 'This outline can’t be changed.' }),
+      }),
+    );
+    await page.locator('[data-row]', { hasText: 'Dusk' }).first().focus();
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect(railNames(page, 2)).toHaveText(['Dune', 'Dusk', 'Dawn'], { timeout: 1000 });
+    await expect(page.getByText('This outline can’t be changed.').first()).toBeVisible({
+      timeout: 15000,
+    });
     await expect(railNames(page, 2)).toHaveText(['Dune', 'Dawn', 'Dusk'], { timeout: 15000 });
+    await page.unroute('**/composition');
     await dragOnto(page, 'Dusk', 'Dawn', 'middle', { from: 'rail', alt: true });
     await page.getByRole('dialog').getByRole('button', { name: 'Join chapters' }).click();
     await expect(railNames(page, 2)).toHaveText(['Dune', 'Dawn'], { timeout: 15000 });
@@ -5000,7 +5231,9 @@ test('a text can be moved to another Chapter from its menu', async ({ browser })
   }
 });
 
-test('the export downloads Markdown with the headings and the source', async ({ browser }) => {
+test('the export downloads Markdown with the headings, the bylines and the source', async ({
+  browser,
+}) => {
   test.setTimeout(120000);
   const { page, context } = await world(browser);
   try {
@@ -5008,10 +5241,18 @@ test('the export downloads Markdown with the headings and the source', async ({ 
       .getByRole('textbox', { name: 'Manuscript', exact: true })
       .fill('The river[^a] remembers.\n\n{{.epigraph\nAll rivers run.\n}}\n\n[^a]: A note.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    // Signed by a name that is no entry (ADR 0564).
+    await page.locator('.byline-chip').click();
+    await page.getByRole('menu', { name: 'Byline' }).getByText('Type a name…').click();
+    const named = page.getByRole('dialog', { name: 'A name that is no entry' });
+    await named.getByRole('textbox', { name: 'Name' }).fill('The *Editor*');
+    await named.getByRole('button', { name: 'Add byline' }).click();
+    await expect(page.locator('.byline-chip')).toHaveText('by The *Editor*');
     await openDetails(page);
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Export' });
     await dialog.getByRole('button', { name: 'Preview saved writing' }).click();
+    await expect(dialog.locator('.read-byline')).toHaveText('by The *Editor*');
     const downloading = page.waitForEvent('download');
     await dialog.getByRole('button', { name: 'Download Markdown' }).click();
     const download = await downloading;
@@ -5019,7 +5260,7 @@ test('the export downloads Markdown with the headings and the source', async ({ 
     const path = await download.path();
     const { readFileSync } = await import('node:fs');
     const text = readFileSync(path, 'utf8');
-    expect(text).toMatch(/^# /);
+    expect(text).toMatch(/^# Across the water\n\n\*by The \\\*Editor\\\*\*\n\n/);
     expect(text).toContain('The river[^a] remembers.');
     // A named style goes out as the fenced div Pandoc writes (ADR 0553).
     expect(text).toContain('::: epigraph\nAll rivers run.\n:::');
@@ -5070,6 +5311,62 @@ test('the export downloads a Word document that Word-compatible tools can read',
     );
     expect(read('word/styles.xml')).toContain('<w:name w:val="Notice box"/>');
     expect(read('word/styles.xml')).toContain('<w:smallCaps/>');
+  } finally {
+    await context.close();
+  }
+});
+
+test('a folder of folders comes in as nested Chapters, with front matter as description and notes', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { page, context, tenant, api } = await world(browser, { start: false });
+  try {
+    await page.goto(`/?tenant=${tenant.id}`);
+    await expect(page.getByRole('button', { name: 'Write a book', exact: true })).toBeVisible();
+    // As "Import a folder of Markdown or Word files" asks for it.
+    const picker = page.getByLabel('Choose files to import');
+    await picker.evaluate((input: HTMLInputElement) => {
+      input.webkitdirectory = true;
+    });
+    await picker.setInputFiles('tests/e2e/files/Ferry');
+    await expect(
+      page.getByText('Imported 6 Chapters; front matter keys left out: status.'),
+    ).toBeVisible({ timeout: 30000 });
+    await page.getByRole('link', { name: 'Open “Ferry”' }).click();
+    // The top folder's own file is the Book's text; each folder a Chapter, numbers in order.
+    await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toHaveValue(
+      'The book opens on the water.',
+    );
+    const rows = page.locator('.rail-row .t');
+    await expect(rows).toHaveText([
+      'Ferry',
+      'The crossing',
+      'Dawn on deck',
+      'Part 2',
+      'Dusk',
+      'Part 10',
+      'Night',
+    ]);
+    await expect(page.getByRole('treeitem', { name: /^1\.1 Dawn on deck/ })).toHaveAttribute(
+      'aria-level',
+      '3',
+    );
+    // The folder's own file gives its Chapter its name, text, description and notes.
+    await railRow(page, 'The crossing').click();
+    await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toHaveValue(
+      'The crossing begins.',
+    );
+    const chapter = new URL(page.url()).searchParams.get('entry') ?? '';
+    const texts = await ok(
+      api.GET('/tenants/{tenant_id}/entities/{entity_id}/information', {
+        params: { path: { tenant_id: tenant.id, entity_id: chapter } },
+      }),
+    );
+    const said = JSON.stringify(texts);
+    expect(said).toContain('Ash takes the night ferry.');
+    expect(said).toContain('Check the tide tables.');
+    expect(said).not.toContain('draft');
   } finally {
     await context.close();
   }
@@ -5653,7 +5950,7 @@ test('a Look chosen in its sheet sets how Read and print show the book, and Undo
     const sheet = page.getByRole('dialog', { name: 'Look' });
     await expect(sheet).toContainText('How Read and print show “One page book”');
     const looks = sheet.getByRole('radio');
-    await expect(looks).toHaveCount(4);
+    await expect(looks).toHaveCount(5);
     await expect(sheet.getByRole('radio', { name: /^Plain/ })).toBeChecked();
     await expect(sheet.getByRole('radio', { name: /^Plain/ })).toBeFocused();
     expect((await new AxeBuilder({ page }).include('.look-sheet').analyze()).violations).toEqual(
@@ -5859,6 +6156,7 @@ test('a new account sees the mascot and Write a book, which opens Chapter 1 read
       /^A character’s account:/,
       'Import Markdown or Word files',
       'Import a folder of Markdown or Word files',
+      'Import a Writing archive (.zip)',
     ]);
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Write a book', exact: true }).click();
@@ -5957,6 +6255,553 @@ test('a Scene whose title is not shown reads as part of the text around it', asy
     await expect(article.getByRole('heading', { name: 'The crossing, quietly' })).toHaveCount(0);
     // Its place is still there for links and Contents to land on.
     await expect(page.locator(`[id="element-${quiet.id}"]`)).toHaveCount(1);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a newspaper piece takes a slot on the page, and the Newspaper look sets the pieces side by side', async ({
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const { page, context, tenant } = await world(browser);
+  try {
+    const text = await bookWith(page, tenant.id, ['Fire at the Mill', 'Weather', 'Notices']);
+    await railRow(page, 'Fire at the Mill').click();
+    await text.fill('The mill burned at dawn. The miller is safe.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    // A piece of the issue says where it sits on the page; Column until told otherwise.
+    const chip = page.locator('.work-meta').getByRole('button', { name: 'On the page: Column' });
+    await expect(chip).toBeVisible();
+    await chip.click();
+    const menu = page.getByRole('menu', { name: 'On the page' });
+    await expect(menu).toContainText('On the page (pieces flow in outline order)');
+    // The work is still in Plain: the menu says where slots show.
+    await expect(menu).toContainText('Slots show in the Newspaper look.');
+    await menu.getByText('Lead: two columns wide', { exact: true }).click();
+    const slot = page.locator('.slot-chip');
+    await expect(slot).toHaveText('On the page: Lead');
+    await expect(undoToast(page, 'On the page: Lead')).toBeVisible();
+    // Undo puts it back, here and on the server.
+    await undoToast(page, 'On the page: Lead').click();
+    await expect(slot).toHaveText('On the page: Column');
+    await slot.click();
+    await menu.getByText('Lead: two columns wide', { exact: true }).click();
+    await expect(slot).toHaveText('On the page: Lead');
+    await page.reload();
+    await expect(slot).toHaveText('On the page: Lead');
+    await railRow(page, 'Notices').click();
+    await page.locator('.slot-chip').click();
+    await menu.getByText('Box: one column, ruled round', { exact: true }).click();
+    await expect(page.locator('.slot-chip')).toHaveText('On the page: Box');
+
+    // The Newspaper look is the Edition's to choose.
+    await railRow(page, 'One page book').click();
+    await page.keyboard.press('ControlOrMeta+e');
+    await more(page, 'Look…');
+    const sheet = page.getByRole('dialog', { name: 'Look' });
+    await sheet.getByRole('radio', { name: /^Newspaper/ }).check();
+    await sheet.getByRole('button', { name: 'Use this look', exact: true }).click();
+    await expect(page.locator('.work')).toHaveAttribute('data-look', 'newspaper');
+    await expect(undoToast(page, 'Look: Newspaper')).toBeVisible();
+    // Read sets the pieces on the grid, in outline order, each in its slot.
+    const pieces = page.locator('article .np > .piece');
+    await expect(pieces).toHaveCount(3);
+    expect(
+      await pieces.evaluateAll((all) => all.map((p) => (p as HTMLElement).dataset.slot)),
+    ).toEqual(['lead', 'column', 'box']);
+    await expect(pieces.first().locator('h2')).toHaveText('Fire at the Mill');
+    await expect(pieces.first()).toContainText('The mill burned at dawn.');
+    const lead = await pieces.nth(0).boundingBox();
+    const next = await pieces.nth(1).boundingBox();
+    expect(lead && next && lead.width > next.width * 1.8).toBe(true);
+    expect(lead && next && Math.abs(lead.y - next.y) < 4).toBe(true);
+    expect(await pieces.nth(2).evaluate((p) => getComputedStyle(p).borderTopStyle)).toBe('solid');
+    expect(await new AxeBuilder({ page }).include('article').analyze()).toHaveProperty(
+      'violations',
+      [],
+    );
+    // In print the page keeps its three columns.
+    await page.emulateMedia({ media: 'print' });
+    const printedLead = await pieces.nth(0).boundingBox();
+    const printedNext = await pieces.nth(1).boundingBox();
+    expect(printedLead && printedNext && Math.abs(printedLead.y - printedNext.y) < 4).toBe(true);
+    expect(await pieces.nth(0).evaluate((p) => getComputedStyle(p).columnCount)).toBe('2');
+    await page.emulateMedia({ media: 'screen' });
+    // On a phone, one column.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const narrowLead = await pieces.nth(0).boundingBox();
+    const narrowNext = await pieces.nth(1).boundingBox();
+    expect(narrowLead && narrowNext && narrowNext.y > narrowLead.y + narrowLead.height - 1).toBe(
+      true,
+    );
+    await page.setViewportSize({ width: 1280, height: 900 });
+    // Undo of the look goes back to Write, as every Undo does; Read then sets the pieces one
+    // after another again.
+    await undoToast(page, 'Look: Newspaper').click();
+    await expect(page.locator('.work')).toHaveAttribute('data-look', 'plain');
+    await page.keyboard.press('ControlOrMeta+e');
+    await expect(page.locator('article.ls-content > h2')).toHaveCount(3);
+    await expect(page.locator('article .np')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a Newspaper work exports to Word with a Lead in two columns and the pieces after it in three', async ({
+  browser,
+}) => {
+  // Word can't set pieces side by side: a Newspaper work's export says so, and its file sets a
+  // Lead in two columns and the pieces after it in three (ADR 0544, N3).
+  test.setTimeout(120000);
+  const { page, context, tenant } = await world(browser);
+  try {
+    const text = await bookWith(page, tenant.id, ['Fire at the Mill', 'Notices']);
+    await railRow(page, 'Fire at the Mill').click();
+    await text.fill('The mill burned at dawn.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await page.locator('.slot-chip').click();
+    const menu = page.getByRole('menu', { name: 'On the page' });
+    await menu.getByText('Lead: two columns wide', { exact: true }).click();
+    await expect(page.locator('.slot-chip')).toHaveText('On the page: Lead');
+    await railRow(page, 'Notices').click();
+    await page.locator('.slot-chip').click();
+    await menu.getByText('Box: one column, ruled round', { exact: true }).click();
+    await expect(page.locator('.slot-chip')).toHaveText('On the page: Box');
+    await railRow(page, 'One page book').click();
+    await more(page, 'Look…');
+    const sheet = page.getByRole('dialog', { name: 'Look' });
+    await sheet.getByRole('radio', { name: /^Newspaper/ }).check();
+    await sheet.getByRole('button', { name: 'Use this look', exact: true }).click();
+    await expect(page.locator('.work')).toHaveAttribute('data-look', 'newspaper');
+    await openDetails(page);
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const exporting = page.getByRole('dialog', { name: 'Export' });
+    await expect(
+      exporting.getByText(
+        'Word sets a Lead in two columns and the pieces after it in three, one after another: pieces side by side are for Read and print.',
+      ),
+    ).toBeVisible();
+    await exporting.getByRole('button', { name: 'Preview saved writing' }).click();
+    const downloading = page.waitForEvent('download');
+    await exporting.getByRole('button', { name: 'Download Word' }).click();
+    const { readFileSync } = await import('node:fs');
+    const { strFromU8, unzipSync } = await import('fflate');
+    const files = unzipSync(new Uint8Array(readFileSync(await (await downloading).path())));
+    const document = strFromU8(files['word/document.xml'] ?? new Uint8Array());
+    expect([...document.matchAll(/<w:cols w:num="(\d)"/g)].map((m) => m[1])).toEqual(['2', '3']);
+    expect(document).toContain('<w:pBdr>');
+  } finally {
+    await context.close();
+  }
+});
+
+test('an issue keeps its own number and in-world date, Read sets them under its name, and New issue counts on', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { page, context, owner, tenant } = await world(browser);
+  try {
+    // A calendar of the library, with the day this issue comes out.
+    const calendar = await ok(
+      owner.POST('/tenants/{tenant_id}/calendars', {
+        params: { path: { tenant_id: tenant.id } },
+        body: {
+          name: 'Reckoning',
+          is_public: true,
+          definition: {
+            format: 'lorenzo.calendar/1',
+            moons: [],
+            segments: [{ key: 'reaping', name: 'Reaping', days: 30, kind: 'month', in_week: true }],
+          },
+        },
+      }),
+    );
+    await ok(
+      owner.POST('/tenants/{tenant_id}/calendars/{calendar_id}/periods', {
+        params: { path: { tenant_id: tenant.id, calendar_id: calendar.entity_id } },
+        body: { year: 1347, segment: 'reaping', day: 14, is_public: true },
+      }),
+    );
+    await bookWith(page, tenant.id, ['Fire at the Mill', 'Weather']);
+    const top = page.locator('.rail-root');
+    const topMenu = async (item: string) => {
+      await top.hover();
+      await top.locator('.more').click();
+      await page.getByRole('menuitem', { name: item, exact: true }).click();
+    };
+    // Not a newspaper and without a number, the book offers no new issue.
+    await top.hover();
+    await top.locator('.more').click();
+    await expect(page.getByRole('menuitem', { name: 'New issue from this one' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // The issue's number, in its settings: saved as it changes, with Undo.
+    await railRow(page, 'One page book').click();
+    await topMenu('Contents and numbering…');
+    const issue = page.locator('[data-section="issue"]');
+    await expect(issue.getByRole('heading', { name: 'This issue' })).toBeVisible();
+    await expect(issue).toContainText(
+      'The Newspaper look prints them under the masthead. Changing them changes only this issue.',
+    );
+    const number = issue.getByRole('spinbutton', { name: 'Number' });
+    await number.fill('13');
+    await number.press('Tab');
+    await expect(top.locator('.rail-issue')).toHaveText('Issue 13');
+    await undoToast(page, 'Number: Issue 13').click();
+    await expect(top.locator('.rail-issue')).toHaveCount(0);
+    await topMenu('Contents and numbering…');
+    await number.fill('14');
+    await number.press('Tab');
+    await expect(top.locator('.rail-issue')).toHaveText('Issue 14');
+    await expect(undoToast(page, 'Number: Issue 14')).toBeVisible();
+
+    // Its date in the world, chosen with the period picker.
+    await expect(issue.getByText('Not set', { exact: true })).toBeVisible();
+    await issue.getByRole('button', { name: 'Set the date' }).click();
+    const dialog = page.getByRole('dialog', { name: 'The date of this issue' });
+    const year = dialog.getByRole('spinbutton', { name: 'Year' });
+    await expect(year).toBeVisible();
+    await year.fill('1347');
+    await year.press('Tab');
+    await dialog.getByRole('button', { name: /^14 Reaping 1347/ }).click();
+    expect(await new AxeBuilder({ page }).include('dialog').analyze()).toHaveProperty(
+      'violations',
+      [],
+    );
+    await dialog.getByRole('button', { name: 'Save the date' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(issue.getByText('14 Reaping 1347', { exact: true })).toBeVisible();
+    await expect(issue.getByRole('button', { name: 'Change the date' })).toBeFocused();
+    await expect(undoToast(page, 'Date: 14 Reaping 1347')).toBeVisible();
+    expect(
+      await new AxeBuilder({ page }).include('[data-section="issue"]').analyze(),
+    ).toHaveProperty('violations', []);
+
+    // On its own page, the number under its title; in Read, the dateline under its name.
+    await railRow(page, 'One page book').click();
+    await expect(page.locator('.work-meta .work-issue')).toHaveText('Issue 14');
+    await page.keyboard.press('ControlOrMeta+e');
+    await expect(page.locator('.work')).toHaveAttribute('data-mode', 'read');
+    const dated = page.locator('.read-dateline');
+    await expect(dated).toHaveText('No. 14 · 14 Reaping 1347');
+    await expect(dated).toHaveCSS('font-variant-caps', 'all-small-caps');
+    // The Newspaper look sets it under the masthead, between rules.
+    await page.keyboard.press('ControlOrMeta+e');
+    await expect(page.locator('.work')).toHaveAttribute('data-mode', 'write');
+    await more(page, 'Look…');
+    const sheet = page.getByRole('dialog', { name: 'Look' });
+    await sheet.getByRole('radio', { name: /^Newspaper/ }).check();
+    await sheet.getByRole('button', { name: 'Use this look', exact: true }).click();
+    await expect(page.locator('.work')).toHaveAttribute('data-look', 'newspaper');
+    await page.keyboard.press('ControlOrMeta+e');
+    await expect(page.locator('.work')).toHaveAttribute('data-mode', 'read');
+    await expect(dated).toHaveText('No. 14 · 14 Reaping 1347');
+    // The style is read again until it holds: the part drawn before may still be on the page.
+    await expect(dated).toHaveCSS('border-bottom-style', 'solid');
+    // The export says it too: in its preview and under the title in Markdown (ADR 0545, D3).
+    await openDetails(page);
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const exporting = page.getByRole('dialog', { name: 'Export' });
+    await exporting.getByRole('button', { name: 'Preview saved writing' }).click();
+    await expect(exporting.locator('.read-dateline')).toHaveText('No. 14 · 14 Reaping 1347');
+    const downloading = page.waitForEvent('download');
+    await exporting.getByRole('button', { name: 'Download Markdown' }).click();
+    const { readFileSync } = await import('node:fs');
+    expect(readFileSync(await (await downloading).path(), 'utf8')).toMatch(
+      /^# One page book\n\n\*No\. 14 · 14 Reaping 1347\*\n\n/,
+    );
+    await exporting.getByRole('button', { name: 'Close' }).click();
+    await expect(exporting).toHaveCount(0);
+
+    // The next issue: numbered on, opened at its date, saying what it shares and copies.
+    await topMenu('New issue from this one');
+    // The issue is made, its pieces copied, and its page loaded: a whole page load.
+    await expect(page.getByRole('heading', { name: 'Contents and numbering' })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.getByRole('button', { name: 'Set the date' })).toBeFocused();
+    await expect(page.locator('[data-section="issue"] .settings-arrival')).toHaveText(
+      'Copied: 2 pieces, which you can change without touching Issue 14. It starts private. Set its date here.',
+    );
+    await expect(
+      page.locator('[data-section="issue"]').getByRole('spinbutton', { name: 'Number' }),
+    ).toHaveValue('15');
+    // Named for its number, it doesn't say it twice.
+    await expect(page.locator('.rail-root .t')).toHaveText('Issue 15');
+    await expect(page.locator('.rail-root .rail-issue')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a part says who wrote it, in the world, from a chip under its title, and Read says so', async ({
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const { page, context, tenant, owner } = await world(browser);
+  try {
+    await ok(
+      owner.POST('/tenants/{tenant_id}/entities', {
+        params: { path: { tenant_id: tenant.id } },
+        body: { name: 'Orlea Vint', slug: 'orlea-vint', kinds: ['being'], parents: [] },
+      }),
+    );
+    const text = await bookWith(page, tenant.id, ['North', 'South']);
+    await railRow(page, 'North').click();
+    await text.fill('North road. North ford.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    // No byline yet: the chip says how to add one.
+    const chip = page.locator('.work-meta').getByRole('button', { name: 'Add a byline' });
+    await expect(chip).toBeVisible();
+    await chip.click();
+    const menu = page.getByRole('menu', { name: 'Byline' });
+    await expect(menu).toContainText('Who wrote it, in the world');
+    await menu.getByText('Find an entry…', { exact: true }).click();
+    const picker = page.getByRole('dialog', { name: 'Who wrote it, in the world' });
+    await picker.getByRole('searchbox').fill('Orlea');
+    await picker.getByRole('button', { name: /Orlea Vint/ }).click();
+    const signed = page.locator('.byline-chip');
+    await expect(signed).toHaveText('by Orlea Vint');
+    await expect(undoToast(page, 'Byline: Orlea Vint')).toBeVisible();
+    // A name that is no entry.
+    await signed.click();
+    await menu.getByText('Type a name…', { exact: true }).click();
+    const named = page.getByRole('dialog', { name: 'A name that is no entry' });
+    await named.getByRole('textbox', { name: 'Name' }).fill('  A friend   of the paper ');
+    await named.getByRole('button', { name: 'Add byline' }).click();
+    await expect(signed).toHaveText('by Orlea Vint and A friend of the paper');
+    // In order, and moved; Undo moves it back, here and on the server.
+    await signed.click();
+    await menu.getByText('Move “A friend of the paper” up', { exact: true }).click();
+    await expect(signed).toHaveText('by A friend of the paper and Orlea Vint');
+    await undoToast(page, 'Moved “A friend of the paper” up').click();
+    await expect(signed).toHaveText('by Orlea Vint and A friend of the paper');
+    await page.reload();
+    await expect(signed).toHaveText('by Orlea Vint and A friend of the paper');
+    // Another part of the work offers the entries its bylines name first.
+    await railRow(page, 'South').click();
+    await expect(page.locator('.byline-chip')).toHaveText('Add a byline');
+    await page.locator('.byline-chip').click();
+    await menu.getByText('Orlea Vint', { exact: true }).click();
+    await expect(page.locator('.byline-chip')).toHaveText('by Orlea Vint');
+    // Read sets them under each part's title, in the look's way.
+    await railRow(page, 'One page book').click();
+    await page.keyboard.press('ControlOrMeta+e');
+    const article = page.locator('article');
+    const lines = article.locator('.read-byline');
+    await expect(lines).toHaveText(['by Orlea Vint and A friend of the paper', 'by Orlea Vint']);
+    expect(await lines.first().evaluate((p) => getComputedStyle(p).fontStyle)).toBe('italic');
+    expect(await new AxeBuilder({ page }).include('article').analyze()).toHaveProperty(
+      'violations',
+      [],
+    );
+    // An entry's name opens its card, which lists what it wrote.
+    await lines.first().getByRole('button', { name: 'Orlea Vint' }).click();
+    const card = page.getByRole('dialog', { name: 'Orlea Vint' });
+    const wrote = card.getByRole('list', { name: 'Wrote' });
+    await expect(wrote.getByRole('listitem')).toHaveCount(2);
+    await expect(wrote).toContainText('North in One page book');
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    // Tome: small capitals, centred, and the chapter's first letter is still dropped.
+    await more(page, 'Look…');
+    const sheet = page.getByRole('dialog', { name: 'Look' });
+    await sheet.getByRole('radio', { name: /^Tome/ }).check();
+    await sheet.getByRole('button', { name: 'Use this look', exact: true }).click();
+    await expect(page.locator('.work')).toHaveAttribute('data-look', 'tome');
+    expect(await lines.first().evaluate((p) => getComputedStyle(p).textAlign)).toBe('center');
+    expect(
+      await article
+        .locator('h2 + .read-byline + section > p')
+        .first()
+        .evaluate((p) => getComputedStyle(p, '::first-letter').float),
+    ).toBe('left');
+    // In print, too, with the rail open beside it on screen.
+    await page.emulateMedia({ media: 'print' });
+    await expect(lines.first()).toBeVisible();
+    expect(await article.evaluate((a) => a.getBoundingClientRect().width)).toBeGreaterThan(300);
+    await page.emulateMedia({ media: 'screen' });
+    // No byline takes them all away.
+    await page.keyboard.press('ControlOrMeta+e');
+    await railRow(page, 'North').click();
+    await page.locator('.byline-chip').click();
+    await menu.getByText('No byline', { exact: true }).click();
+    await expect(page.locator('.byline-chip')).toHaveText('Add a byline');
+    await expect(undoToast(page, 'No byline')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test('Export opened just after switching parts stays open when the part is drawn again', async ({
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const { page, context, tenant } = await world(browser, { start: false });
+  try {
+    await bookWith(page, tenant.id, ['North', 'South']);
+    await railRow(page, 'North').click();
+    // A change the book's page last read without: opening it again shows what was kept, then
+    // draws it again once the fresh read answers (ADR 0556).
+    await page.locator('.byline-chip').click();
+    await page.getByRole('menu', { name: 'Byline' }).getByText('Type a name…').click();
+    const named = page.getByRole('dialog', { name: 'A name that is no entry' });
+    await named.getByRole('textbox', { name: 'Name' }).fill('The Editor');
+    await named.getByRole('button', { name: 'Add byline' }).click();
+    await expect(page.locator('.byline-chip')).toHaveText('by The Editor');
+    await railRow(page, 'One page book').click();
+    await openDetails(page);
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const exporting = page.getByRole('dialog', { name: 'Export' });
+    await exporting.getByRole('button', { name: 'Preview saved writing' }).click();
+    await expect(exporting.locator('article')).toContainText('South words here.');
+    await expect(exporting.locator('article')).toContainText('by The Editor');
+    const downloading = page.waitForEvent('download');
+    await exporting.getByRole('button', { name: 'Download LorenzoScript' }).click();
+    expect((await downloading).suggestedFilename()).toBe('lorenzo-writing.zip');
+    // Closed, it leaves the page; Export opens it again.
+    await exporting.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(exporting).toHaveCount(0);
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await expect(exporting.getByRole('button', { name: 'Preview saved writing' })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test('a Writing archive comes back in: on Home as a new book, into a Book as an Edition, and elsewhere with Details', async ({
+  browser,
+}) => {
+  test.setTimeout(180000);
+  const { page, context, tenant, owner, user } = await world(browser);
+  try {
+    await ok(
+      owner.POST('/tenants/{tenant_id}/entities', {
+        params: { path: { tenant_id: tenant.id } },
+        body: { name: 'Orlea Vint', slug: 'orlea-vint', kinds: ['being'], parents: [] },
+      }),
+    );
+    await bookWith(page, tenant.id, ['North', 'South']);
+    await railRow(page, 'North').click();
+    await page.locator('.work-meta').getByRole('button', { name: 'Add a byline' }).click();
+    await page.getByRole('menu', { name: 'Byline' }).getByText('Find an entry…').click();
+    const picker = page.getByRole('dialog', { name: 'Who wrote it, in the world' });
+    await picker.getByRole('searchbox').fill('Orlea');
+    await picker.getByRole('button', { name: /Orlea Vint/ }).click();
+    await expect(page.locator('.byline-chip')).toHaveText('by Orlea Vint');
+    // The archive, as Export downloads it, opened just after switching parts (#1625).
+    await railRow(page, 'One page book').click();
+    await openDetails(page);
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const exporting = page.getByRole('dialog', { name: 'Export' });
+    await exporting.getByRole('button', { name: 'Preview saved writing' }).click();
+    await expect(exporting.locator('article')).toContainText('South words here.');
+    const downloading = page.waitForEvent('download');
+    await exporting.getByRole('button', { name: 'Download LorenzoScript' }).click();
+    const download = await downloading;
+    expect(download.suggestedFilename()).toBe('lorenzo-writing.zip');
+    const archive = await download.path();
+    await exporting.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(exporting).toHaveCount(0);
+
+    /** Choose `archive` from `run`'s file chooser. */
+    const choose = async (run: () => Promise<void>) => {
+      const choosing = page.waitForEvent('filechooser');
+      await run();
+      await (await choosing).setFiles(archive);
+    };
+    const imported = page.getByRole('status').filter({ hasText: 'Imported “One page book”' });
+
+    // On Home: a new Book, with its chapters, their texts and their byline.
+    await page.goto(`/?tenant=${tenant.id}`);
+    await choose(async () => {
+      await page.getByRole('button', { name: 'Start something else', exact: true }).click();
+      await page.getByRole('menu').getByText('Import a Writing archive (.zip)').click();
+    });
+    await expect(imported).toContainText('2 chapters', { timeout: 30000 });
+    // All of it was found here: nothing to detail.
+    await expect(imported.getByRole('button', { name: 'Details' })).toHaveCount(0);
+    const first = new URL(page.url()).searchParams.get('entry');
+    await railRow(page, 'North').click();
+    await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toHaveValue(
+      'North words here.',
+    );
+    await expect(page.locator('.byline-chip')).toHaveText('by Orlea Vint');
+
+    // Into this Book: its newest Edition, which opens, and the first is still there.
+    await railRow(page, 'One page book').click();
+    await choose(() => more(page, 'Import an Edition…'));
+    await expect(imported).toBeVisible({ timeout: 30000 });
+    await expect.poll(() => new URL(page.url()).searchParams.get('entry')).not.toBe(first);
+    await expect(railRow(page, 'South')).toBeVisible();
+    const top = page.locator('.rail-root');
+    await top.hover();
+    await top.locator('.more').click();
+    await expect(page.getByRole('menuitem', { name: 'Open One page book' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Import an Edition…' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // In another library Orlea isn't found: her byline keeps her name, and Details says so.
+    const other = await ok(
+      owner.POST('/tenants', { body: { name: `Another library ${randomUUID()}` } }),
+    );
+    await ok(
+      owner.POST('/tenants/{tenant_id}/memberships', {
+        params: { path: { tenant_id: other.id } },
+        body: { user_id: user.id, role: 'author' },
+      }),
+    );
+    await page.goto(`/?tenant=${other.id}`);
+    await choose(async () => {
+      await page.getByRole('button', { name: 'Start something else', exact: true }).click();
+      await page.getByRole('menu').getByText('Import a Writing archive (.zip)').click();
+    });
+    await imported.getByRole('button', { name: 'Details' }).click({ timeout: 30000 });
+    const details = page.getByRole('dialog', { name: 'What was not brought in as it was' });
+    await expect(details).toContainText(
+      'A byline names an entry that wasn’t found, so it keeps its name as text: “Orlea Vint”.',
+    );
+    await details.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(details).toHaveCount(0);
+    await railRow(page, 'North').click();
+    await expect(page.locator('.byline-chip')).toHaveText('by Orlea Vint');
+
+    // What isn't an archive is refused in words, and nothing is made.
+    await page.goto(`/?tenant=${other.id}`);
+    const choosing = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Start something else', exact: true }).click();
+    await page.getByRole('menu').getByText('Import a Writing archive (.zip)').click();
+    await (await choosing).setFiles({
+      name: 'notes.zip',
+      mimeType: 'application/zip',
+      buffer: Buffer.from('not a zip'),
+    });
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText(
+      "This isn't a Writing archive.",
+    );
+  } finally {
+    await context.close();
+  }
+});
+
+test('Home keeps the library or repository being written in', async ({ browser }) => {
+  const { page, context, owner, user } = await world(browser, { start: false });
+  try {
+    // A second place to write, chosen by its address: Home goes back to it, not to the first one.
+    const second = await ok(
+      owner.POST('/tenants', { body: { name: `Second library ${randomUUID()}` } }),
+    );
+    await ok(
+      owner.POST('/tenants/{tenant_id}/memberships', {
+        params: { path: { tenant_id: second.id } },
+        body: { user_id: user.id, role: 'author' },
+      }),
+    );
+    await bookWith(page, second.id, ['North']);
+    await page.getByRole('link', { name: 'Home', exact: true }).first().click();
+    await expect(page).toHaveURL((url) => url.searchParams.get('tenant') === second.id);
+    await expect(page.getByRole('list', { name: 'Your works' })).toContainText('One page book');
   } finally {
     await context.close();
   }
