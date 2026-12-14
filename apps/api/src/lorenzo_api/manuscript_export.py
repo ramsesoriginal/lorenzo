@@ -20,6 +20,7 @@ from lorenzo_api.dependencies import CurrentUser
 from lorenzo_api.entry_visibility import visible_entry_clause
 from lorenzo_api.exceptions import ManuscriptExportError
 from lorenzo_api.information_visibility import resolve_information_visibility
+from lorenzo_api.manuscript_alternatives import may_write_work
 from lorenzo_api.manuscript_bylines import Byline, visible_bylines
 from lorenzo_api.manuscript_contents import contents_tree, visible_contents
 from lorenzo_api.manuscript_passages import PASSAGE
@@ -27,6 +28,7 @@ from lorenzo_api.models import (
     Edition,
     Entity,
     Information,
+    ManuscriptAlternatives,
     ManuscriptContents,
     ManuscriptLook,
     ManuscriptNumbering,
@@ -111,7 +113,8 @@ class ExportEntry(BaseModel):
 
 
 class ExportSnapshot(BaseModel):
-    format: Literal["lorenzo-writing/1"] = "lorenzo-writing/1"
+    # 1.1 adds slots of alternatives (ADR 0566); an archive of 1 reads as it did.
+    format: Literal["lorenzo-writing/1.1"] = "lorenzo-writing/1.1"
     root_id: uuid.UUID
     version: str = ""
     # The Book an exported Edition belongs to, so that an import can name it (ADR 0565).
@@ -416,10 +419,57 @@ def check_occurrences(snapshot: ExportSnapshot) -> dict[uuid.UUID, int]:
     return payload_counts
 
 
+async def with_alternatives(
+    session: AsyncSession,
+    tenant: uuid.UUID,
+    root: uuid.UUID,
+    user: CurrentUser,
+    entries: list[ExportEntry],
+) -> list[ExportEntry]:
+    """Slots of alternatives as the reader may have them (ADR 0566). Whoever may write the work
+    gets each slot, its alternatives in order and the one used, so an import makes it again. For
+    anyone else the chosen telling stands where the slot stood, an ordinary telling, and nothing
+    says there was a slot."""
+    ids = {entry.id for entry in entries}
+    slots = {
+        row.entity_id: row.chosen_entity_id
+        for row in await session.scalars(
+            select(ManuscriptAlternatives).where(
+                ManuscriptAlternatives.tenant_id == tenant,
+                ManuscriptAlternatives.entity_id.in_(ids),
+            )
+        )
+    }
+    if not slots:
+        return entries
+    by_id = {entry.id: entry for entry in entries}
+    if await may_write_work(session, tenant_id=tenant, user_id=user.id, entry_id=root):
+        for entry in entries:
+            if entry.id in slots:
+                entry.kind = "alternatives"
+            for element in entry.elements:
+                if element.kind == "alternatives" and element.id in slots:
+                    element.chosen_id = slots[element.id]
+                    held = by_id.get(element.id)
+                    element.alternatives = [e.id for e in held.elements] if held else []
+        return entries
+    for entry in entries:
+        entry.elements = [
+            Element(id=slots[element.id], kind="scene_telling")
+            if element.kind == "alternatives" and element.id in slots
+            else element
+            for element in entry.elements
+        ]
+        if entry.id == root and entry.id in slots:
+            entry.kind = "chapter"
+    return [entry for entry in entries if entry.id == root or entry.id not in slots]
+
+
 async def assemble(
     session: AsyncSession, tenant: uuid.UUID, root: uuid.UUID, user: CurrentUser, *, review: bool
 ) -> ExportSnapshot:
     entries = await (review_entries if review else ordinary_entries)(session, tenant, root, user)
+    entries = await with_alternatives(session, tenant, root, user, entries)
     snapshot = ExportSnapshot(root_id=root, entries=entries)
     occurrences = check_occurrences(snapshot)
     entry_ids = {entry.id for entry in entries}
@@ -577,7 +627,7 @@ def source_archive(snapshot: ExportSnapshot) -> bytes:
         archive.writestr(
             "README.txt",
             (
-                "Lorenzo Writing source archive (lorenzo-writing/1)\n\n"
+                "Lorenzo Writing source archive (lorenzo-writing/1.1)\n\n"
                 "manifest.json records the selected, authorized saved composition and stable IDs.\n"
                 "Text files are exact UTF-8 LorenzoScript; "
                 "picture files retain their original bytes.\n"
@@ -585,6 +635,8 @@ def source_archive(snapshot: ExportSnapshot) -> bytes:
                 "coverage may repeat an entry or select one payload.\n"
                 "A passage element holds its own payloads, in order; "
                 "the entry's passages list names it.\n"
+                "An alternatives element is a set of Scenes for one place: its entry holds\n"
+                "them in order, and chosen_id is the one the work uses.\n"
                 "Notes, private material you cannot read, "
                 "history and unsent drafts are not included.\n"
                 "This is manuscript source, not a library backup. Lorenzo Writing imports it\n"

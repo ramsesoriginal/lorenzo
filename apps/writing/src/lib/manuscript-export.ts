@@ -164,6 +164,15 @@ export function exportArticle(snapshot: ExportSnapshot) {
           scope: part.scope,
           depth: part.depth + 1,
         });
+      // A slot of alternatives is printed as the one it uses, in its place (ADR 0566).
+      else if (element.kind === 'alternatives' && element.chosen_id)
+        pending.push({
+          kind: 'entry',
+          id: element.chosen_id,
+          parent: section,
+          scope: part.scope,
+          depth: part.depth + 1,
+        });
     }
   }
   for (const { link, id, scope } of contentsLinks) {

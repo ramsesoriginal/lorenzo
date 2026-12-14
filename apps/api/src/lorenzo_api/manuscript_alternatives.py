@@ -6,12 +6,14 @@ hides the unused ones, and a Scene told only as one of them, as an audience woul
 """
 
 import uuid
+from collections.abc import Iterable
 
 from sqlalchemy import ColumnElement, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from lorenzo_api.campaign_access import is_tenant_author
+from lorenzo_api.exceptions import ManuscriptMoveConflictError
 from lorenzo_api.models import (
     Edition,
     Entity,
@@ -125,3 +127,24 @@ def unused_candidate(entity_id: uuid.UUID) -> ColumnElement[bool]:
         ManuscriptAlternatives.entity_id == placed.parent_entity_id,
         ManuscriptAlternatives.chosen_entity_id != told.entity_id,
     )
+
+
+async def is_slot(session: AsyncSession, id: uuid.UUID | None) -> bool:
+    """Whether the entry is a slot of alternatives."""
+    return id is not None and await session.get(ManuscriptAlternatives, id) is not None
+
+
+async def in_slot(session: AsyncSession, id: uuid.UUID) -> bool:
+    """Whether the entry is one of a slot's alternatives."""
+    placement = await session.get(ManuscriptPlacement, id)
+    return placement is not None and await is_slot(session, placement.parent_entity_id)
+
+
+async def require_no_slot(session: AsyncSession, ids: Iterable[uuid.UUID | None]) -> None:
+    """Restructuring that would reach into a slot is refused (ADR 0566): a slot holds no text of
+    its own and only its Scenes, and moves as one part."""
+    for id in ids:
+        if await is_slot(session, id):
+            raise ManuscriptMoveConflictError(
+                detail="A set of alternatives holds only its Scenes. Change it from its menu."
+            )
