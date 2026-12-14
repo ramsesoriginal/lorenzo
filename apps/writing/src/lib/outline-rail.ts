@@ -44,6 +44,8 @@ export type RailHooks = {
   refuse(text: string): void;
   /** The work's own settings: its numbering, contents and Editions. */
   settings(section?: 'editions'): void;
+  /** Bring an Edition's Writing archive in as this Book's newest Edition (ADR 0565); a Book's only. */
+  importEdition?(): void;
   /** Hide the rail, as the head's Outline button does. */
   hide(): void;
   /** The part `id` is about to be chosen: under the pointer, or the focused row. */
@@ -600,6 +602,9 @@ export async function outlineRail(
         { label: 'Contents and numbering…', icon: 'list-numbered', run: () => hooks.settings() },
         ...(root.kind === 'edition'
           ? [{ label: 'Editions…', icon: 'kind-edition', run: () => hooks.settings('editions') }]
+          : []),
+        ...(hooks.importEdition
+          ? [{ label: 'Import an Edition…', icon: 'upload', run: () => hooks.importEdition?.() }]
           : []),
         // The next issue of a newspaper, or of any numbered Edition (ADR 0545).
         ...(offersNewIssue(work)

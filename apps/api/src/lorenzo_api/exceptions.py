@@ -1860,6 +1860,13 @@ class ManuscriptExportError(UnprocessableProblem):
     title = "This writing cannot be exported"
 
 
+class ManuscriptImportError(UnprocessableProblem):
+    """A Writing archive that can't be read back in: not an archive, made by a newer Lorenzo,
+    damaged, too large, or of a kind that doesn't fit where it was imported (ADR 0565)."""
+
+    title = "This archive can't be imported"
+
+
 class OutlineChangedError(ConflictProblem):
     """GET .../writing/entries/{id}/texts with a cursor from a read whose outline or texts have
     since changed: the pages already read no longer fit together, so the caller reads it again from

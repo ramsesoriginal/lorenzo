@@ -5316,6 +5316,62 @@ test('the export downloads a Word document that Word-compatible tools can read',
   }
 });
 
+test('a folder of folders comes in as nested Chapters, with front matter as description and notes', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { page, context, tenant, api } = await world(browser, { start: false });
+  try {
+    await page.goto(`/?tenant=${tenant.id}`);
+    await expect(page.getByRole('button', { name: 'Write a book', exact: true })).toBeVisible();
+    // As "Import a folder of Markdown or Word files" asks for it.
+    const picker = page.getByLabel('Choose files to import');
+    await picker.evaluate((input: HTMLInputElement) => {
+      input.webkitdirectory = true;
+    });
+    await picker.setInputFiles('tests/e2e/files/Ferry');
+    await expect(
+      page.getByText('Imported 6 Chapters; front matter keys left out: status.'),
+    ).toBeVisible({ timeout: 30000 });
+    await page.getByRole('link', { name: 'Open “Ferry”' }).click();
+    // The top folder's own file is the Book's text; each folder a Chapter, numbers in order.
+    await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toHaveValue(
+      'The book opens on the water.',
+    );
+    const rows = page.locator('.rail-row .t');
+    await expect(rows).toHaveText([
+      'Ferry',
+      'The crossing',
+      'Dawn on deck',
+      'Part 2',
+      'Dusk',
+      'Part 10',
+      'Night',
+    ]);
+    await expect(page.getByRole('treeitem', { name: /^1\.1 Dawn on deck/ })).toHaveAttribute(
+      'aria-level',
+      '3',
+    );
+    // The folder's own file gives its Chapter its name, text, description and notes.
+    await railRow(page, 'The crossing').click();
+    await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toHaveValue(
+      'The crossing begins.',
+    );
+    const chapter = new URL(page.url()).searchParams.get('entry') ?? '';
+    const texts = await ok(
+      api.GET('/tenants/{tenant_id}/entities/{entity_id}/information', {
+        params: { path: { tenant_id: tenant.id, entity_id: chapter } },
+      }),
+    );
+    const said = JSON.stringify(texts);
+    expect(said).toContain('Ash takes the night ferry.');
+    expect(said).toContain('Check the tide tables.');
+    expect(said).not.toContain('draft');
+  } finally {
+    await context.close();
+  }
+});
+
 test('Markdown files and a folder of them are imported as Chapters', async ({ browser }) => {
   test.setTimeout(150000);
   const { page, context, tenant } = await world(browser);
@@ -6100,6 +6156,7 @@ test('a new account sees the mascot and Write a book, which opens Chapter 1 read
       /^A character’s account:/,
       'Import Markdown or Word files',
       'Import a folder of Markdown or Word files',
+      'Import a Writing archive (.zip)',
     ]);
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Write a book', exact: true }).click();
@@ -6572,6 +6629,157 @@ test('a part says who wrote it, in the world, from a chip under its title, and R
     await menu.getByText('No byline', { exact: true }).click();
     await expect(page.locator('.byline-chip')).toHaveText('Add a byline');
     await expect(undoToast(page, 'No byline')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test('Export opened just after switching parts stays open when the part is drawn again', async ({
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const { page, context, tenant } = await world(browser, { start: false });
+  try {
+    await bookWith(page, tenant.id, ['North', 'South']);
+    await railRow(page, 'North').click();
+    // A change the book's page last read without: opening it again shows what was kept, then
+    // draws it again once the fresh read answers (ADR 0556).
+    await page.locator('.byline-chip').click();
+    await page.getByRole('menu', { name: 'Byline' }).getByText('Type a name…').click();
+    const named = page.getByRole('dialog', { name: 'A name that is no entry' });
+    await named.getByRole('textbox', { name: 'Name' }).fill('The Editor');
+    await named.getByRole('button', { name: 'Add byline' }).click();
+    await expect(page.locator('.byline-chip')).toHaveText('by The Editor');
+    await railRow(page, 'One page book').click();
+    await openDetails(page);
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const exporting = page.getByRole('dialog', { name: 'Export' });
+    await exporting.getByRole('button', { name: 'Preview saved writing' }).click();
+    await expect(exporting.locator('article')).toContainText('South words here.');
+    await expect(exporting.locator('article')).toContainText('by The Editor');
+    const downloading = page.waitForEvent('download');
+    await exporting.getByRole('button', { name: 'Download LorenzoScript' }).click();
+    expect((await downloading).suggestedFilename()).toBe('lorenzo-writing.zip');
+    // Closed, it leaves the page; Export opens it again.
+    await exporting.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(exporting).toHaveCount(0);
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await expect(exporting.getByRole('button', { name: 'Preview saved writing' })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test('a Writing archive comes back in: on Home as a new book, into a Book as an Edition, and elsewhere with Details', async ({
+  browser,
+}) => {
+  test.setTimeout(180000);
+  const { page, context, tenant, owner, user } = await world(browser);
+  try {
+    await ok(
+      owner.POST('/tenants/{tenant_id}/entities', {
+        params: { path: { tenant_id: tenant.id } },
+        body: { name: 'Orlea Vint', slug: 'orlea-vint', kinds: ['being'], parents: [] },
+      }),
+    );
+    await bookWith(page, tenant.id, ['North', 'South']);
+    await railRow(page, 'North').click();
+    await page.locator('.work-meta').getByRole('button', { name: 'Add a byline' }).click();
+    await page.getByRole('menu', { name: 'Byline' }).getByText('Find an entry…').click();
+    const picker = page.getByRole('dialog', { name: 'Who wrote it, in the world' });
+    await picker.getByRole('searchbox').fill('Orlea');
+    await picker.getByRole('button', { name: /Orlea Vint/ }).click();
+    await expect(page.locator('.byline-chip')).toHaveText('by Orlea Vint');
+    // The archive, as Export downloads it, opened just after switching parts (#1625).
+    await railRow(page, 'One page book').click();
+    await openDetails(page);
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const exporting = page.getByRole('dialog', { name: 'Export' });
+    await exporting.getByRole('button', { name: 'Preview saved writing' }).click();
+    await expect(exporting.locator('article')).toContainText('South words here.');
+    const downloading = page.waitForEvent('download');
+    await exporting.getByRole('button', { name: 'Download LorenzoScript' }).click();
+    const download = await downloading;
+    expect(download.suggestedFilename()).toBe('lorenzo-writing.zip');
+    const archive = await download.path();
+    await exporting.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(exporting).toHaveCount(0);
+
+    /** Choose `archive` from `run`'s file chooser. */
+    const choose = async (run: () => Promise<void>) => {
+      const choosing = page.waitForEvent('filechooser');
+      await run();
+      await (await choosing).setFiles(archive);
+    };
+    const imported = page.getByRole('status').filter({ hasText: 'Imported “One page book”' });
+
+    // On Home: a new Book, with its chapters, their texts and their byline.
+    await page.goto(`/?tenant=${tenant.id}`);
+    await choose(async () => {
+      await page.getByRole('button', { name: 'Start something else', exact: true }).click();
+      await page.getByRole('menu').getByText('Import a Writing archive (.zip)').click();
+    });
+    await expect(imported).toContainText('2 chapters', { timeout: 30000 });
+    // All of it was found here: nothing to detail.
+    await expect(imported.getByRole('button', { name: 'Details' })).toHaveCount(0);
+    const first = new URL(page.url()).searchParams.get('entry');
+    await railRow(page, 'North').click();
+    await expect(page.getByRole('textbox', { name: 'Manuscript', exact: true })).toHaveValue(
+      'North words here.',
+    );
+    await expect(page.locator('.byline-chip')).toHaveText('by Orlea Vint');
+
+    // Into this Book: its newest Edition, which opens, and the first is still there.
+    await railRow(page, 'One page book').click();
+    await choose(() => more(page, 'Import an Edition…'));
+    await expect(imported).toBeVisible({ timeout: 30000 });
+    await expect.poll(() => new URL(page.url()).searchParams.get('entry')).not.toBe(first);
+    await expect(railRow(page, 'South')).toBeVisible();
+    const top = page.locator('.rail-root');
+    await top.hover();
+    await top.locator('.more').click();
+    await expect(page.getByRole('menuitem', { name: 'Open One page book' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Import an Edition…' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // In another library Orlea isn't found: her byline keeps her name, and Details says so.
+    const other = await ok(
+      owner.POST('/tenants', { body: { name: `Another library ${randomUUID()}` } }),
+    );
+    await ok(
+      owner.POST('/tenants/{tenant_id}/memberships', {
+        params: { path: { tenant_id: other.id } },
+        body: { user_id: user.id, role: 'author' },
+      }),
+    );
+    await page.goto(`/?tenant=${other.id}`);
+    await choose(async () => {
+      await page.getByRole('button', { name: 'Start something else', exact: true }).click();
+      await page.getByRole('menu').getByText('Import a Writing archive (.zip)').click();
+    });
+    await imported.getByRole('button', { name: 'Details' }).click({ timeout: 30000 });
+    const details = page.getByRole('dialog', { name: 'What was not brought in as it was' });
+    await expect(details).toContainText(
+      'A byline names an entry that wasn’t found, so it keeps its name as text: “Orlea Vint”.',
+    );
+    await details.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(details).toHaveCount(0);
+    await railRow(page, 'North').click();
+    await expect(page.locator('.byline-chip')).toHaveText('by Orlea Vint');
+
+    // What isn't an archive is refused in words, and nothing is made.
+    await page.goto(`/?tenant=${other.id}`);
+    const choosing = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Start something else', exact: true }).click();
+    await page.getByRole('menu').getByText('Import a Writing archive (.zip)').click();
+    await (await choosing).setFiles({
+      name: 'notes.zip',
+      mimeType: 'application/zip',
+      buffer: Buffer.from('not a zip'),
+    });
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText(
+      "This isn't a Writing archive.",
+    );
   } finally {
     await context.close();
   }

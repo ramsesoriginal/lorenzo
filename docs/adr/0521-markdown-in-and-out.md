@@ -17,3 +17,7 @@ Writing exported a LorenzoScript ZIP and a printable PDF, and imported nothing. 
 
 - No API change: the import uses the Chapter, Book, manuscript and composition operations that exist; the export is client-side.
 - The converters live under `apps/writing/src/lib/formats/` and become a package when a second app needs them.
+
+## Addendum (2026-12-14): nested folders and front matter
+
+[ADR 0565](0565-a-writing-archive-comes-back-in.md) changes two of the things this ADR does not read: a folder of folders now becomes nested Chapters, and a file's front matter gives its Chapter a description and notes. Everything else here stands.

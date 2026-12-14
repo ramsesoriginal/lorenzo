@@ -3397,6 +3397,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/writing/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Archive
+         * @description Makes the work a `lorenzo-writing/1` archive holds, in one transaction and always with new
+         *     ids: on its own, or with `into_book_id`, an Edition's archive as that Book's newest Edition.
+         *     Authors only. The archive is checked whole first; a refusal (422) says what is wrong. The
+         *     answer names what was made, the page to open, and what was not found or left out.
+         */
+        post: operations["import_archive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/writing/entries/{id}/contents": {
         parameters: {
             query?: never;
@@ -9060,6 +9083,13 @@ export interface components {
             /** Payload Id */
             payload_id?: string | null;
         };
+        /** Body_import_archive */
+        Body_import_archive: {
+            /** File */
+            file: string;
+            /** Into Book Id */
+            into_book_id?: string | null;
+        };
         /** Body_set_cover */
         Body_set_cover: {
             /** File */
@@ -12298,6 +12328,8 @@ export interface components {
             /** Issue Number */
             issue_number?: number | null;
             issue_date?: components["schemas"]["IssueDate"] | null;
+            /** Look */
+            look?: string | null;
         };
         /**
          * ExportPassage
@@ -12373,6 +12405,8 @@ export interface components {
              * @default
              */
             version: string;
+            /** Book Name */
+            book_name?: string | null;
             /** Entries */
             entries: components["schemas"]["ExportEntry"][];
             /** Payloads */
@@ -13174,6 +13208,64 @@ export interface components {
              * @default false
              */
             is_public: boolean;
+        };
+        /**
+         * ImportResult
+         * @description `id` is what was made: the new Book, or the part (an imported Edition, into a Book, is the
+         *     Edition). `open_id` is the page to open.
+         */
+        ImportResult: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Open Id
+             * Format: uuid
+             */
+            open_id: string;
+            /** Name */
+            name: string;
+            summary: components["schemas"]["ImportSummary"];
+        };
+        /**
+         * ImportSummary
+         * @description What was made, and what was not found or left out, for the toast and its Details.
+         */
+        ImportSummary: {
+            /**
+             * Parts
+             * @default 0
+             */
+            parts: number;
+            /**
+             * Chapters
+             * @default 0
+             */
+            chapters: number;
+            /**
+             * Pictures
+             * @default 0
+             */
+            pictures: number;
+            /** New Scenes */
+            new_scenes?: string[];
+            /** Viewpoints Left Out */
+            viewpoints_left_out?: string[];
+            /** Bylines As Names */
+            bylines_as_names?: string[];
+            /** Passages Narrowed */
+            passages_narrowed?: string[];
+            /** Dates Left Out */
+            dates_left_out?: string[];
+            /** Joined Left Out */
+            joined_left_out?: string[];
+            /**
+             * Pictures Left Out
+             * @default 0
+             */
+            pictures_left_out: number;
         };
         /**
          * IncludableOut
@@ -34092,6 +34184,75 @@ export interface operations {
                 };
                 content: {
                     "application/zip": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    import_archive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_archive"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
                 };
             };
             /** @description Validation Error */

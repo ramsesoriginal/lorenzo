@@ -373,7 +373,12 @@ export function exportControls(
   close.addEventListener('click', () => closeDialog(dialog));
   dialog.append(heading, details, close);
   fadeOnDismiss(dialog);
+  // The dialog opens on the page, not in the place its button is: Details is drawn again when a
+  // read answers otherwise (ADR 0556), and that must not take the dialog away while it is open. It
+  // keeps its preview when it is closed, for the next time.
+  dialog.addEventListener('close', () => dialog.remove());
   open.addEventListener('click', () => {
+    if (!dialog.isConnected) document.body.append(dialog);
     openDialog(dialog);
     void Promise.resolve(look())
       .then((now) => {
@@ -381,6 +386,6 @@ export function exportControls(
       })
       .catch(() => {});
   });
-  host.append(open, dialog);
+  host.append(open);
   return host;
 }
