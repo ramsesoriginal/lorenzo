@@ -3,9 +3,10 @@ combinations of kinds a repository may publish (ADR 0217, RFC 0041 section 2).
 
 An entry's kinds are the marker rows it has (`item`, `item_instance`, `being`, `character`): the
 entity table says nothing about kind (ADR 0012). These functions are the one write path to the
-markers the kind route adds and removes (`item`, `being`, `feature`, `location`, `map` and the
-kinds that need no data, ADR 0557); `item_instance` and `character` have their own routes (an
-inventory item is made from a catalog item, a being becomes a character by promotion).
+markers the kind route adds and removes (`item`, `being`, `feature`, `location`, `map`, the
+kinds that need no data, ADR 0557, and `connection` and `relationship` with their ends,
+ADR 0559); `item_instance` and `character` have their own routes (an inventory item is made
+from a catalog item, a being becomes a character by promotion).
 """
 
 from __future__ import annotations
@@ -20,11 +21,16 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorenzo_api.client_ids import insert_with_client_id
+from lorenzo_api.connections import require_connection_room
+from lorenzo_api.entry_visibility import require_visible_entry
 from lorenzo_api.exceptions import (
     EntityKindInUseError,
+    EntityNotFoundError,
     EntitySlugConflictError,
+    InvalidConnectionError,
     InvalidKindRequestError,
     InvalidPrototypeError,
+    InvalidRelationshipError,
     InventoryItemKindError,
     ItemPrototypeInUseError,
 )
@@ -65,6 +71,7 @@ from lorenzo_api.models.manuscript import (
     SceneTelling,
 )
 from lorenzo_api.models.story_session import Scene, SceneAppearance, StorySession
+from lorenzo_api.relationships import require_relationship_room
 
 # The kinds a route may add or remove.
 Kind = Literal[
@@ -205,6 +212,9 @@ async def create_entry(
     system: dict[str, Any] | None = None,
     repeatable: bool = False,
     starts_inactive: bool = False,
+    end_a: uuid.UUID | None = None,
+    end_b: uuid.UUID | None = None,
+    one_way: bool | None = None,
 ) -> Entity:
     """The entry, its link name, its marker rows and its parent edges, flushed in the caller's
     transaction. A taken link name is a 409 and a parent that is not an entry of the tenant a
@@ -219,14 +229,17 @@ async def create_entry(
             raise EntitySlugConflictError(
                 detail=f"Slug {slug!r} is already in use in tenant {tenant_id}"
             )
-    if "connection" in kinds:
-        raise InvalidKindRequestError(
-            detail="A connection joins two entries: make one with POST /connections."
-        )
-    if "relationship" in kinds:
-        raise InvalidKindRequestError(
-            detail="A relationship ties two entries: make one with POST /relationships."
-        )
+    for kind in ("connection", "relationship"):
+        if kind in kinds:
+            await _check_ends(
+                session,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                kind=kind,
+                entity_id=entity_id,
+                end_a=end_a,
+                end_b=end_b,
+            )
     if "social_web" in kinds:
         raise InvalidKindRequestError(
             detail="A social web is made with POST /social-webs, which sets its layout."
@@ -297,10 +310,28 @@ async def create_entry(
     for kind in ("clock", "scene", "book", "carrier", "chapter"):
         if kind in kinds:
             session.add(_FREE_MARKERS[kind](entity_id=entity.id, tenant_id=tenant_id))
-    # A new fact or Event starts restricted (ADR 0305), and so does a new Location or Map alone
-    # until its audience is opened (ADR 0330); a Location or Map beside another kind leaves that
-    # kind's own audience rules alone. One row, whichever of them asks for it.
-    if {"fact", "event"} & set(kinds) or set(kinds) in ({"location"}, {"map"}):
+    for kind, model in (("connection", Connection), ("relationship", Relationship)):
+        if kind in kinds:
+            assert end_a is not None and end_b is not None
+            session.add(
+                model(
+                    entity_id=entity.id,
+                    tenant_id=tenant_id,
+                    end_a=end_a,
+                    end_b=end_b,
+                    one_way=True if one_way else None,
+                )
+            )
+    # A new fact or Event starts restricted (ADR 0305), and so does a new Location, Map, connection
+    # or relationship alone until its audience is opened (ADR 0330, ADR 0363, ADR 0404); one of
+    # those beside another kind leaves that kind's own audience rules alone. One row, whichever of
+    # them asks for it.
+    if {"fact", "event"} & set(kinds) or set(kinds) in (
+        {"location"},
+        {"map"},
+        {"connection"},
+        {"relationship"},
+    ):
         session.add(EntityAudience(entity_id=entity.id, tenant_id=tenant_id, is_public=False))
     for position, parent_id in enumerate(dict.fromkeys(parents)):
         session.add(
@@ -323,27 +354,19 @@ async def add_kind(
     system: dict[str, Any] | None = None,
     repeatable: bool | None = None,
     starts_inactive: bool | None = None,
+    end_a: uuid.UUID | None = None,
+    end_b: uuid.UUID | None = None,
+    one_way: bool | None = None,
 ) -> Literal["created", "changed", "unchanged"]:
     """Gives the entry the kind, and says what happened: `created` the marker row, `changed` an
-    `item`'s `in_public_catalog` or a `feature`'s columns set to another value, or `unchanged`.
+    `item`'s `in_public_catalog`, a `feature`'s columns or a connection's or relationship's ends
+    set to another value, or `unchanged`.
     Touches the entry
     (`updated_by`, and `updated_at`, so its ETag moves) only then. An inventory item never takes
     `item`; it may take `being`."""
     entity_id = entity.id
     existing_kinds = await kinds_of_entry(session, entity_id)
     # Any kind on any entry (ADR 0557): what is refused here is only what would be unsound.
-    if kind == "connection":
-        raise InvalidKindRequestError(
-            detail="A connection joins two entries: make one with POST /connections."
-        )
-    if "connection" in existing_kinds:
-        raise InvalidKindRequestError(detail="A connection is its own kind and has no other.")
-    if kind == "relationship":
-        raise InvalidKindRequestError(
-            detail="A relationship ties two entries: make one with POST /relationships."
-        )
-    if "relationship" in existing_kinds:
-        raise InvalidKindRequestError(detail="A relationship is its own kind and has no other.")
     if kind == "social_web":
         raise InvalidKindRequestError(
             detail="A social web is made with POST /social-webs, which sets its layout."
@@ -428,6 +451,17 @@ async def add_kind(
         if await session.get(Being, entity_id) is None:
             session.add(Being(entity_id=entity_id, tenant_id=tenant_id))
             result = "created"
+    elif kind in ("connection", "relationship"):
+        result = await _add_ends(
+            session,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            kind=kind,
+            entity_id=entity_id,
+            end_a=end_a,
+            end_b=end_b,
+            one_way=one_way,
+        )
     else:
         raise InvalidKindRequestError(detail=f"A {kind} is not given to an entry here.")
     if result != "unchanged":
@@ -435,6 +469,114 @@ async def add_kind(
         _touch(entity, user_id)
         await session.flush()
     return result
+
+
+async def _check_ends(
+    session: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    user_id: uuid.UUID,
+    kind: str,
+    entity_id: uuid.UUID | None,
+    end_a: uuid.UUID | None,
+    end_b: uuid.UUID | None,
+) -> None:
+    """The two ends a connection or relationship needs (ADR 0559): both given, different, entries
+    the writer sees (else the generic 404), and for a relationship no end that is one, itself
+    included, nor an entry that is already an end of one (ADR 0399: the visibility rule would
+    recurse)."""
+    if end_a is None or end_b is None:
+        raise InvalidKindRequestError(
+            detail=f"A {KIND_WORDS[kind]} needs its two ends: send end_a and end_b."
+        )
+    error = InvalidConnectionError if kind == "connection" else InvalidRelationshipError
+    if end_a == end_b:
+        raise error(detail=f"A {KIND_WORDS[kind]} joins two different entries.")
+    for end in (end_a, end_b):
+        await require_visible_entry(session, tenant_id=tenant_id, entity_id=end, user_id=user_id)
+    found = set(
+        await session.scalars(
+            select(Entity.id).where(Entity.tenant_id == tenant_id, Entity.id.in_([end_a, end_b]))
+        )
+    )
+    if found != {end_a, end_b}:
+        raise EntityNotFoundError(detail="No such entry in this library")
+    if kind != "relationship":
+        return
+    if entity_id in (end_a, end_b) or await session.scalar(
+        select(exists().where(Relationship.entity_id.in_([end_a, end_b])))
+    ):
+        raise error(detail="An end of a relationship is not itself one.")
+    if entity_id is not None and await session.scalar(
+        select(
+            exists().where(
+                Relationship.tenant_id == tenant_id,
+                (Relationship.end_a == entity_id) | (Relationship.end_b == entity_id),
+            )
+        )
+    ):
+        raise error(detail="This entry is an end of a relationship, so it is not one itself.")
+
+
+async def _add_ends(
+    session: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    user_id: uuid.UUID,
+    kind: str,
+    entity_id: uuid.UUID,
+    end_a: uuid.UUID | None,
+    end_b: uuid.UUID | None,
+    one_way: bool | None,
+) -> Literal["created", "changed", "unchanged"]:
+    """Gives the entry a connection or relationship marker with its ends, or replaces the ends of
+    the one it has when others are sent. A gained one keeps the entry's audience (ADR 0561)."""
+    model: Any = Connection if kind == "connection" else Relationship
+    marker = await session.get(model, entity_id)
+    if marker is not None:
+        if end_a is None and end_b is None and one_way is None:
+            return "unchanged"
+        wanted_a = marker.end_a if end_a is None else end_a
+        wanted_b = marker.end_b if end_b is None else end_b
+        wanted_way = marker.one_way if one_way is None else (True if one_way else None)
+        if (wanted_a, wanted_b, wanted_way) == (marker.end_a, marker.end_b, marker.one_way):
+            return "unchanged"
+        await _check_ends(
+            session,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            kind=kind,
+            entity_id=entity_id,
+            end_a=wanted_a,
+            end_b=wanted_b,
+        )
+        marker.end_a, marker.end_b, marker.one_way = wanted_a, wanted_b, wanted_way
+        return "changed"
+    await _check_ends(
+        session,
+        tenant_id=tenant_id,
+        user_id=user_id,
+        kind=kind,
+        entity_id=entity_id,
+        end_a=end_a,
+        end_b=end_b,
+    )
+    if kind == "connection":
+        await require_connection_room(session, tenant_id=tenant_id)
+    else:
+        await require_relationship_room(session, tenant_id=tenant_id)
+    session.add(
+        model(
+            entity_id=entity_id,
+            tenant_id=tenant_id,
+            end_a=end_a,
+            end_b=end_b,
+            one_way=True if one_way else None,
+        )
+    )
+    if await session.get(EntityAudience, entity_id) is None:
+        session.add(EntityAudience(entity_id=entity_id, tenant_id=tenant_id, is_public=True))
+    return "created"
 
 
 async def require_no_participations(

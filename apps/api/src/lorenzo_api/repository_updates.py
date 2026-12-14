@@ -52,6 +52,7 @@ from lorenzo_api.models import (
     ComputedStatSelectStep,
     ComputedStatSum,
     ComputedStatSumTerm,
+    Connection,
     Containment,
     Entity,
     EntityFrame,
@@ -70,6 +71,7 @@ from lorenzo_api.models import (
     Location,
     Map,
     MapPlacement,
+    Relationship,
     RepositoryCopy,
     RepositoryCopyLinkAttachment,
     RepositoryCopyLinkEntity,
@@ -184,6 +186,8 @@ _NOT_APPLICABLE = {"value_type"}
 # as the kind route adds and removes them.
 _MARKER_MODELS: dict[str, Any] = {
     "item": Item,
+    "connection": Connection,
+    "relationship": Relationship,
     "being": Being,
     "fact": Fact,
     "location": Location,
@@ -198,7 +202,9 @@ _MARKER_MODELS: dict[str, Any] = {
 }
 # Of those, the ones that carry the entry audience: an entry that gains one keeps its audience
 # (ADR 0561), as the kind route has it, so one with no row gets an open one.
-_OPEN_AUDIENCE_KINDS = frozenset({"fact", "event", "clock", "scene", "book", "carrier", "chapter"})
+_OPEN_AUDIENCE_KINDS = frozenset(
+    {"fact", "event", "clock", "scene", "book", "carrier", "chapter", "connection", "relationship"}
+)
 
 _LINK_MODELS: dict[str, Any] = {
     "entity": (RepositoryCopyLinkEntity, RepositoryCopyLinkEntity.entity_id),
@@ -1118,9 +1124,10 @@ class _Applier:
             await s.flush()
             return True
         if name == "connection":
-            from lorenzo_api.models import Connection
-
             joined = await s.get(Connection, e)
+            if joined is None and change.upstream is None:
+                # The kind went with this update (ADR 0559).
+                return True
             if joined is None or joined.tenant_id != t:
                 self.skip(row, name, "The local entry is no longer a connection")
                 return False
@@ -1135,9 +1142,9 @@ class _Applier:
             await s.flush()
             return True
         if name == "relationship":
-            from lorenzo_api.models import Relationship
-
             tied = await s.get(Relationship, e)
+            if tied is None and change.upstream is None:
+                return True
             if tied is None or tied.tenant_id != t:
                 self.skip(row, name, "The local entry is no longer a relationship")
                 return False
@@ -1932,6 +1939,12 @@ class _Applier:
                             else "starts_inactive"
                         )
                     )
+                if kind in ("connection", "relationship"):
+                    ends = await self._ends(row, kind, e)
+                    if ends is None:
+                        ok = False
+                        continue
+                    values.update(ends)
                 if kind == "map":
                     # A Map has its system (ADR 0336); its look and subject follow as their own
                     # fields of the same update.
@@ -1947,6 +1960,35 @@ class _Applier:
                 if kind in _OPEN_AUDIENCE_KINDS and await s.get(EntityAudience, e) is None:
                     s.add(EntityAudience(entity_id=e, tenant_id=t, is_public=True))
         return ok
+
+    async def _ends(self, row: RowChange, kind: str, e: uuid.UUID) -> dict[str, Any] | None:
+        """The local ends of a connection or relationship an update adds to an entry (ADR 0559),
+        or None, the skip said, when an end is not in the library yet or a relationship would rest
+        on one (ADR 0399)."""
+        upstream = row.upstream.get(kind) or {}
+        end_a = self.resolve("entity", upstream["end_a"]) if upstream.get("end_a") else None
+        end_b = self.resolve("entity", upstream["end_b"]) if upstream.get("end_b") else None
+        if end_a is None or end_b is None or end_a == end_b:
+            self.skip(row, "kinds", f"Copy the entries the {kind} joins first")
+            return None
+        if kind == "relationship" and (
+            e in (end_a, end_b)
+            or await self.session.scalar(
+                select(func.count()).where(
+                    Relationship.tenant_id == self.tenant_id,
+                    (Relationship.entity_id.in_([end_a, end_b]))
+                    | (Relationship.end_a == e)
+                    | (Relationship.end_b == e),
+                )
+            )
+        ):
+            self.skip(row, "kinds", "An end of a relationship is never one here")
+            return None
+        return {
+            "end_a": end_a,
+            "end_b": end_b,
+            "one_way": True if upstream.get("one_way") else None,
+        }
 
     # stat group -------------------------------------------------------------
 

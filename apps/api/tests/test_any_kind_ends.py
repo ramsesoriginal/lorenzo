@@ -91,7 +91,6 @@ async def test_an_entry_gains_a_relationship_and_an_end_is_never_one(raw_client,
         a = await place(gm, t, "Wren", is_public=True)
         b = await place(gm, t, "Rook", is_public=True)
         pact = await entry(gm, t, "Pact")
-        assert (await gm.put(_kinds(t, pact, "item"))).status_code == 201
         url = _kinds(t, pact, "relationship")
         assert (await gm.put(url, json={"end_b": b["id"]})).status_code == 422
         # A relationship naming itself would rest on a relationship.
@@ -231,36 +230,40 @@ async def test_a_connection_and_a_relationship_added_upstream_reach_the_library(
     w = await release_world(raw_client, fake_jwks_server, copied=True)
     try:
         longsword, dagger, orc = w.ids["Longsword"], w.ids["Dagger"], w.ids["Orc"]
-        for kind in ("connection", "relationship"):
+        # Each alone, so the release may be published (the combined ones are slice S9's).
+        gained = {longsword: ("connection", dagger, orc), dagger: ("relationship", orc, longsword)}
+        for origin, (kind, end_a, end_b) in gained.items():
+            await _remove_kind(w, origin, "item")
             added = await w.author.put(
-                _kinds(w.repository, longsword, kind),
-                json={"end_a": str(dagger), "end_b": str(orc)},
+                _kinds(w.repository, origin, kind),
+                json={"end_a": str(end_a), "end_b": str(end_b)},
             )
             assert added.status_code == 201, added.text
         await w.publish(label="1.1", acknowledge_breaking=True)
-        applied = await _apply(w, longsword, confirm=True)
-        assert applied.status_code == 200, applied.text
-        assert applied.json()["not_applied"] == []
-        local = await _local(w, longsword)
-        local_dagger, local_orc = await _local(w, dagger), await _local(w, orc)
-        for model in (Connection, Relationship):
-            marker = await _get(model, local)
-            assert marker is not None, model
+        for origin, (kind, end_a, end_b) in gained.items():
+            applied = await _apply(w, origin, confirm=True)
+            assert applied.status_code == 200, applied.text
+            assert applied.json()["not_applied"] == []
+            local = await _local(w, origin)
+            marker = await _get(Connection if kind == "connection" else Relationship, local)
+            assert marker is not None, kind
             assert (marker.end_a, marker.end_b, marker.tenant_id) == (
-                local_dagger,
-                local_orc,
+                await _local(w, end_a),
+                await _local(w, end_b),
                 w.table,
             )
-        assert await _get(Item, local) is not None
+            assert await _get(Item, local) is None
 
-        for kind in ("connection", "relationship"):
-            await _remove_kind(w, longsword, kind)
+        for origin, (kind, _, _) in gained.items():
+            await _remove_kind(w, origin, kind)
         await w.publish(label="1.2", acknowledge_breaking=True)
-        applied = await _apply(w, longsword, confirm=True)
-        assert applied.status_code == 200, applied.text
-        assert applied.json()["not_applied"] == []
-        assert await _get(Connection, local) is None
-        assert await _get(Relationship, local) is None
-        assert await _get(Item, local) is not None
+        for origin in gained:
+            applied = await _apply(w, origin, confirm=True)
+            assert applied.status_code == 200, applied.text
+            assert applied.json()["not_applied"] == []
+            local = await _local(w, origin)
+            assert await _get(Connection, local) is None
+            assert await _get(Relationship, local) is None
+            assert await _get(Entity, local) is not None
     finally:
         await w.done()

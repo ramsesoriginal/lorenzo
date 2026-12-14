@@ -506,6 +506,9 @@ async def create_entity(
         repeatable=bool(body.repeatable),
         starts_inactive=bool(body.starts_inactive),
         system=body.system,
+        end_a=body.end_a,
+        end_b=body.end_b,
+        one_way=body.one_way,
     )
     if body.visibility is not None:
         audience = await session.get(EntityAudience, entity.id)
@@ -560,7 +563,9 @@ async def add_entity_kind(
     inventory item never takes `item` (`409`); it may take `being`. Any entry takes any of the kinds
     that need no data of their own (`fact`, `event`, `clock`, `scene`, `book`, `carrier`, `chapter`)
     beside its others (ADR 0557), and keeps the audience it has (ADR 0561): one without an audience
-    row gets an open one. `connection`, `relationship` and `social_web` are made by their own routes
+    row gets an open one. `connection` and `relationship` take their `end_a` and `end_b` in the body
+    (ADR 0559, `422` without them; an end of a relationship is never one, ADR 0399); sending other
+    ends to an entry that has the kind replaces them. `social_web` is made by its own route
     (`422`), and so is a `map` without its `system`. Touches the entry, so its
     ETag moves, and is one activity entry. Both honour `If-Match`.
     """
@@ -580,6 +585,16 @@ async def add_entity_kind(
         raise InvalidKindRequestError(
             detail=f"repeatable and starts_inactive are columns of feature, not {kind}"
         )
+    end_a = body.end_a if body is not None else None
+    end_b = body.end_b if body is not None else None
+    one_way = body.one_way if body is not None else None
+    if (end_a is not None or end_b is not None or one_way is not None) and kind not in (
+        "connection",
+        "relationship",
+    ):
+        raise InvalidKindRequestError(
+            detail=f"end_a, end_b and one_way belong to a connection or relationship, not {kind}"
+        )
     result = await add_kind(
         session,
         tenant_id=tenant_id,
@@ -590,6 +605,9 @@ async def add_entity_kind(
         system=system,
         repeatable=repeatable,
         starts_inactive=starts_inactive,
+        end_a=end_a,
+        end_b=end_b,
+        one_way=one_way,
     )
     if result != "unchanged":
         await record_activity(

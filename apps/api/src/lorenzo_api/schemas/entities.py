@@ -96,8 +96,8 @@ class EntityCreate(BaseModel):
     id: uuid.UUID | None = None
     name: str
     slug: Slug | None = None
-    # Every kind the kind route gives (RFC 0059 slice S3), so an entry is all its kinds from the
-    # start; connection, relationship and social_web are refused, made by their own routes.
+    # Every kind the kind route gives (RFC 0059 slices S3 and S5), so an entry is all its kinds from
+    # the start; social_web is refused, made by its own route.
     kinds: list[
         Literal[
             "item",
@@ -120,6 +120,11 @@ class EntityCreate(BaseModel):
     # A Map's system (ADR 0336), required with `map` and only with it.
     system: dict[str, Any] | None = None
     parents: list[uuid.UUID] = []
+    # The two ends of a `connection` or `relationship` (ADR 0559), required with either and only
+    # with them; `one_way` runs from `end_a` to `end_b`.
+    end_a: uuid.UUID | None = None
+    end_b: uuid.UUID | None = None
+    one_way: bool | None = None
     in_public_catalog: bool | None = None
     # The columns of a `feature` (ADR 0454): a holder may hold it twice; its instances begin
     # with `active` off.
@@ -133,6 +138,11 @@ class EntityCreate(BaseModel):
             raise ValueError("in_public_catalog is only for an entry of the kind item")
         if self.system is not None and "map" not in self.kinds:
             raise ValueError("system is only for an entry of the kind map")
+        if (self.end_a is not None or self.end_b is not None or self.one_way is not None) and not {
+            "connection",
+            "relationship",
+        } & set(self.kinds):
+            raise ValueError("end_a, end_b and one_way are for a connection or a relationship")
         if (
             self.repeatable is not None or self.starts_inactive is not None
         ) and "feature" not in self.kinds:
@@ -149,14 +159,20 @@ class EntityCreate(BaseModel):
 
 class EntityKindPut(BaseModel):
     """PUT /tenants/{tenant_id}/entities/{entity_id}/kinds/{kind} - the kind's own columns. Only
-    `item` has one, `in_public_catalog`, and `map` its `system` (ADR 0336, required for a Map); the
-    body may be left out for the others."""
+    `item` has one, `in_public_catalog`, `map` its `system` (ADR 0336, required for a Map), and
+    `connection` and `relationship` their `end_a`, `end_b` and `one_way` (ADR 0559, both ends
+    required); the body may be left out for the others."""
 
     in_public_catalog: bool | None = None
     system: dict[str, Any] | None = None
     # The columns of a `feature` (ADR 0454); a column left out stays as it is.
     repeatable: bool | None = None
     starts_inactive: bool | None = None
+    # The two ends of a `connection` or `relationship` (ADR 0559), required when the entry gains
+    # either; ends that differ from the ones it has replace them.
+    end_a: uuid.UUID | None = None
+    end_b: uuid.UUID | None = None
+    one_way: bool | None = None
 
 
 class EntityParentsRequest(BaseModel):
