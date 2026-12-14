@@ -1191,6 +1191,7 @@ class Kind11(StrEnum):
     observance = "observance"
     edition = "edition"
     scene_telling = "scene_telling"
+    scene_appearance = "scene_appearance"
 
 
 class Visibility(StrEnum):

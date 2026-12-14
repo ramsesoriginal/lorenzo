@@ -5599,11 +5599,12 @@ export interface paths {
          *     ends to an entry that has the kind replaces them. The structural kinds take what they rest on
          *     (ADR 0560): a `calendar` its `definition`, a `calendar_period` its `calendar_id`, `year` and
          *     (below a year) `segment`, `day` and `parent_period_id`, an `observance` its `calendar_id` and
-         *     `rule`, an `edition` its `book_id`, a `scene_telling` its `scene_id` and a `social_web` its
-         *     `layout`; `422` without it, as for a `map` without its `system`, `404` for an entry it names
-         *     that the writer does not see, `409` for a date that already has its period. An entry that has
-         *     one keeps it as it is. Touches the entry, so its ETag moves, and is one activity entry. Both
-         *     honour `If-Match`.
+         *     `rule`, an `edition` its `book_id`, a `scene_telling` its `scene_id`, a `scene_appearance` its
+         *     `scene_id` (it has no Session, ADR 0563; one in a Session is play and takes no other kind) and a
+         *     `social_web` its `layout`; `422` without it, as for a `map` without its `system`, `404` for an
+         *     entry it names that the writer does not see, `409` for a date that already has its period. An
+         *     entry that has one keeps it as it is. Touches the entry, so its ETag moves, and is one activity
+         *     entry. Both honour `If-Match`.
          */
         put: operations["add_entity_kind"];
         post?: never;
@@ -11661,7 +11662,7 @@ export interface components {
              * Kinds
              * @default []
              */
-            kinds: ("item" | "being" | "fact" | "event" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "clock" | "scene" | "book" | "carrier" | "chapter" | "calendar" | "calendar_period" | "observance" | "edition" | "scene_telling")[];
+            kinds: ("item" | "being" | "fact" | "event" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "clock" | "scene" | "book" | "carrier" | "chapter" | "calendar" | "calendar_period" | "observance" | "edition" | "scene_telling" | "scene_appearance")[];
             /** System */
             system?: {
                 [key: string]: unknown;
@@ -11813,8 +11814,8 @@ export interface components {
          *     required), and the structural kinds what they need (ADR 0560): a `calendar` its
          *     `definition`, a `calendar_period` its `calendar_id`, `year` and, below a year, `segment`,
          *     `day` and `parent_period_id`, an `observance` its `calendar_id` and `rule`, an `edition` its
-         *     `book_id`, a `scene_telling` its `scene_id` and a `social_web` its `layout`; the body may be
-         *     left out for the others.
+         *     `book_id`, a `scene_telling` its `scene_id`, a `scene_appearance` its `scene_id` (and no
+         *     Session, ADR 0563) and a `social_web` its `layout`; the body may be left out for the others.
          */
         EntityKindPut: {
             definition?: components["schemas"]["CalendarDefinition-Input"] | null;
@@ -44137,7 +44138,7 @@ export interface operations {
             path: {
                 tenant_id: string;
                 entity_id: string;
-                kind: "item" | "being" | "fact" | "event" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "clock" | "scene" | "book" | "carrier" | "chapter" | "calendar" | "calendar_period" | "observance" | "edition" | "scene_telling";
+                kind: "item" | "being" | "fact" | "event" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "clock" | "scene" | "book" | "carrier" | "chapter" | "calendar" | "calendar_period" | "observance" | "edition" | "scene_telling" | "scene_appearance";
             };
             cookie?: never;
         };
@@ -44210,7 +44211,7 @@ export interface operations {
             path: {
                 tenant_id: string;
                 entity_id: string;
-                kind: "item" | "being" | "fact" | "event" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "clock" | "scene" | "book" | "carrier" | "chapter" | "calendar" | "calendar_period" | "observance" | "edition" | "scene_telling";
+                kind: "item" | "being" | "fact" | "event" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "clock" | "scene" | "book" | "carrier" | "chapter" | "calendar" | "calendar_period" | "observance" | "edition" | "scene_telling" | "scene_appearance";
             };
             cookie?: never;
         };
