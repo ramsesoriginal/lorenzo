@@ -174,7 +174,9 @@ async def entry_in_author_reach(
     )
     # The kinds an Author does not reach in a library: an entry with any of them is not theirs,
     # whatever else it is (ADR 0562, the strictest kind decides).
-    beyond = (Being, Character, ItemInstance, FeatureInstance, StorySession, SceneAppearance)
+    # A scene appearance is the one or the other by its Session (ADR 0563): without one it is
+    # content and reached as a Scene is, in one it is play.
+    beyond = (Being, Character, ItemInstance, FeatureInstance, StorySession)
     kinds: list[tuple[bool, Any]] = [(True, model) for model in reachable] + [
         (False, model) for model in beyond
     ]
@@ -186,7 +188,11 @@ async def entry_in_author_reach(
                         model.entity_id == entity_id, model.tenant_id == tenant_id
                     )
                     for flag, model in kinds
-                )
+                ),
+                select((SceneAppearance.session_entity_id.is_(None)).label("reached")).where(
+                    SceneAppearance.entity_id == entity_id,
+                    SceneAppearance.tenant_id == tenant_id,
+                ),
             )
         )
     ).all()

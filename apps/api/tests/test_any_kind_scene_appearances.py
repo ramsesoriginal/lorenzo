@@ -9,9 +9,10 @@ from typing import Any
 
 import pytest
 from _admin_db import admin_session_factory
+from _author_world import _NO_PLATFORM_ROLES, add_member
 from _fake_jwks import FakeJwksServer
 from _kind_round_trip import _scene
-from _repository_actors import cleanup
+from _repository_actors import cleanup, make_actor
 from conftest import delete_tenant, make_tenant
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -194,3 +195,47 @@ async def test_an_entry_reads_its_kinds_in_that_order(client, test_user_id):
         assert listed.json()["items"][0]["kinds"] == expected
     finally:
         await delete_tenant(t)
+
+
+async def test_an_author_reaches_an_appearance_without_a_session(raw_client, fake_jwks_server):
+    w, campaign, _ = await world(raw_client, fake_jwks_server)
+    try:
+        t = w.tenant_id
+        # An Author who is no GM: a session's managers write its appearances by that standing.
+        author = await make_actor(raw_client, fake_jwks_server, "writer", roles=_NO_PLATFORM_ROLES)
+        await add_member(w.owner, t, author, "author")
+        scene = await w.owner.post(
+            f"/tenants/{t}/scenes", json={"name": "Wreck", "is_public": True}
+        )
+        assert scene.status_code == 201, scene.text
+        scene_id = scene.json()["id"]
+        # An Author makes one with the kind route and with POST /entities, and changes it.
+        made = await author.post(
+            f"/tenants/{t}/entities",
+            json={"name": "Loose", "kinds": ["scene_appearance"], "scene_id": scene_id},
+        )
+        assert made.status_code == 201, made.text
+        loose = made.json()["id"]
+        renamed = await author.patch(f"/tenants/{t}/entities/{loose}", json={"name": "Looser"})
+        assert renamed.status_code == 200, renamed.text
+        bare = await author.post(f"/tenants/{t}/entities", json={"name": "Bare", "kinds": ["fact"]})
+        assert bare.status_code == 201, bare.text
+        gained = await author.put(
+            _kinds(t, bare.json()["id"], "scene_appearance"), json={"scene_id": scene_id}
+        )
+        assert gained.status_code == 201, gained.text
+        # One in a Session stays out of an Author's reach.
+        sid = await make_session(w, campaign)
+        base = f"/tenants/{t}/sessions/{sid}"
+        current = await w.author.get(base)
+        played = await w.author.client.post(
+            base + "/scenes",
+            headers={**w.author.headers, "If-Match": current.headers["etag"]},
+            json={"id": str(uuid.uuid4()), "scene_entity_id": scene_id},
+        )
+        assert played.status_code == 201, played.text
+        appearance = played.json()["scenes"][-1]["id"]
+        touched = await author.patch(f"/tenants/{t}/entities/{appearance}", json={"name": "Mine"})
+        assert touched.status_code in (403, 404), touched.text
+    finally:
+        await w.clean_up()

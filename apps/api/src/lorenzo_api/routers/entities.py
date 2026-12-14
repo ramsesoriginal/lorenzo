@@ -2014,6 +2014,8 @@ async def editable_fact_audience(
                 WritingBiography,
                 Edition,
                 Being,
+                # A scene appearance carries the entry audience too (ADR 0563).
+                SceneAppearance,
             )
         ]
     ):

@@ -654,6 +654,7 @@ async def resolve_information_visibility(
         Chapter,
         Edition,
         Scene,
+        SceneAppearance,
         SceneTelling,
         WritingBiography,
     )
@@ -669,6 +670,15 @@ async def resolve_information_visibility(
     ):
         author_entry_ids |= frozenset(
             await session.scalars(select(Scene.entity_id).where(Scene.tenant_id == tenant_id))
+        )
+        # A scene appearance without a Session, as a Scene (ADR 0563).
+        author_entry_ids |= frozenset(
+            await session.scalars(
+                select(SceneAppearance.entity_id).where(
+                    SceneAppearance.tenant_id == tenant_id,
+                    SceneAppearance.session_entity_id.is_(None),
+                )
+            )
         )
     if (
         author_sees_all
@@ -700,9 +710,13 @@ async def resolve_information_visibility(
                             ItemInstance,
                             FeatureInstance,
                             StorySession,
-                            SceneAppearance,
                         )
-                    )
+                    ),
+                    # One without a Session is content, reached as a Scene is (ADR 0563).
+                    select(SceneAppearance.entity_id).where(
+                        SceneAppearance.tenant_id == tenant_id,
+                        SceneAppearance.session_entity_id.is_not(None),
+                    ),
                 )
             )
         )
