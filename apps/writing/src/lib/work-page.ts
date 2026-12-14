@@ -17,6 +17,7 @@ import { askTitle, splitAfterCaret, undoSplit } from './blocks';
 import { deleteWork, namedTogether, renameEntry, whatDeleteTakes } from './book';
 import { CHAPTER_DRAG, compositionScreen, outlineOf, writingAddress } from './composition';
 import { BRANDING_CSS_URL } from './config';
+import { linkPartCommand, MISSING_PART, setWorkParts, workParts } from './cross-references';
 import { askDelete } from './delete-dialog';
 import type { Hit } from './find-in-work';
 import { findPlace } from './find-place';
@@ -400,6 +401,19 @@ export async function workPage(
     }).catch(() => null);
     if (!next) return;
     rail = next;
+    // What a cross-reference can name: the parts below the top, in reading order (ADR 0568).
+    setWorkParts(
+      tenant,
+      work.id,
+      next.rows
+        .filter((row) => row.parent !== null)
+        .map((row) => ({
+          id: row.id,
+          name: next.name(row.id),
+          number: next.number(row.id),
+          level: row.level,
+        })),
+    );
     railBox.replaceChildren(next.element);
     drawRail();
     fillParts();
@@ -836,6 +850,16 @@ export async function workPage(
               name: 'Import an Edition',
               keywords: ['import', 'archive', 'zip', 'edition', 'issue'],
               run: () => void importEdition(),
+            },
+          ]
+        : []),
+      ...(mode === 'write' && linkPartCommand() && workParts().length
+        ? [
+            {
+              id: 'writing.link-part',
+              name: 'Link to a part…',
+              keywords: ['cross-reference', 'reference', 'link', 'chapter', 'part', 'see'],
+              run: () => linkPartCommand()?.(),
             },
           ]
         : []),
@@ -1392,6 +1416,11 @@ export async function workPage(
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const link = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href]');
     if (!link || link === back || link.target || link.hasAttribute('download')) return;
+    // A cross-reference to a part the work doesn't have leads nowhere (ADR 0568).
+    if (link.getAttribute('href') === MISSING_PART) {
+      event.preventDefault();
+      return;
+    }
     const url = new URL(link.href, location.href);
     if (url.origin !== location.origin) return;
     // A link within the page, as a footnote's, is the browser's to follow.
@@ -1400,7 +1429,9 @@ export async function workPage(
     const inWork = at.entry === work.id || rail?.rows.some((row) => row.id === at.entry);
     if (at.tenant !== tenant || !at.entry || !inWork) return;
     event.preventDefault();
-    void open(at.entry, { mode: at.mode, place: at.outline ? 'settings' : null, hash: url.hash });
+    // A cross-reference opens its part where the reader is, in Write or in Read.
+    const where = link.classList.contains('ls-part') ? mode : at.mode;
+    void open(at.entry, { mode: where, place: at.outline ? 'settings' : null, hash: url.hash });
   });
 
   // The page's keys: Ctrl+E switches, Ctrl+/ the source, Ctrl+\ the rail, Ctrl+Alt+I Details, Ctrl+Shift+F focus.

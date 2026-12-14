@@ -14,6 +14,7 @@ import { createCardCache } from '@lorenzo/entry-preview';
 import { client, unwrap } from './api';
 import { writingAddress } from './composition';
 import { API_BASE_URL } from './config';
+import { MISSING_PART, resolvePart, unmarkMissing } from './cross-references';
 import { cardOpenFor, closeEntryDialog, showEntryDialog, type WrotePart } from './entry-dialog';
 import { appFor, countMentions, pageFor, slugOf } from './mention-links';
 import { readWorkTexts } from './work-texts';
@@ -46,6 +47,8 @@ const { descriptionRenderer } = createDescriptions({
   },
   // Writing reviews its links itself, as they are written (reviewed-link.ts).
   linkNote: () => null,
+  // A cross-reference shows its part's number, from the parts the page holds (ADR 0568).
+  part: resolvePart,
   viewerLocales: createViewer(client).viewerLocales,
   // As everywhere in Writing: a picture is the manuscript's own, never fetched from elsewhere.
   externalImages: false,
@@ -55,12 +58,23 @@ const { descriptionRenderer } = createDescriptions({
 // library at a time; another one gets a renderer of its own.
 let current: { tenant: string; renderer: Renderer } | null = null;
 
-/** The HTML of a text with its mentions resolved, for the texts of `tenant`. */
-export async function renderWithMentions(tenant: string, source: string, home?: string) {
+/** The HTML of a text with its mentions resolved, for the texts of `tenant`. For Read and print
+ * (`read`), a cross-reference to a part the work doesn't have is its words, or `??`, unmarked. */
+export async function renderWithMentions(
+  tenant: string,
+  source: string,
+  home?: string,
+  read = false,
+) {
   if (current?.tenant !== tenant) current = { tenant, renderer: descriptionRenderer(tenant) };
   const { renderer } = current;
   await loadAppLinks();
-  return (await renderer([source], [home]))[0]?.html ?? '';
+  const html = (await renderer([source], [home]))[0]?.html ?? '';
+  if (!read || !html.includes(MISSING_PART)) return html;
+  const drawn = document.createElement('template');
+  drawn.innerHTML = html;
+  unmarkMissing(drawn.content);
+  return drawn.innerHTML;
 }
 
 const loadCard = createCardCache(
