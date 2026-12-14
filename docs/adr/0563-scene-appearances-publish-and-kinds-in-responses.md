@@ -39,6 +39,6 @@ Decided with the maintainer while building the routes:
 - **Audience:** a new appearance alone starts restricted; one added to an entry keeps its audience.
 - **A Scene that still appears is not deleted.**
 - **The migration's downgrade deletes appearances without a session.**
-- **A source that adds the kind after a copy is not yet carried by updates**, as for Edition and Scene telling; a later
-  slice does all three.
+- **A source that adds or removes the kind after a copy is carried by updates** with its Scene
+  (`scene_appearance_scene`), as for Edition and Scene telling (ADR 0560's addendum).
 - **`kinds` in every response follows `_KINDS` order.**
