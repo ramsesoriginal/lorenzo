@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorenzo_api.client_ids import insert_with_client_id
 from lorenzo_api.connections import require_connection_room
+from lorenzo_api.copyable_tables import content_kinds
 from lorenzo_api.entry_visibility import require_visible_entry
 from lorenzo_api.exceptions import (
     CalendarPeriodTakenError,
@@ -126,71 +127,6 @@ _STRUCTURAL_MARKERS: dict[str, Any] = {
     # Without a Session (ADR 0563); one in a Session is made in its outline.
     "scene_appearance": SceneAppearance,
 }
-
-# The combinations of kinds a repository may be published with, each as its kinds in the order
-# `entity_snapshot` writes them (alphabetical). A draft repository may hold any combination the
-# routes allow; publishing is gated by this list (RFC 0041 section 2), and the round-trip matrix
-# (tests/test_kind_matrix.py) holds it complete: a combination is added here together with its
-# row in the matrix, and a row in the matrix is not a combination until it is added here.
-# `item_instance` and `being` + `character` are what repositories held before kinds could be
-# combined, and the matrix covers them.
-PUBLISHABLE_KIND_COMBINATIONS: frozenset[tuple[str, ...]] = frozenset(
-    {
-        (),
-        ("item",),
-        ("fact",),
-        ("calendar",),
-        ("clock",),
-        ("calendar_period",),
-        ("event",),
-        ("observance",),
-        ("book",),
-        ("carrier",),
-        ("edition",),
-        ("chapter",),
-        ("scene_telling",),
-        ("scene",),
-        ("being",),
-        ("being", "item"),
-        ("item_instance",),
-        ("being", "character"),
-        # ADR 0331: a Location beside every other kind. Pairs only; a triple is not published
-        # until it is proven.
-        ("location",),
-        ("being", "location"),
-        ("calendar", "location"),
-        ("calendar_period", "location"),
-        ("clock", "location"),
-        ("event", "location"),
-        ("fact", "location"),
-        ("item", "location"),
-        ("item_instance", "location"),
-        ("location", "observance"),
-        ("location", "scene"),
-        # ADR 0336: a Map beside every other kind, pairs only.
-        ("map",),
-        ("being", "map"),
-        ("calendar", "map"),
-        ("calendar_period", "map"),
-        ("clock", "map"),
-        ("event", "map"),
-        ("fact", "map"),
-        ("item", "map"),
-        ("item_instance", "map"),
-        ("location", "map"),
-        ("map", "observance"),
-        ("map", "scene"),
-        # ADR 0363: a connection is its own kind and combines with none.
-        ("connection",),
-        # ADR 0399: a relationship is its own kind and combines with none.
-        ("relationship",),
-        # ADR 0406: a SocialWeb is its own kind in this slice, as a relationship is.
-        ("social_web",),
-        # ADR 0454: a feature and a feature instance are each their own kind and combine with none.
-        ("feature",),
-        ("feature_instance",),
-    }
-)
 
 
 # The kinds an outer audience row belongs to (the ones PUT ./audience takes, routers/entities.py):
@@ -1198,12 +1134,14 @@ KIND_WORDS = {
 def unpublishable_entries(
     rows: Iterable[tuple[uuid.UUID, str, Sequence[str]]],
 ) -> list[dict[str, Any]]:
-    """The entries (id, name, kinds) whose combination of kinds is not in
-    PUBLISHABLE_KIND_COMBINATIONS, ordered by name."""
+    """The entries (id, name, kinds) with a kind that no content table of the registry belongs to,
+    ordered by name: any combination of kinds publishes, a kind a copy does not carry does not
+    (ADR 0558)."""
+    published = content_kinds()
     return [
         {"id": entity_id, "name": name, "kinds": list(kinds)}
         for entity_id, name, kinds in sorted(rows, key=lambda r: (r[1], str(r[0])))
-        if tuple(kinds) not in PUBLISHABLE_KIND_COMBINATIONS
+        if not set(kinds) <= published
     ]
 
 
@@ -1214,9 +1152,9 @@ def unpublishable_sentence(entries: Sequence[dict[str, Any]]) -> str:
     ]
     more = f", and {len(entries) - 10} more" if len(entries) > 10 else ""
     return (
-        f"{len(entries)} of the entries here have a combination of kinds that copying and "
-        f"updating have not been proven to carry yet: {', '.join(shown)}{more}. "
-        "Take a kind away from each, or keep this repository a draft."
+        f"{len(entries)} of the entries here have a kind that a copy does not carry: "
+        f"{', '.join(shown)}{more}. "
+        "Take that kind away from each, or keep this repository a draft."
     )
 
 

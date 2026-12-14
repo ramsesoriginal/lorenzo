@@ -480,3 +480,10 @@ LINK_MODELS: tuple[Any, ...] = tuple(
 PURGE_COUNTED: frozenset[str] = frozenset(
     {t.name for t in REGISTRY if t.counted_on_purge} | {"attachment"}
 )
+
+
+def content_kinds() -> frozenset[str]:
+    """The kinds a repository can publish (ADR 0558): those that own a content table, which a copy
+    carries. A kind that owns none, a Session's, is play, and a new kind is not published until a
+    line here gives it an owner. Read from the registry each time, so a test can take one away."""
+    return frozenset(t.owner for t in REGISTRY if t.content) - {"entity", "tenant"}
