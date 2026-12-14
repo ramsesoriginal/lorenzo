@@ -18,6 +18,7 @@ import {
 } from '@lorenzo/api-client';
 import { fromBody, toBody } from '../core/formulas';
 import {
+  type DataKind,
   decimalText,
   type EditableKind,
   type EntryFieldTarget,
@@ -25,6 +26,7 @@ import {
   type EntrySummary,
   type FieldSnapshot,
   fieldKey,
+  kindBody,
   type NewEntry,
   type NewText,
   OfflineError,
@@ -590,6 +592,24 @@ export function apiTransport(client: LorenzoClient, tenantId: string): Transport
         };
         const res = on
           ? await client.PUT('/tenants/{tenant_id}/entities/{entity_id}/kinds/{kind}', { params })
+          : await client.DELETE('/tenants/{tenant_id}/entities/{entity_id}/kinds/{kind}', {
+              params,
+            });
+        return toState(id, await unwrap(res), res.response.headers.get('etag'));
+      }),
+
+    // Online, with the kind's own data (ADR 0559, ADR 0560, ADR 0563); only the kind's fields go.
+    setDataKind: (id, kind: DataKind, data, etag) =>
+      guarded(async () => {
+        const params = {
+          path: { ...path, entity_id: id, kind },
+          header: ifMatch(etag),
+        };
+        const res = data
+          ? await client.PUT('/tenants/{tenant_id}/entities/{entity_id}/kinds/{kind}', {
+              params,
+              body: kindBody(kind, data) as Schema<'EntityKindPut'>,
+            })
           : await client.DELETE('/tenants/{tenant_id}/entities/{entity_id}/kinds/{kind}', {
               params,
             });

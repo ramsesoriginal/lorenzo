@@ -24,6 +24,7 @@ import {
   type Backlink,
   canDuplicate,
   canEditStat,
+  type DataKind,
   type EditableKind,
   type EffectivePage,
   type EntryFieldTarget,
@@ -32,6 +33,9 @@ import {
   type FieldSnapshot,
   fieldKey,
   type HeldFormula,
+  type KindData,
+  kindBody,
+  kindDataProblem,
   OfflineError,
   RefusedError,
   type ResolvedEntry,
@@ -262,6 +266,67 @@ export class Bench {
    * call, like the vocabulary's, and cannot be undone.
    */
   deletion = new Map<string, { libraries: number | 'unknown' | null; refused?: string }>();
+
+  /**
+   * The form for a kind that needs data of its own, open on an entry: the kind, what is chosen so
+   * far (kept here, so a redraw keeps it), and the words of a refusal. One per entry.
+   */
+  kindForms = new Map<
+    string,
+    { kind: DataKind; data: KindData; refused?: string; busy?: boolean }
+  >();
+
+  /** Opens the form for giving the entry a data kind (closing another one open on it). */
+  askKind(id: string, kind: DataKind): void {
+    this.kindForms.set(id, { kind, data: {} });
+    this.emit();
+  }
+
+  /** Closes the form, giving nothing. */
+  closeKindForm(id: string): void {
+    this.kindForms.delete(id);
+    this.emit();
+  }
+
+  /**
+   * Gives the entry the open form's kind with what was chosen (`data` given), or takes a data kind
+   * away (`data` null). A direct, online call, like a delete: a refusal is said in the form.
+   * Returns whether it was done.
+   */
+  async setDataKind(id: string, kind: DataKind, data: KindData | null): Promise<boolean> {
+    const form = this.kindForms.get(id);
+    const refuse = (refused: string) => {
+      if (data) this.kindForms.set(id, { kind, data, refused });
+      else this.loadError = refused;
+      this.emit();
+      return false;
+    };
+    if (this.commandsFor(id).length)
+      return refuse('This entry has changes waiting to be sent. Send them, or undo them, first.');
+    if (data) {
+      const problem = kindDataProblem(
+        id,
+        kind,
+        kindBody(kind, data),
+        (e) => this.entry(e)?.kinds ?? [],
+      );
+      if (problem) return refuse(problem);
+      this.kindForms.set(id, { ...(form ?? { kind, data }), busy: true, refused: undefined });
+      this.emit();
+    }
+    let state: EntryState;
+    try {
+      state = await this.transport.setDataKind(id, kind, data, this.mirror.get(id)?.etag ?? null);
+    } catch (e) {
+      return refuse(e instanceof Error ? e.message : 'The server refused it.');
+    }
+    this.mirror.set(id, state);
+    this.entries = this.entries.map((e) => (e.id === id ? { ...e, kinds: [...state.kinds] } : e));
+    this.listed = null;
+    this.kindForms.delete(id);
+    this.emit();
+    return true;
+  }
 
   /** Opens the question of deleting an entry, and reads how many libraries have copied it. */
   async askDelete(id: string): Promise<void> {
