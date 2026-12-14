@@ -5,7 +5,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Literal, cast
 
-from fastapi import APIRouter, Depends, Header, Response
+from fastapi import APIRouter, Depends, Header, Query, Response
 from fastapi_pagination import Page
 from fastapi_pagination.ext.sqlalchemy import apaginate
 from pydantic import BaseModel, ConfigDict, Field
@@ -68,6 +68,7 @@ from lorenzo_api.models import (
     Tenant,
     WritingBiography,
 )
+from lorenzo_api.read_as import AS_DESCRIPTION, WorkReader, list_work_readers, read_as_reader
 from lorenzo_api.routers.story_sessions import create_entry
 
 router = APIRouter(
@@ -624,9 +625,27 @@ async def result(
 
 @router.get("/entries/{id}")
 async def read_entry(
-    tenant_id: uuid.UUID, id: uuid.UUID, response: Response, session: SessionDep, user: CurrentUser
+    tenant_id: uuid.UUID,
+    id: uuid.UUID,
+    response: Response,
+    session: SessionDep,
+    user: CurrentUser,
+    as_: Annotated[str | None, Query(alias="as", description=AS_DESCRIPTION)] = None,
 ) -> WritingEntry:
+    if as_ is not None:
+        await read_as_reader(session, tenant_id, id, user, as_)
     return await result(session, tenant_id, id, user, response)
+
+
+@router.get("/entries/{id}/readers")
+async def read_work_readers(
+    tenant_id: uuid.UUID, id: uuid.UUID, response: Response, session: SessionDep, user: CurrentUser
+) -> list[WorkReader]:
+    """The readers `as` takes for this part (ADR 0569): everyone, the players, and the characters
+    and groups its Share names, with each group's members. Only for those who may write it."""
+    await entry(session, tenant_id, id, user)
+    response.headers["Cache-Control"] = "private, no-store"
+    return await list_work_readers(session, tenant_id, id, user)
 
 
 @router.post("/books", status_code=201)

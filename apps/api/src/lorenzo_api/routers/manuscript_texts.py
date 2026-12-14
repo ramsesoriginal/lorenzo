@@ -43,6 +43,7 @@ from lorenzo_api.models import (
     PayloadDescription,
     SceneTelling,
 )
+from lorenzo_api.read_as import AS_DESCRIPTION, read_as_reader
 from lorenzo_api.routers.writing import entry, passage_versions, result
 
 DEFAULT_PAGE_SIZE = 100
@@ -315,6 +316,7 @@ async def read_outline_texts(
     ] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
     if_none_match: Annotated[str | None, Header()] = None,
+    as_: Annotated[str | None, Query(alias="as", description=AS_DESCRIPTION)] = None,
 ) -> OutlineTextsPage:
     """The manuscript texts of this entry and of every part below it in its outline, in outline
     order, each part once, `limit` entries at a time (ADR 0542).
@@ -323,9 +325,13 @@ async def read_outline_texts(
     `If-None-Match` with it answers `304`. A cursor remembers it; if the outline or its texts
     changed before the next page is read, the answer is `409` and the read starts again.
     """
+    if as_ is not None:
+        await read_as_reader(session, tenant_id, id, user, as_)
     items = await outline_texts(session, tenant_id, id, user)
     token = outline_token(items)
-    headers = {"ETag": f'W/"{token}"', "Cache-Control": "private, no-cache"}
+    # A reader's copy is the caller's alone, and never kept (ADR 0569).
+    cache = "private, no-store" if as_ is not None else "private, no-cache"
+    headers = {"ETag": f'W/"{token}"', "Cache-Control": cache}
     start = 0
     if cursor is not None:
         began_with, after = decode_cursor(cursor)

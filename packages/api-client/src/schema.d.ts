@@ -2944,6 +2944,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/writing/entries/{id}/readers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Work Readers
+         * @description The readers `as` takes for this part (ADR 0569): everyone, the players, and the characters
+         *     and groups its Share names, with each group's members. Only for those who may write it.
+         */
+        get: operations["read_work_readers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/writing/books": {
         parameters: {
             query?: never;
@@ -21473,6 +21494,26 @@ export interface components {
             state: "with_you" | "stashed" | "elsewhere" | "unknown";
             place?: components["schemas"]["PlaceOut"] | null;
         };
+        /**
+         * WorkReader
+         * @description One reader `as` takes, as Writing's "Reading as" menu lists it.
+         */
+        WorkReader: {
+            /** Reader */
+            reader: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "player" | "character" | "group" | "everyone";
+            /** Name */
+            name: string;
+            /**
+             * Members
+             * @default []
+             */
+            members: string[];
+        };
         /** WritingEntry */
         WritingEntry: {
             /**
@@ -32449,7 +32490,10 @@ export interface operations {
     };
     read_entry: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Read as one of the work's readers (ADR 0569): `player:{id}`, `entry:{id}` for a character or a group, or `everyone`. Only for those who may write the work; the answer is what both the reader and the caller read. */
+                as?: string | null;
+            };
             header?: never;
             path: {
                 tenant_id: string;
@@ -32466,6 +32510,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WritingEntry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_work_readers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkReader"][];
                 };
             };
             /** @description Validation Error */
@@ -34812,6 +34922,8 @@ export interface operations {
                 /** @description The `next_cursor` of the previous page; leave out for the first. */
                 cursor?: string | null;
                 limit?: number;
+                /** @description Read as one of the work's readers (ADR 0569): `player:{id}`, `entry:{id}` for a character or a group, or `everyone`. Only for those who may write the work; the answer is what both the reader and the caller read. */
+                as?: string | null;
             };
             header?: {
                 "if-none-match"?: string | null;
