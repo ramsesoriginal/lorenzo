@@ -203,3 +203,26 @@ def test_ends_are_created_before_what_joins_them_and_a_loop_adds_the_kind_after(
 def test_a_reference_to_an_entry_nowhere_is_missing() -> None:
     plan = make_plan(parse(WORLD.replace('end_b = "gate"', 'end_b = "nowhere"')), _state())
     assert any("nowhere" in p for p in plan.problems)
+
+
+class _Detail:
+    """A fake client whose only read is the entry detail."""
+
+    def __init__(self, **fields: Any) -> None:
+        self.fields = fields
+        self.asked: list[str] = []
+
+    def call(self, op: Any, **_: Any) -> Any:
+        self.asked.append(op.operation_id)
+        detail = type("D", (), self.fields)
+        return type("R", (), {"value": detail})
+
+
+def test_an_editions_book_and_an_appearances_scene_come_from_the_entry_detail() -> None:
+    from lorenzo_cli.library.state import _kind_data
+
+    book, scene, me = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    client = _Detail(edition_book_id=book, appearance_scene_id=scene)
+    assert _kind_data(cast(Any, client), uuid.uuid4(), me, "edition") == {"book": book}
+    assert _kind_data(cast(Any, client), uuid.uuid4(), me, "scene_appearance") == {"scene": scene}
+    assert client.asked == ["get_entity", "get_entity"]

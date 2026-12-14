@@ -245,9 +245,29 @@ parents = ["w-root"]
 edition = { book = "w-saga" }
 
 [[entry]]
+slug = "w-saga-two"
+name = "Saga, a book and an edition"
+kinds = ["book", "edition"]
+parents = ["w-root"]
+edition = { book = "w-saga" }
+
+[[entry]]
+slug = "w-tale"
+name = "Tale"
+kinds = ["scene"]
+parents = ["w-root"]
+
+[[entry]]
+slug = "w-tale-told"
+name = "Tale, on its own"
+kinds = ["scene_appearance"]
+parents = ["w-root"]
+scene_appearance = { scene = "w-tale" }
+
+[[entry]]
 slug = "w-everything"
 name = "Everything"
-parents = ["w-harbor", "w-gate", "w-road", "w-ferry", "w-ferry-back", "w-reckoning", "w-year-1", "w-first-1", "w-saga", "w-saga-first"]
+parents = ["w-harbor", "w-gate", "w-road", "w-ferry", "w-ferry-back", "w-reckoning", "w-year-1", "w-first-1", "w-saga", "w-saga-first", "w-saga-two", "w-tale", "w-tale-told"]
 """
 
 
@@ -275,7 +295,7 @@ def test_every_kind_and_its_data_go_in_and_come_back_out(stack: Stack, tmp_path:
         if slug == "w-everything":
             continue  # a leaf, not vocabulary
         assert back[slug].get("kinds", ["item"]) == entry.get("kinds", ["item"]), slug
-        for kind in ("connection", "calendar_period", "edition"):
+        for kind in ("connection", "calendar_period", "edition", "scene_appearance"):
             if kind in entry:
                 assert (
                     back[slug][kind] == {"one_way": False, **entry[kind]}

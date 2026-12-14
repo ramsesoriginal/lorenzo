@@ -209,18 +209,18 @@ def _kind_data(client: LorenzoClient, tenant: UUID, entry_id: UUID, kind: str) -
             "calendar": held.calendar_entity_id,
             "rule": held.rule.model_dump(mode="json", exclude_none=True),
         }
-    if kind in ("edition", "scene_telling"):
-        written = client.call(ops.READ_WRITING_ENTRY, path={**path, "id": entry_id}).value
+    if kind in ("edition", "scene_appearance"):
+        detail = client.call(ops.GET_ENTITY, path={**path, "entity_id": entry_id}).value
         if kind == "edition":
-            # An entry that is a Book too reads as its own Book: its Edition's Book is not there.
-            book = written.book_id if written.book_id != entry_id else None
-            return {"book": book}
+            return {"book": detail.edition_book_id}
+        return {"scene": detail.appearance_scene_id}
+    if kind == "scene_telling":
+        written = client.call(ops.READ_WRITING_ENTRY, path={**path, "id": entry_id}).value
         return {"scene": written.scene_id}
     if kind == "social_web":
         web = client.call(ops.GET_SOCIAL_WEB, path={**path, "web_id": entry_id}).value
         return {"layout": str(getattr(web.layout, "value", web.layout))}
-    # A Scene appearance's Scene has no read of its own yet (ADR 0563).
-    return {}
+    raise ValueError(f"{kind} has no data of its own")
 
 
 def read_kind_data(client: LorenzoClient, state: LibraryState, entry_ids: set[UUID]) -> None:
