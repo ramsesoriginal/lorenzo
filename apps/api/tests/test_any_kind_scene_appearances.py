@@ -20,6 +20,8 @@ from test_story_sessions import make_session, world
 
 from lorenzo_api import entity_kinds
 from lorenzo_api.models import Entity, EntityAudience, Scene, SceneAppearance
+from lorenzo_api.routers.entities import _KINDS
+from lorenzo_api.schemas.entities import KIND_ORDER
 from lorenzo_api.session_access import planning_entry, session_scope
 
 
@@ -164,3 +166,31 @@ async def test_a_repository_scene_appearance_is_copied_without_a_session(
             assert local_scene.tenant_id == scene.table
     finally:
         await cleanup(scene.tenants, [scene.author, scene.gm])
+
+
+def test_kinds_have_one_order_the_order_of_the_kind_list() -> None:
+    assert tuple(kind for kind, _ in _KINDS) == KIND_ORDER
+
+
+async def test_an_entry_reads_its_kinds_in_that_order(client, test_user_id):
+    t = await make_tenant(test_user_id)
+    gm = client
+    try:
+        scene = await entry(gm, t, "Ambush", ("scene",))
+        made = await gm.post(
+            f"/tenants/{t}/entities",
+            json={
+                "name": "Many",
+                "kinds": ["location", "scene_appearance", "fact", "item"],
+                "scene_id": scene,
+            },
+        )
+        assert made.status_code == 201, made.text
+        expected = ["item", "fact", "scene_appearance", "location"]
+        assert made.json()["kinds"] == expected
+        read = await gm.get(f"/tenants/{t}/entities/{made.json()['id']}")
+        assert read.json()["kinds"] == expected
+        listed = await gm.get(f"/tenants/{t}/entities", params={"q": "Many"})
+        assert listed.json()["items"][0]["kinds"] == expected
+    finally:
+        await delete_tenant(t)
