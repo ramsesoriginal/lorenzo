@@ -55,13 +55,24 @@ export function closeEntryDialog() {
 
 /** Below the line of `anchor`, or above it when there is no room, and inside the window. */
 export function placeCard(box: HTMLElement, anchor: Element) {
+  // A card that may be a sheet is one on a phone: it sits at the bottom, wherever its anchor is.
+  const sheet =
+    box.dataset.sheet !== undefined && (matchMedia?.('(max-width: 720px)').matches ?? false);
+  box.dataset.sheet = sheet ? 'true' : 'false';
+  if (sheet) {
+    box.style.left = '';
+    box.style.top = '';
+    return;
+  }
   const at = anchor.getBoundingClientRect();
   const width = box.offsetWidth;
   const height = box.offsetHeight;
   const left = Math.max(8, Math.min(at.left, innerWidth - width - 8));
   const below = at.bottom + height + 12 < innerHeight || at.top - height - 12 < 0;
   box.style.left = `${left}px`;
-  box.style.top = `${below ? at.bottom + 6 : at.top - height - 6}px`;
+  // Where there is room on neither side, it stays in the window, over the anchor if it must.
+  const top = below ? at.bottom + 6 : at.top - height - 6;
+  box.style.top = `${Math.max(8, Math.min(top, innerHeight - height - 8))}px`;
 }
 
 /**

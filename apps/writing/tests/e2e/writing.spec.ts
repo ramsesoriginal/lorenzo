@@ -7067,3 +7067,119 @@ test('an alternative is removed or kept alone, and a player reads only the one u
     await context.close();
   }
 });
+
+test('a comment on selected words gets a mark in the margin, a reply, and is resolved and reopened (ADR 0567)', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { page, context } = await world(browser);
+  try {
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill('The ferryman waits by the water.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    const select = (from: number, to: number) =>
+      text.evaluate(
+        (el: HTMLTextAreaElement, [a, z]) => {
+          el.focus();
+          el.setSelectionRange(a as number, z as number);
+          el.dispatchEvent(new Event('select', { bubbles: true }));
+        },
+        [from, to],
+      );
+
+    // Comment in the formatting bar starts a thread on the selected words.
+    await select(4, 12);
+    const bar = page.getByRole('toolbar', { name: 'Formatting' });
+    await bar.getByRole('button', { name: /^Comment/ }).click();
+    const card = page.getByRole('dialog', { name: 'Comment', exact: true });
+    await expect(card.locator('.comment-quote')).toHaveText('ferryman');
+    await card.getByRole('textbox', { name: 'Comment' }).fill('Name him here?');
+    await card.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect(card).toHaveCount(0);
+    const mark = page.locator('.comment-mark');
+    await expect(mark).toHaveAccessibleName('1 comment on this block. Open');
+
+    // The mark opens the thread; a reply joins it.
+    await mark.click();
+    await expect(card).toContainText('Name him here?');
+    await card.getByRole('textbox', { name: 'Reply' }).fill('Yes, in the first line.');
+    await card.getByRole('button', { name: 'Reply', exact: true }).click();
+    // The card stays open, with the reply in it.
+    await expect(card.locator('.comment-message')).toHaveCount(2);
+    await expect(card).toContainText('Yes, in the first line.');
+    await expect(mark).toHaveAccessibleName('1 comment on this block. Open');
+
+    // One's own message is changed from its ⋯.
+    await card.getByRole('button', { name: 'Your message: more' }).last().click();
+    await page.getByRole('menuitem', { name: 'Edit' }).click();
+    await card.getByRole('textbox', { name: 'Your comment' }).fill('Yes, in the opening line.');
+    await card.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(card).toContainText('Yes, in the opening line.');
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+
+    // Resolved, it leaves the margin; Comments in ⋯ still lists it, and Reopen brings it back.
+    await mark.click();
+    await card.getByRole('button', { name: 'Resolve', exact: true }).click();
+    await expect(mark).toHaveCount(0);
+    await more(page, 'Comments…');
+    const list = page.getByRole('dialog', { name: 'Comments' });
+    await expect(list).toContainText('“ferryman”');
+    await expect(list.getByRole('heading', { name: 'Resolved' })).toBeVisible();
+    await expect(list).toContainText('2 messages');
+    await list.getByRole('button', { name: /ferryman/ }).click();
+    const resolved = page.getByRole('dialog', { name: 'Comment, resolved' });
+    await resolved.getByRole('button', { name: 'Reopen', exact: true }).click();
+    await expect(mark).toHaveAccessibleName('1 comment on this block. Open');
+
+    // The block menu comments on the whole block, and Ctrl+Alt+M on the words selected.
+    await page.getByRole('button', { name: 'Block options' }).first().click();
+    await page.getByRole('menuitem', { name: /^Comment/ }).click();
+    await expect(card.locator('.comment-quote')).toHaveCount(0);
+    await card.getByRole('textbox', { name: 'Comment' }).fill('The whole line is slow.');
+    await card.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect(mark).toHaveAccessibleName('2 comments on this block. Open');
+    await expect(mark).toHaveText('2');
+    await select(26, 31);
+    await page.keyboard.press('Control+Alt+KeyM');
+    await expect(card.locator('.comment-quote')).toHaveText('water');
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+
+    // A comment on the whole part has no mark, and Comments lists it with the others.
+    await more(page, 'Comment on this part');
+    await expect(card).toContainText('On the whole part');
+    await card.getByRole('textbox', { name: 'Comment' }).fill('Too short for a chapter?');
+    await card.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect(card).toHaveCount(0);
+    await more(page, 'Comments…');
+    await expect(list.locator('.comments-thread')).toHaveCount(3);
+    await list.getByRole('button', { name: 'Close' }).click();
+
+    // Two threads on one block: the mark offers each.
+    await mark.click();
+    await expect(page.getByRole('menuitem')).toHaveCount(2);
+    await page.getByRole('menuitem', { name: 'The whole line is slow.' }).click();
+    await expect(card).toContainText('The whole line is slow.');
+    expect((await new AxeBuilder({ page }).include('.comment-card').analyze()).violations).toEqual(
+      [],
+    );
+    await page.keyboard.press('Escape');
+
+    // On a phone the card is a sheet at the bottom.
+    await page.setViewportSize({ width: 430, height: 900 });
+    await mark.click();
+    await page.getByRole('menuitem', { name: 'The whole line is slow.' }).click();
+    const sheet = await card.boundingBox();
+    expect(Math.round((sheet?.y ?? 0) + (sheet?.height ?? 0))).toBe(900);
+    expect(sheet?.width).toBe(430);
+    await page.keyboard.press('Escape');
+
+    // Read shows none of them.
+    await page.getByRole('button', { name: 'Read', exact: true }).click();
+    await expect(page.locator('article')).toContainText('The ferryman waits by the water.');
+    await expect(page.locator('.comment-mark')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
