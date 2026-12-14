@@ -29,6 +29,10 @@ async def test_a_repository_browse_names_every_kind_of_an_entry(
         assert listed.status_code == 200, listed.text
         by_name = {e["name"]: e for e in listed.json()["items"]}
         assert by_name["Fixture calendar"]["kinds"] == ["calendar"]
+        assert by_name["Fixture place"]["kinds"] == ["location"]
+        assert by_name["Fixture map"]["kinds"] == ["map"]
+        assert by_name["Fixture feature"]["kinds"] == ["feature"]
+        assert by_name["Book"]["kinds"] == ["book"]
         assert by_name["Elminster"]["kinds"] == ["being", "character"]
     finally:
         await cleanup([table, faerun], [author, gm])

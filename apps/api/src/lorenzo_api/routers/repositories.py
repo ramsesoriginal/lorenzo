@@ -11,7 +11,7 @@ Two sides, both under /tenants/{tenant_id}: the repository's own
 
 import uuid
 from collections.abc import Callable, Sequence
-from typing import Annotated, Any, Literal, cast, get_args
+from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
 from fastapi_pagination import Page, Params, paginate
@@ -142,7 +142,6 @@ from lorenzo_api.schemas.repositories import (
     CopyStepOut,
     CopyWarningOut,
     DroppedOut,
-    EntityKindName,
     FieldChangeOut,
     HiddenChangesOut,
     IncludableOut,
@@ -1233,12 +1232,8 @@ async def entities_page(
 
         async def _entities_out(entities: Sequence[Entity]) -> list[RepositoryEntityOut]:
             ids = [e.id for e in entities]
-            # Every kind an entry has that the browse has a word for, in `_KINDS` order (ADR 0563).
-            named = set(get_args(EntityKindName))
-            kinds: dict[uuid.UUID, list[EntityKindName]] = {
-                i: [cast(EntityKindName, k) for k in found if k in named]
-                for i, found in (await kinds_of(session, ids)).items()
-            }
+            # Every kind an entry has, in `_KINDS` order (ADR 0563).
+            kinds = await kinds_of(session, ids)
             prototypes: dict[uuid.UUID, list[uuid.UUID]] = {i: [] for i in ids}
             for entity_id, prototype_id in await session.execute(
                 select(EntityPrototype.entity_id, EntityPrototype.prototype_id)

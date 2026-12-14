@@ -13,7 +13,6 @@ see the repository's rows, the profile that says which kind it is, and its relea
 
 import uuid
 from dataclasses import dataclass
-from typing import get_args
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,6 +26,7 @@ from lorenzo_api.release_document_store import (
 )
 from lorenzo_api.repository_content import Content, load_content, public_entry
 from lorenzo_api.repository_releases import ReleaseRef, current_release
+from lorenzo_api.schemas.entities import KIND_ORDER
 from lorenzo_api.schemas.repositories import EntityKindName
 
 __all__ = [
@@ -44,9 +44,9 @@ __all__ = [
     "upstream_copies",
 ]
 
-# The order a browse names an entry's kinds in: every kind the browse has a word for, in `_KINDS`
+# The order a browse names an entry's kinds in: every kind, in `_KINDS`
 # order (ADR 0563), as the live browse answers.
-_KIND_ORDER: tuple[EntityKindName, ...] = get_args(EntityKindName)
+_KIND_ORDER: tuple[EntityKindName, ...] = KIND_ORDER
 
 
 @dataclass(frozen=True)
