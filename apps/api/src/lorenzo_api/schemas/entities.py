@@ -76,6 +76,36 @@ EntityKind = Literal[
     "session",
 ]
 
+# The one order `kinds` is returned in (ADR 0563): the order of `_KINDS` in `routers/entities.py`.
+# A new kind is appended; the order of the others stays.
+KIND_ORDER: tuple[EntityKind, ...] = (
+    "item",
+    "item_instance",
+    "being",
+    "character",
+    "fact",
+    "calendar",
+    "clock",
+    "calendar_period",
+    "event",
+    "observance",
+    "book",
+    "carrier",
+    "edition",
+    "chapter",
+    "scene_telling",
+    "scene",
+    "scene_appearance",
+    "session",
+    "location",
+    "map",
+    "connection",
+    "relationship",
+    "social_web",
+    "feature",
+    "feature_instance",
+)
+
 
 class ResolvedSlugOut(BaseModel):
     """One entry of GET .../entities/resolve - see ADR 0107. `kinds` says
@@ -536,7 +566,7 @@ def _kinds_out(entity: Entity) -> list[EntityKind]:
         kinds.append("feature")
     if entity.__dict__.get("feature_instance_marker") is not None:
         kinds.append("feature_instance")
-    return kinds
+    return sorted(kinds, key=KIND_ORDER.index)
 
 
 class EntityDetailOut(BaseModel):
@@ -555,7 +585,7 @@ class EntityDetailOut(BaseModel):
     stats: list[EntityStatValueOut]
     stat_groups: list[EntitySummary]
     information: list[InformationOut]
-    # What the entry is (ADR 0217): the marker rows it has, in the order of EntityKind.
+    # What the entry is (ADR 0217): the marker rows it has, in KIND_ORDER (ADR 0563).
     kinds: list[EntityKind]
     prototypes: list[EntitySummary]
     instances: list[EntitySummary]
