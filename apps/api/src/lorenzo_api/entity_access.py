@@ -121,7 +121,12 @@ async def controlled_holder_entity_ids(
     )
 
 
-def recursive_descendants_cte(root_entity_ids: frozenset[uuid.UUID], tenant_id: uuid.UUID) -> CTE:
+def recursive_descendants_cte(
+    root_entity_ids: frozenset[uuid.UUID],
+    tenant_id: uuid.UUID,
+    *,
+    excluded: frozenset[uuid.UUID] = frozenset(),
+) -> CTE:
     """Every entity transitively contained in any of root_entity_ids,
     cycle-safe - generalized from routers/item_instances.py's own
     single-container version (RFC 0005's own flagged follow-up: "extracting
@@ -138,6 +143,9 @@ def recursive_descendants_cte(root_entity_ids: frozenset[uuid.UUID], tenant_id: 
     makes a path-array guard alone provably sufficient here (see
     item_instances.py's own docstring for the empirical verification this
     reasoning was originally checked against).
+
+    `excluded`: entries the walk neither returns nor passes through - what a reader may not see
+    is hidden with its contents (ADR 0561). Empty, the statement is the one it always was.
     """
     base = select(
         Containment.child_entity_id.label("child_entity_id"),
@@ -146,6 +154,8 @@ def recursive_descendants_cte(root_entity_ids: frozenset[uuid.UUID], tenant_id: 
         entity_id_among(Containment.parent_entity_id, root_entity_ids),
         Containment.tenant_id == tenant_id,
     )
+    if excluded:
+        base = base.where(~entity_id_among(Containment.child_entity_id, excluded))
     cte = base.cte("entity_access_contained", recursive=True)
     recursive_term = (
         select(
@@ -159,6 +169,10 @@ def recursive_descendants_cte(root_entity_ids: frozenset[uuid.UUID], tenant_id: 
             func.array_length(cte.c.path, 1) < _MAX_CONTAINMENT_DEPTH,
         )
     )
+    if excluded:
+        recursive_term = recursive_term.where(
+            ~entity_id_among(Containment.child_entity_id, excluded)
+        )
     return cte.union_all(recursive_term)
 
 
@@ -310,7 +324,11 @@ async def surroundings(
 
 
 async def reachable_entity_ids(
-    session: AsyncSession, *, root_entity_ids: frozenset[uuid.UUID], tenant_id: uuid.UUID
+    session: AsyncSession,
+    *,
+    root_entity_ids: frozenset[uuid.UUID],
+    tenant_id: uuid.UUID,
+    excluded: frozenset[uuid.UUID] = frozenset(),
 ) -> frozenset[uuid.UUID]:
     """root_entity_ids themselves, plus everything Ownership-owned by one of
     them, plus everything reachable from either of those via Containment,
@@ -319,6 +337,8 @@ async def reachable_entity_ids(
     through containment"), reused as-is for RFC 0005's self-or-managed
     check: an item instance is self-service exactly when its entity_id is
     in this set, computed with the caller's own controlled characters as
+    root_entity_ids. `excluded` is left out with everything below it (a reader's hidden
+    entries, ADR 0561); a check of authority passes none.
     root_entity_ids.
     """
     if not root_entity_ids:
@@ -336,9 +356,9 @@ async def reachable_entity_ids(
         .scalars()
         .all()
     )
-    start = root_entity_ids | owned_ids
+    start = root_entity_ids | (owned_ids - excluded)
 
-    cte = recursive_descendants_cte(start, tenant_id)
+    cte = recursive_descendants_cte(start, tenant_id, excluded=excluded)
     contained_ids = frozenset(
         (await session.execute(select(cte.c.child_entity_id))).scalars().all()
     )

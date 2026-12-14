@@ -1,7 +1,7 @@
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Annotated, Literal, cast
+from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, Depends, Form, Header, Query, Request, Response, UploadFile
 from fastapi_pagination import Page, paginate
@@ -145,6 +145,7 @@ from lorenzo_api.schemas.entities import (
     InformationOrderRequest,
     InformationOut,
     ResolvedSlugOut,
+    stray_structure,
 )
 from lorenzo_api.schemas.knowledge import InformationAudience
 from lorenzo_api.schemas.library_counts import LibraryCountOut
@@ -492,6 +493,10 @@ async def create_entity(
     await require_tenant_participant(session, tenant_id=tenant_id, user=user)
     if not kinds or not set(kinds) <= {"event", "fact"}:
         await get_tenant_context(tenant_id, session, user, request)
+    if {"calendar_period", "observance"} & set(kinds):
+        await _may_write_calendar(
+            session, tenant_id=tenant_id, user=user, structure=body.structure()
+        )
     await author_may_use_kinds(session, tenant_id=tenant_id, user_id=user.id, kinds=kinds)
     entity = await create_entry(
         session,
@@ -505,6 +510,11 @@ async def create_entity(
         entity_id=body.id,
         repeatable=bool(body.repeatable),
         starts_inactive=bool(body.starts_inactive),
+        system=body.system,
+        end_a=body.end_a,
+        end_b=body.end_b,
+        one_way=body.one_way,
+        structure=body.structure(),
     )
     if body.visibility is not None:
         audience = await session.get(EntityAudience, entity.id)
@@ -542,6 +552,17 @@ async def create_entity(
     return out
 
 
+async def _may_write_calendar(
+    session: SessionDep, *, tenant_id: uuid.UUID, user: CurrentUser, structure: dict[str, Any]
+) -> None:
+    """A calendar period or observance is written under its calendar: the writer needs write access
+    on it, as the calendar's own period and observance routes ask (ADR 0560). A calendar that is
+    not there is left to the kind's own check, the generic 404."""
+    calendar_id = structure.get("calendar_id")
+    if calendar_id is not None and await session.get(Calendar, calendar_id) is not None:
+        await authorize_entity_write(session, entity_id=calendar_id, tenant_id=tenant_id, user=user)
+
+
 @router.put("/{entity_id}/kinds/{kind}", dependencies=[Depends(get_tenant_context)])
 async def add_entity_kind(
     tenant_id: uuid.UUID,
@@ -556,8 +577,20 @@ async def add_entity_kind(
 ) -> EntityDetailOut:
     """Gives the entry a kind (ADR 0217): `201` the first time, `200` when it already had it, as
     `PUT /characters/{id}` does. `item` may carry its own column, `in_public_catalog`. An
-    inventory item never takes `item` (`409`); it may take `being`. Touches the entry, so its
-    ETag moves, and is one activity entry. Both honour `If-Match`.
+    inventory item never takes `item` (`409`); it may take `being`. Any entry takes any of the kinds
+    that need no data of their own (`fact`, `event`, `clock`, `scene`, `book`, `carrier`, `chapter`)
+    beside its others (ADR 0557), and keeps the audience it has (ADR 0561): one without an audience
+    row gets an open one. `connection` and `relationship` take their `end_a` and `end_b` in the body
+    (ADR 0559, `422` without them; an end of a relationship is never one, ADR 0399); sending other
+    ends to an entry that has the kind replaces them. The structural kinds take what they rest on
+    (ADR 0560): a `calendar` its `definition`, a `calendar_period` its `calendar_id`, `year` and
+    (below a year) `segment`, `day` and `parent_period_id`, an `observance` its `calendar_id` and
+    `rule`, an `edition` its `book_id`, a `scene_telling` its `scene_id`, a `scene_appearance` its
+    `scene_id` (it has no Session, ADR 0563; one in a Session is play and takes no other kind) and a
+    `social_web` its `layout`; `422` without it, as for a `map` without its `system`, `404` for an
+    entry it names that the writer does not see, `409` for a date that already has its period. An
+    entry that has one keeps it as it is. Touches the entry, so its ETag moves, and is one activity
+    entry. Both honour `If-Match`.
     """
     entity = await get_entity_or_404(session, entity_id, tenant_id)
     await author_may_touch(session, tenant_id=tenant_id, user_id=user.id, entity_id=entity_id)
@@ -575,6 +608,21 @@ async def add_entity_kind(
         raise InvalidKindRequestError(
             detail=f"repeatable and starts_inactive are columns of feature, not {kind}"
         )
+    end_a = body.end_a if body is not None else None
+    end_b = body.end_b if body is not None else None
+    one_way = body.one_way if body is not None else None
+    if (end_a is not None or end_b is not None or one_way is not None) and kind not in (
+        "connection",
+        "relationship",
+    ):
+        raise InvalidKindRequestError(
+            detail=f"end_a, end_b and one_way belong to a connection or relationship, not {kind}"
+        )
+    structure = body.structure() if body is not None else {}
+    if stray := stray_structure(structure, {kind}):
+        raise InvalidKindRequestError(detail=f"{', '.join(stray)} do not belong to {kind}")
+    if kind in ("calendar_period", "observance"):
+        await _may_write_calendar(session, tenant_id=tenant_id, user=user, structure=structure)
     result = await add_kind(
         session,
         tenant_id=tenant_id,
@@ -585,6 +633,10 @@ async def add_entity_kind(
         system=system,
         repeatable=repeatable,
         starts_inactive=starts_inactive,
+        end_a=end_a,
+        end_b=end_b,
+        one_way=one_way,
+        structure=structure,
     )
     if result != "unchanged":
         await record_activity(
@@ -620,6 +672,10 @@ async def remove_entity_kind(
     """Takes a kind away from the entry and answers `200` with the entry, which survives
     (ADR 0217), whether or not it had the kind. `409` for `item` while an inventory item inherits
     from the entry directly, and for `being` while the entry is a character: demote it first.
+    `409` too for a kind something still refers to the entry as (an Event's participants, a
+    clock's readings, a book's Editions, a scene's appearances or tellings, a manuscript's
+    placements, a calendar's periods and observances, a period's own periods and dated entries).
+    The audience row stays while any kind remains (ADR 0557).
     Honours `If-Match`, touches the entry and is one activity entry.
     """
     entity = await get_entity_or_404(session, entity_id, tenant_id)
@@ -821,6 +877,10 @@ async def entity_detail_reader(
     }
     if entity.containment is not None:
         related.add(entity.containment.parent_entity_id)
+    if entity.scene_appearance is not None:
+        related.add(entity.scene_appearance.scene_entity_id)
+    if entity.edition is not None:
+        related.add(entity.edition.book_entity_id)
     return await resolve_information_reader(
         session,
         user_id=user_id,
@@ -1958,6 +2018,8 @@ async def editable_fact_audience(
                 WritingBiography,
                 Edition,
                 Being,
+                # A scene appearance carries the entry audience too (ADR 0563).
+                SceneAppearance,
             )
         ]
     ):

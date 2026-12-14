@@ -202,7 +202,10 @@ class CapacityCheck:
     async def _measure(self) -> tuple[dict[uuid.UUID, Values], Contents]:
         """Each chain container's resolved stats, plus its loads under their
         synthetic keys; and what's inside, for the moved items' sizes."""
-        loaded = await load_contents(self.session, tenant_id=self.tenant_id, root_ids=self.chain)
+        # What is physically there, whatever the mover may see (ADR 0561 is about reads).
+        loaded = await load_contents(
+            self.session, tenant_id=self.tenant_id, root_ids=self.chain, hidden=frozenset()
+        )
         own: dict[uuid.UUID, list[VEffectiveStat]] = {entity_id: [] for entity_id in self.chain}
         for stat in await self.session.scalars(
             select(VEffectiveStat)

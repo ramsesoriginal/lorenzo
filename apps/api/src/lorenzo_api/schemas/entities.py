@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import Request
+from lorenzo_calendar import CalendarDefinition, RecurrenceRule
 from pydantic import (
     BaseModel,
     BeforeValidator,
@@ -17,6 +18,7 @@ from lorenzo_api.schemas.common import EntitySummary, Slug
 from lorenzo_api.schemas.dice import DiceOut, dice_out
 from lorenzo_api.schemas.payloads import PayloadOut, payload_to_schema
 from lorenzo_api.schemas.vocabulary_check import FindingOut
+from lorenzo_api.social_webs import Layout
 from lorenzo_api.stat_evaluation import evaluate
 
 
@@ -74,6 +76,36 @@ EntityKind = Literal[
     "session",
 ]
 
+# The one order `kinds` is returned in (ADR 0563): the order of `_KINDS` in `routers/entities.py`.
+# A new kind is appended; the order of the others stays.
+KIND_ORDER: tuple[EntityKind, ...] = (
+    "item",
+    "item_instance",
+    "being",
+    "character",
+    "fact",
+    "calendar",
+    "clock",
+    "calendar_period",
+    "event",
+    "observance",
+    "book",
+    "carrier",
+    "edition",
+    "chapter",
+    "scene_telling",
+    "scene",
+    "scene_appearance",
+    "session",
+    "location",
+    "map",
+    "connection",
+    "relationship",
+    "social_web",
+    "feature",
+    "feature_instance",
+)
+
 
 class ResolvedSlugOut(BaseModel):
     """One entry of GET .../entities/resolve - see ADR 0107. `kinds` says
@@ -87,7 +119,60 @@ class ResolvedSlugOut(BaseModel):
     kinds: list[EntityKind]
 
 
-class EntityCreate(BaseModel):
+class StructureFields(BaseModel):
+    """What a structural kind needs (ADR 0560), the same in the kind route and in
+    `POST /entities`: each field belongs to the kinds `STRUCTURE_FIELDS` names, and is refused
+    (422) beside none of them."""
+
+    # A calendar's definition.
+    definition: CalendarDefinition | None = None
+    # The calendar of a calendar period or an observance.
+    calendar_id: uuid.UUID | None = None
+    # A calendar period's date: its year, and for a month or day its segment and day, with the
+    # period one level up (the year of a month, the month of a day) as its parent.
+    year: int | None = Field(default=None, strict=True, ge=-1000000, le=1000000)
+    segment: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9-]{0,63}$")
+    day: int | None = Field(default=None, strict=True, ge=1, le=1000)
+    parent_period_id: uuid.UUID | None = None
+    # An observance's rule.
+    rule: RecurrenceRule | None = None
+    # The Book of an Edition, and the Scene of a Scene telling or of a scene appearance without a
+    # Session (ADR 0563).
+    book_id: uuid.UUID | None = None
+    scene_id: uuid.UUID | None = None
+    # A social web's layout.
+    layout: Layout | None = None
+
+    def structure(self) -> dict[str, Any]:
+        """The structural fields that were sent, as the columns take them."""
+        return {
+            name: (value.model_dump(mode="json") if isinstance(value, BaseModel) else value)
+            for name in STRUCTURE_FIELDS
+            if (value := getattr(self, name)) is not None
+        }
+
+
+# The kinds each structural field belongs to (ADR 0560).
+STRUCTURE_FIELDS: dict[str, frozenset[str]] = {
+    "definition": frozenset({"calendar"}),
+    "calendar_id": frozenset({"calendar_period", "observance"}),
+    "year": frozenset({"calendar_period"}),
+    "segment": frozenset({"calendar_period"}),
+    "day": frozenset({"calendar_period"}),
+    "parent_period_id": frozenset({"calendar_period"}),
+    "rule": frozenset({"observance"}),
+    "book_id": frozenset({"edition"}),
+    "scene_id": frozenset({"scene_telling", "scene_appearance"}),
+    "layout": frozenset({"social_web"}),
+}
+
+
+def stray_structure(sent: dict[str, Any], kinds: set[str]) -> list[str]:
+    """The structural fields sent that belong to none of the kinds."""
+    return [name for name in sent if not STRUCTURE_FIELDS[name] & kinds]
+
+
+class EntityCreate(StructureFields):
     """POST /tenants/{tenant_id}/entities - see ADR 0217. The entry, its link name, its kinds
     and its parents, in one transaction. `kinds` is `item` and/or `being`; empty makes a bare
     entry, which is what a group is. `in_public_catalog` is only for an `item`.
@@ -96,8 +181,41 @@ class EntityCreate(BaseModel):
     id: uuid.UUID | None = None
     name: str
     slug: Slug | None = None
-    kinds: list[Literal["item", "being", "fact", "event", "feature"]] = []
+    # Every kind the kind route gives (RFC 0059 slices S3, S5, S6 and S7), so an entry is all its
+    # kinds from the start, with what each structural kind needs (ADR 0560, ADR 0563).
+    kinds: list[
+        Literal[
+            "item",
+            "being",
+            "fact",
+            "event",
+            "location",
+            "map",
+            "connection",
+            "relationship",
+            "social_web",
+            "feature",
+            "clock",
+            "scene",
+            "book",
+            "carrier",
+            "chapter",
+            "calendar",
+            "calendar_period",
+            "observance",
+            "edition",
+            "scene_telling",
+            "scene_appearance",
+        ]
+    ] = []
+    # A Map's system (ADR 0336), required with `map` and only with it.
+    system: dict[str, Any] | None = None
     parents: list[uuid.UUID] = []
+    # The two ends of a `connection` or `relationship` (ADR 0559), required with either and only
+    # with them; `one_way` runs from `end_a` to `end_b`.
+    end_a: uuid.UUID | None = None
+    end_b: uuid.UUID | None = None
+    one_way: bool | None = None
     in_public_catalog: bool | None = None
     # The columns of a `feature` (ADR 0454): a holder may hold it twice; its instances begin
     # with `active` off.
@@ -109,6 +227,15 @@ class EntityCreate(BaseModel):
     def _catalog_needs_item(self) -> EntityCreate:
         if self.in_public_catalog is not None and "item" not in self.kinds:
             raise ValueError("in_public_catalog is only for an entry of the kind item")
+        if self.system is not None and "map" not in self.kinds:
+            raise ValueError("system is only for an entry of the kind map")
+        if (self.end_a is not None or self.end_b is not None or self.one_way is not None) and not {
+            "connection",
+            "relationship",
+        } & set(self.kinds):
+            raise ValueError("end_a, end_b and one_way are for a connection or a relationship")
+        if stray := stray_structure(self.structure(), set(self.kinds)):
+            raise ValueError(f"{', '.join(stray)} belong to none of the kinds given")
         if (
             self.repeatable is not None or self.starts_inactive is not None
         ) and "feature" not in self.kinds:
@@ -116,23 +243,33 @@ class EntityCreate(BaseModel):
                 "repeatable and starts_inactive are only for an entry of the kind feature"
             )
         if self.visibility is not None:
-            if set(self.kinds) not in ({"event"}, {"fact"}):
+            if not {"event", "fact"} & set(self.kinds):
                 raise ValueError("Creation visibility is for Events and Facts")
-            if self.visibility == "participants" and self.kinds != ["event"]:
+            if self.visibility == "participants" and "event" not in self.kinds:
                 raise ValueError("Facts have no participants")
         return self
 
 
-class EntityKindPut(BaseModel):
+class EntityKindPut(StructureFields):
     """PUT /tenants/{tenant_id}/entities/{entity_id}/kinds/{kind} - the kind's own columns. Only
-    `item` has one, `in_public_catalog`, and `map` its `system` (ADR 0336, required for a Map); the
-    body may be left out for the others."""
+    `item` has one, `in_public_catalog`, `map` its `system` (ADR 0336, required for a Map),
+    `connection` and `relationship` their `end_a`, `end_b` and `one_way` (ADR 0559, both ends
+    required), and the structural kinds what they need (ADR 0560): a `calendar` its
+    `definition`, a `calendar_period` its `calendar_id`, `year` and, below a year, `segment`,
+    `day` and `parent_period_id`, an `observance` its `calendar_id` and `rule`, an `edition` its
+    `book_id`, a `scene_telling` its `scene_id`, a `scene_appearance` its `scene_id` (and no
+    Session, ADR 0563) and a `social_web` its `layout`; the body may be left out for the others."""
 
     in_public_catalog: bool | None = None
     system: dict[str, Any] | None = None
     # The columns of a `feature` (ADR 0454); a column left out stays as it is.
     repeatable: bool | None = None
     starts_inactive: bool | None = None
+    # The two ends of a `connection` or `relationship` (ADR 0559), required when the entry gains
+    # either; ends that differ from the ones it has replace them.
+    end_a: uuid.UUID | None = None
+    end_b: uuid.UUID | None = None
+    one_way: bool | None = None
 
 
 class EntityParentsRequest(BaseModel):
@@ -429,7 +566,12 @@ def _kinds_out(entity: Entity) -> list[EntityKind]:
         kinds.append("feature")
     if entity.__dict__.get("feature_instance_marker") is not None:
         kinds.append("feature_instance")
-    return kinds
+    return sorted(kinds, key=KIND_ORDER.index)
+
+
+def _seen(entity_id: uuid.UUID | None, visibility: InformationReader) -> uuid.UUID | None:
+    """`entity_id` if the reader sees that entry, else none."""
+    return entity_id if entity_id is not None and visibility.can_see_entry(entity_id) else None
 
 
 class EntityDetailOut(BaseModel):
@@ -448,13 +590,17 @@ class EntityDetailOut(BaseModel):
     stats: list[EntityStatValueOut]
     stat_groups: list[EntitySummary]
     information: list[InformationOut]
-    # What the entry is (ADR 0217): the marker rows it has, in the order of EntityKind.
+    # What the entry is (ADR 0217): the marker rows it has, in KIND_ORDER (ADR 0563).
     kinds: list[EntityKind]
     prototypes: list[EntitySummary]
     instances: list[EntitySummary]
     parent: EntitySummary | None
     quantity: int | None
     children: list[EntitySummary]
+    # What the entry rests on as a Scene appearance or an Edition (RFC 0059): the Scene it shows
+    # and the Book it is of, null when it is not that kind or the reader does not see that entry.
+    appearance_scene_id: uuid.UUID | None = None
+    edition_book_id: uuid.UUID | None = None
 
     @classmethod
     def from_entity(
@@ -468,6 +614,13 @@ class EntityDetailOut(BaseModel):
             updated_at=entity.updated_at,
             kinds=_kinds_out(entity),
             stats=_stats_out(entity, visibility),
+            appearance_scene_id=_seen(
+                getattr(entity.__dict__.get("scene_appearance"), "scene_entity_id", None),
+                visibility,
+            ),
+            edition_book_id=_seen(
+                getattr(entity.__dict__.get("edition"), "book_entity_id", None), visibility
+            ),
             # entity.stat_groups is list[StatGroup], not list[Entity] - built
             # directly rather than through EntitySummary.from_entity (which
             # is typed for Entity specifically), reusing EntitySummary only

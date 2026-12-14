@@ -403,6 +403,8 @@ class Content:
     edition_numbers: dict[uuid.UUID, int] = field(default_factory=dict)
     carrier_coverage: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     editions: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
+    # A scene appearance without a Session -> its Scene (ADR 0563); one in a Session is play.
+    scene_appearances: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
     manuscript_redirects: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     manuscript_placements: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     # A restricted passage's Information -> {before, position}: its place (ADR 0546).
@@ -652,13 +654,18 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
         Entity.id, Entity.name, where=Entity.tenant_id == t, order_by=(Entity.id,)
     ):
         c.entities[entity_id] = name
+    # A scene appearance in a Session is play, like the Session; one without is content (ADR 0563).
+    appearances = await rows(
+        SceneAppearance.entity_id,
+        SceneAppearance.scene_entity_id,
+        SceneAppearance.session_entity_id,
+        where=SceneAppearance.tenant_id == t,
+        order_by=(SceneAppearance.entity_id,),
+    )
+    c.scene_appearances = {e: scene for e, scene, played_in in appearances if played_in is None}
     excluded = set(
         await session.scalars(select(StorySession.entity_id).where(StorySession.tenant_id == t))
-    ) | set(
-        await session.scalars(
-            select(SceneAppearance.entity_id).where(SceneAppearance.tenant_id == t)
-        )
-    )
+    ) | {e for e, _, played_in in appearances if played_in is not None}
     for entity_id in excluded:
         c.entities.pop(entity_id, None)
     for field_name, source_column, target, sharing_column, tenant_column in [
@@ -717,6 +724,8 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
     )
     c.editions = {e: book for e, book, _ in edition_rows}
     c.edition_numbers = {e: number for e, _, number in edition_rows if number is not None}
+    for entity_id in c.scene_appearances:
+        c.kinds[entity_id].add("scene_appearance")
     c.manuscript_redirects = {
         source: {"destination": destination, "payload": payload, "child": child}
         for source, destination, payload, child in await rows(
@@ -1907,6 +1916,19 @@ def _rule_json(rule: dict[str, Any], name: Namer) -> dict[str, Any]:
     }
 
 
+# What each structural kind rests on, as its snapshot key (the 2026-12-14 addenda of ADR 0560 and
+# ADR 0563). Snapshots and released rows made before these keys lack them: an update reads a missing
+# one, on an entry that already had the kind, as unknown and offers no change, and a released row
+# hashed without them is still released (`repository_digest.Row.legacy`).
+PARENT_KEYS: dict[str, str] = {
+    "calendar_period": "calendar_period",
+    "observance_calendar": "observance",
+    "edition_book": "edition",
+    "scene_telling_scene": "scene_telling",
+    "scene_appearance_scene": "scene_appearance",
+}
+
+
 def entity_snapshot(
     content: Content, index: EntityIndex, entity_id: uuid.UUID, name: Namer
 ) -> dict[str, Any]:
@@ -2062,6 +2084,47 @@ def entity_snapshot(
         **(
             {"observance_rule": content.observances[entity_id]["rule"]}
             if entity_id in content.observances
+            else {}
+        ),
+        # What a structural kind rests on, named as the ends of a connection are, so an update
+        # that adds the kind after a copy can translate it (the 2026-12-14 addenda of ADR 0560
+        # and ADR 0563). A snapshot taken before these keys has none of them: see
+        # `PARENT_KEYS`.
+        **(
+            {
+                "calendar_period": {
+                    "calendar": name("entity", content.calendar_periods[entity_id]["calendar"]),
+                    "year": content.calendar_periods[entity_id]["year"],
+                    "segment": content.calendar_periods[entity_id]["segment"],
+                    "day": content.calendar_periods[entity_id]["day"],
+                    "parent": (
+                        name("entity", content.calendar_periods[entity_id]["parent"])
+                        if content.calendar_periods[entity_id]["parent"]
+                        else None
+                    ),
+                }
+            }
+            if entity_id in content.calendar_periods
+            else {}
+        ),
+        **(
+            {"observance_calendar": name("entity", content.observances[entity_id]["calendar"])}
+            if entity_id in content.observances
+            else {}
+        ),
+        **(
+            {"edition_book": name("entity", content.editions[entity_id])}
+            if entity_id in content.editions
+            else {}
+        ),
+        **(
+            {"scene_telling_scene": name("entity", content.tellings[entity_id]["scene"])}
+            if entity_id in content.tellings
+            else {}
+        ),
+        **(
+            {"scene_appearance_scene": name("entity", content.scene_appearances[entity_id])}
+            if entity_id in content.scene_appearances
             else {}
         ),
         "name": content.entities[entity_id],

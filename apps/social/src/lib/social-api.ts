@@ -146,7 +146,10 @@ export async function findEnds(tenant: string, query: string): Promise<EntryChoi
       ),
     ),
   ]);
-  const found = new Map<string, EntryChoice>(beings.map((b) => [b.id, b]));
+  // An end of a relationship is never one (ADR 0399); any other entry may be, whatever else it is.
+  const found = new Map<string, EntryChoice>(
+    beings.filter((b) => !b.kinds.includes('relationship')).map((b) => [b.id, b]),
+  );
   for (const group of groups) {
     if (group.name.toLowerCase().includes(needle) && !found.has(group.id)) {
       found.set(group.id, { id: group.id, name: group.name, kinds: [] });

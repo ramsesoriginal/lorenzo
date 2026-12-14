@@ -1,6 +1,7 @@
 # 0305 - Facts, their subjects and an entry's outer audience
 
 Status: accepted, decided with the maintainer on 2026-10-16. Slice of RFC 0044.
+Combination rules narrowed by [ADR 0557](0557-any-kind-on-any-entry.md).
 
 ## Context
 

@@ -135,7 +135,11 @@ router = APIRouter(
 
 
 def _item_instances_by_container_stmt(
-    tenant_id: uuid.UUID, container_id: uuid.UUID, *, recursive: bool
+    tenant_id: uuid.UUID,
+    container_id: uuid.UUID,
+    *,
+    recursive: bool,
+    hidden: frozenset[uuid.UUID] = frozenset(),
 ) -> Select[Any]:
     if not recursive:
         # Direct children only.
@@ -156,7 +160,9 @@ def _item_instances_by_container_stmt(
     # listing and RFC 0005/0009's reachability walks share one
     # implementation, not two independent copies of the identical
     # containment traversal.
-    cte = recursive_descendants_cte(frozenset({container_id}), tenant_id)
+    # What the reader may not see is not walked through: its contents are hidden with it (ADR
+    # 0561).
+    cte = recursive_descendants_cte(frozenset({container_id}), tenant_id, excluded=hidden)
     return (
         select(VItemInstance)
         .select_from(cte.join(VItemInstance, VItemInstance.entity_id == cte.c.child_entity_id))
@@ -306,7 +312,7 @@ async def list_item_instances(
         # with no other response difference either.
         await get_entity_or_404(session, container_id, tenant_id)
         stmt = _item_instances_by_container_stmt(
-            tenant_id, container_id, recursive=recursive
+            tenant_id, container_id, recursive=recursive, hidden=visibility.audience_hidden
         ).where(predicate)
     else:
         stmt = (
@@ -481,7 +487,10 @@ async def list_item_instances_held_by(
         raise EntityNotFoundError(detail=f"No entity with id {entity_id} in tenant {tenant_id}")
 
     held = await reachable_entity_ids(
-        session, root_entity_ids=frozenset({entity_id}), tenant_id=tenant_id
+        session,
+        root_entity_ids=frozenset({entity_id}),
+        tenant_id=tenant_id,
+        excluded=visibility.audience_hidden,
     )
     stmt = (
         select(VItemInstance, Containment.parent_entity_id)
@@ -641,7 +650,10 @@ async def list_item_instances_controlled_by(
     )
     # What it and its groups own, and everything under either, at any depth.
     walked = await reachable_entity_ids(
-        session, root_entity_ids=frozenset({entity_id}) | group_ids, tenant_id=tenant_id
+        session,
+        root_entity_ids=frozenset({entity_id}) | group_ids,
+        tenant_id=tenant_id,
+        excluded=visibility.audience_hidden,
     )
     # Every containment row under the walk, and every row into what directly
     # holds something in it - a column says when its container holds more
@@ -2719,7 +2731,12 @@ async def _give_contents(
     changes are returned rather than recorded, so bulk-assign can record
     them after it has given the container too.
     """
-    descendants = recursive_descendants_cte(frozenset({container_id}), tenant_id)
+    # What the giver may not see is neither given nor named, nor walked through: its contents are
+    # hidden with it (ADR 0561).
+    visibility = await resolve_information_visibility(session, user_id=user.id, tenant_id=tenant_id)
+    descendants = recursive_descendants_cte(
+        frozenset({container_id}), tenant_id, excluded=visibility.audience_hidden
+    )
     paths: dict[uuid.UUID, list[uuid.UUID]] = {
         child: list(path)
         for child, path in await session.execute(
@@ -2745,6 +2762,7 @@ async def _give_contents(
             await session.execute(
                 select(VItemInstance)
                 .where(VItemInstance.entity_id.in_(inside), VItemInstance.tenant_id == tenant_id)
+                .where(_visible_instance(visibility))
                 .options(*eager_load_options(VItemInstance.entity))
             )
         )
@@ -3160,20 +3178,29 @@ async def bulk_move_item_instances(
 
 
 async def require_physical_container(session: SessionDep, entity_id: uuid.UUID) -> None:
-    from lorenzo_api.models import Calendar, CalendarObservance, CalendarPeriod, StoryEvent
+    from lorenzo_api.models import (
+        Being,
+        Calendar,
+        CalendarObservance,
+        CalendarPeriod,
+        Item,
+        ItemInstance,
+        StoryEvent,
+    )
 
+    def has(*models: Any) -> Any:
+        return or_(*(exists().where(model.entity_id == entity_id) for model in models))
+
+    # A fact, an Event and the calendar family hold no physical things on their own; beside a
+    # physical kind (an item, an inventory item or a being) the entry is a container (ADR 0557).
     if await session.scalar(
         select(
-            or_(
-                *(
-                    exists().where(model.entity_id == entity_id)
-                    for model in (Fact, Calendar, CalendarPeriod, StoryEvent, CalendarObservance)
-                )
-            )
+            has(Fact, StoryEvent, Calendar, CalendarPeriod, CalendarObservance)
+            & ~has(Item, ItemInstance, Being)
         )
     ):
         from lorenzo_api.exceptions import InvalidKindRequestError
 
         raise InvalidKindRequestError(
-            detail="A fact holds information. Choose an entry that can contain physical things."
+            detail="This entry holds no physical things until it is also an item or a being."
         )

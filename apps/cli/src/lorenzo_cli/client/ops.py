@@ -24,11 +24,13 @@ if TYPE_CHECKING:
         CalendarDocumentOutput,
         CalendarImportPlan,
         CalendarImportReceipt,
+        CalendarOut,
         CampaignOut,
         ComparisonFormulaBodyInput,
         ComputedStatDependentOut,
         ComputedStatOut,
         ComputedStatPreviewOut,
+        ConnectionOut,
         ContentsFormulaBodyInput,
         CopyOut,
         CopyPlanOut,
@@ -50,9 +52,11 @@ if TYPE_CHECKING:
         ItemOut,
         LibraryCountOut,
         LinearFormulaBodyInput,
+        MapOut,
         MaxFormulaBodyInput,
         MeOut,
         MinFormulaBodyInput,
+        ObservanceOut,
         OwnedByResponse,
         PackGivenOut,
         PageAttachmentRefOut,
@@ -66,6 +70,7 @@ if TYPE_CHECKING:
         PageInformationOut,
         PageItemInstanceOut,
         PageItemOut,
+        PagePeriodDetailOut,
         PageStatDefinitionOut,
         PageStatGroupOut,
         PageSubscriberOut,
@@ -77,9 +82,11 @@ if TYPE_CHECKING:
         ProductFormulaBodyInput,
         PublishedOut,
         RatioFormulaBodyInput,
+        RelationshipEntryOut,
         ResolvedSlugOut,
         SelectFormulaBodyInput,
         SheetOut,
+        SocialWebDetail,
         StatDefinitionOut,
         StatGroupOut,
         SubscriberOut,
@@ -92,6 +99,7 @@ if TYPE_CHECKING:
         TenantOut,
         UpdatesOut,
         VerdictOut,
+        WritingEntry,
     )
 
     # What PUT .../computed-stats/{id} accepts: the formula itself, of any kind.
@@ -832,8 +840,49 @@ REPLACE_ENTITY_PARENTS: Op[EntityDetailOut] = Op(
 )
 DELETE_ENTITY: Op[None] = Op("delete_entity", "DELETE", f"{_TENANT}/entities/{{entity_id}}")
 
+# The reads that give a kind's own data, for a library export (RFC 0059).
+GET_MAP: Op[MapOut] = Op("get_map", "GET", f"{_TENANT}/maps/{{map_id}}", response_type="MapOut")
+GET_CONNECTION: Op[ConnectionOut] = Op(
+    "get_connection",
+    "GET",
+    f"{_TENANT}/connections/{{connection_id}}",
+    response_type="ConnectionOut",
+)
+GET_RELATIONSHIP: Op[RelationshipEntryOut] = Op(
+    "get_relationship",
+    "GET",
+    f"{_TENANT}/relationships/{{relationship_id}}",
+    response_type="RelationshipEntryOut",
+)
+GET_CALENDAR: Op[CalendarOut] = Op(
+    "get_calendar", "GET", f"{_TENANT}/calendars/{{entity_id}}", response_type="CalendarOut"
+)
+LIST_CALENDAR_PERIODS: Op[PagePeriodDetailOut] = Op(
+    "list_calendar_periods",
+    "GET",
+    f"{_TENANT}/calendar-periods",
+    response_type="PagePeriodDetailOut",
+)
+GET_OBSERVANCE: Op[ObservanceOut] = Op(
+    "get_observance", "GET", f"{_TENANT}/observances/{{entity_id}}", response_type="ObservanceOut"
+)
+READ_WRITING_ENTRY: Op[WritingEntry] = Op(
+    "read_entry", "GET", f"{_TENANT}/writing/entries/{{id}}", response_type="WritingEntry"
+)
+GET_SOCIAL_WEB: Op[SocialWebDetail] = Op(
+    "get_social_web", "GET", f"{_TENANT}/social-webs/{{web_id}}", response_type="SocialWebDetail"
+)
+
 ALL_OPS: tuple[Op[Any], ...] = (
     EXPORT_ENTITIES,
+    GET_MAP,
+    GET_CONNECTION,
+    GET_RELATIONSHIP,
+    GET_CALENDAR,
+    LIST_CALENDAR_PERIODS,
+    GET_OBSERVANCE,
+    READ_WRITING_ENTRY,
+    GET_SOCIAL_WEB,
     REPLACE_ENTITY_PARENTS,
     DELETE_ENTITY,
     PLAN_CALENDAR_IMPORT,

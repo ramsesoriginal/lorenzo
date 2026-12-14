@@ -328,6 +328,7 @@ describe('kindLabel and parentsLine', () => {
   it('calls an item in play an inventory item', () => {
     expect(kindLabel('item_instance')).toBe('Inventory item');
     expect(kindLabel('being')).toBe('Being');
+    expect(kindLabel('social_web')).toBe('Social web');
   });
 
   it('names the parents it can and counts the rest, never showing an id', () => {

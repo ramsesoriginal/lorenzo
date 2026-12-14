@@ -107,6 +107,7 @@ from lorenzo_api.models import (
     RepositoryReleasedRow,
     RepositoryShowcase,
     Scene,
+    SceneAppearance,
     SceneTelling,
     SocialWeb,
     SocialWebEntry,
@@ -128,7 +129,10 @@ from lorenzo_api.repository_content import Content
 
 
 async def seed_every_content_table(
-    session: AsyncSession, tenant_id: uuid.UUID, *, with_copy_records: bool = False
+    session: AsyncSession,
+    tenant_id: uuid.UUID,
+    *,
+    with_copy_records: bool = False,
 ) -> None:
     """Flushes, doesn't commit. `with_copy_records` adds a copy record and
     one copy link of each kind, as if this tenant had copied something -
@@ -835,6 +839,14 @@ async def seed_every_content_table(
             ),
             WritingBiography(entity_id=elminster.id, tenant_id=tenant_id),
         ]
+    )
+    # A scene appearance without a Session is content (ADR 0563).
+    appearance = entity("Appearance")
+    await session.flush()
+    session.add(
+        SceneAppearance(
+            entity_id=appearance.id, tenant_id=tenant_id, scene_entity_id=scene.id, position=0
+        )
     )
     book, edition, chapter = entity("Book"), entity("Edition"), entity("Chapter")
     await session.flush()
