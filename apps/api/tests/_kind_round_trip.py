@@ -49,6 +49,7 @@ _ORDER = [
     "event",
     "observance",
     "scene",
+    "scene_appearance",
     "location",
     "map",
     "connection",
@@ -118,6 +119,20 @@ class _Scene:
             )
 
 
+async def _shared_scene(scene_author: Actor, repository: uuid.UUID) -> str:
+    """The repository's first Scene, made as "Shared narrative" when it has none."""
+    existing = (
+        await scene_author.get(f"/tenants/{repository}/entities", params={"kind": "scene"})
+    ).json()["items"]
+    if existing:
+        return str(existing[0]["id"])
+    source = await scene_author.post(
+        f"/tenants/{repository}/scenes", json={"name": "Shared narrative"}
+    )
+    assert source.status_code == 201, source.text
+    return str(source.json()["id"])
+
+
 async def _make(
     scene_author: Actor,
     repository: uuid.UUID,
@@ -174,18 +189,22 @@ async def _make(
         )
         assert parents_response.status_code == 200, parents_response.text
         return uuid.UUID(entity_id)
+    if kinds == ("scene_appearance",):
+        # Without a session (ADR 0563): an appearance of the repository's shared Scene.
+        scene_id = await _shared_scene(scene_author, repository)
+        made = await scene_author.post(
+            f"/tenants/{repository}/entities",
+            json={
+                "name": name,
+                "kinds": ["scene_appearance"],
+                "scene_id": scene_id,
+                "parents": [str(p) for p in parents],
+            },
+        )
+        assert made.status_code == 201, made.text
+        return uuid.UUID(made.json()["id"])
     if kinds == ("scene_telling",):
-        existing = (
-            await scene_author.get(f"/tenants/{repository}/entities", params={"kind": "scene"})
-        ).json()["items"]
-        if existing:
-            scene_id = existing[0]["id"]
-        else:
-            source = await scene_author.post(
-                f"/tenants/{repository}/scenes", json={"name": "Shared narrative"}
-            )
-            assert source.status_code == 201, source.text
-            scene_id = source.json()["id"]
+        scene_id = await _shared_scene(scene_author, repository)
         made = await scene_author.post(
             f"/tenants/{repository}/writing/tellings", json={"name": name, "scene_id": scene_id}
         )

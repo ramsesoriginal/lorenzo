@@ -51,9 +51,8 @@ from lorenzo_api.routers.entities import _KINDS
 MARKER_TABLE = {kind: model.__tablename__ for kind, model in _KINDS}
 _BY_NAME = {t.name: t for t in REGISTRY}
 
-# The kinds a repository holds: those whose marker table a copy carries. A session and a scene
-# appearance are a campaign's, never copied, so neither is here (a scene appearance without a
-# session is slice S7).
+# The kinds a repository holds: those whose marker table a copy carries. A session is a campaign's,
+# never copied; a scene appearance is held without one (ADR 0563).
 REPOSITORY_KINDS = frozenset(
     kind
     for kind, table in MARKER_TABLE.items()
@@ -119,7 +118,7 @@ DRAWN = _draw(SEED, SUBSETS)
 
 
 def test_the_proof_covers_every_kind_a_repository_holds_and_the_shared_pairs() -> None:
-    assert {kind for kind, _ in _KINDS} - {"session", "scene_appearance"} == REPOSITORY_KINDS
+    assert {kind for kind, _ in _KINDS} - {"session"} == REPOSITORY_KINDS
     assert ("feature", "item") in PAIRS
     assert all(OWNED[kind] for kind in REPOSITORY_KINDS)
 
