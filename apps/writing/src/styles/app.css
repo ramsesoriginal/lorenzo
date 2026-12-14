@@ -1269,7 +1269,7 @@ dialog.ask-marked::backdrop {
   border-radius: var(--radius-pill);
 }
 
-.slot-segments .icon-button {
+.slot-segments .slot-step {
   min-width: 1.75rem;
   min-height: 1.75rem;
   padding: 0;
@@ -1278,7 +1278,7 @@ dialog.ask-marked::backdrop {
   color: var(--text-secondary);
 }
 
-.slot-segments .icon-button:hover {
+.slot-segments .slot-step:hover {
   background: var(--fill-soft);
   color: var(--text-primary);
 }
@@ -1315,7 +1315,7 @@ dialog.ask-marked::backdrop {
 
 /* 44px to touch, as every control (ADR 0566). */
 @media (pointer: coarse) {
-  .slot-segments .icon-button,
+  .slot-segments .slot-step,
   .slot-use.btn {
     min-width: var(--target-min);
     min-height: var(--target-min);
