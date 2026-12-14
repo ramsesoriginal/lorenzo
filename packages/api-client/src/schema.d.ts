@@ -11731,6 +11731,10 @@ export interface components {
             quantity: number | null;
             /** Children */
             children: components["schemas"]["EntitySummary"][];
+            /** Appearance Scene Id */
+            appearance_scene_id?: string | null;
+            /** Edition Book Id */
+            edition_book_id?: string | null;
         };
         /**
          * EntityExportOut
@@ -12026,6 +12030,10 @@ export interface components {
             quantity: number | null;
             /** Children */
             children: components["schemas"]["EntitySummary"][];
+            /** Appearance Scene Id */
+            appearance_scene_id?: string | null;
+            /** Edition Book Id */
+            edition_book_id?: string | null;
             previous: components["schemas"]["PreviousOwnStat"];
             /** Warnings */
             warnings?: components["schemas"]["FindingOut"][] | null;

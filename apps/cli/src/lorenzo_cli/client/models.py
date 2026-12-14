@@ -6600,6 +6600,8 @@ class EntityDetailOut(BaseModel):
     parent: EntitySummary | None
     quantity: int | None = Field(..., title="Quantity")
     children: list[EntitySummary] = Field(..., title="Children")
+    appearance_scene_id: UUID | None = Field(None, title="Appearance Scene Id")
+    edition_book_id: UUID | None = Field(None, title="Edition Book Id")
 
 
 class EntityExportOut(BaseModel):
@@ -6636,6 +6638,8 @@ class EntityStatWriteOut(BaseModel):
     parent: EntitySummary | None
     quantity: int | None = Field(..., title="Quantity")
     children: list[EntitySummary] = Field(..., title="Children")
+    appearance_scene_id: UUID | None = Field(None, title="Appearance Scene Id")
+    edition_book_id: UUID | None = Field(None, title="Edition Book Id")
     previous: PreviousOwnStat
     warnings: list[FindingOut] | None = Field(None, title="Warnings")
 
