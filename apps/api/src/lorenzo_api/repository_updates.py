@@ -19,7 +19,7 @@ from decimal import Decimal
 from typing import Any, Literal
 
 from sqlalchemy import delete, func, insert, select, update
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorenzo_api import dice
@@ -52,6 +52,7 @@ from lorenzo_api.models import (
     ComputedStatSelectStep,
     ComputedStatSum,
     ComputedStatSumTerm,
+    Connection,
     Containment,
     Entity,
     EntityFrame,
@@ -70,6 +71,7 @@ from lorenzo_api.models import (
     Location,
     Map,
     MapPlacement,
+    Relationship,
     RepositoryCopy,
     RepositoryCopyLinkAttachment,
     RepositoryCopyLinkEntity,
@@ -78,6 +80,7 @@ from lorenzo_api.models import (
     RepositoryCopyLinkSystem,
     RepositoryCopyLinkTemplate,
     RepositorySubscription,
+    SocialWeb,
     StatDefinition,
     StatDefinitionEnumValue,
     StatGroup,
@@ -91,7 +94,12 @@ from lorenzo_api.models import (
     TenantKind,
 )
 from lorenzo_api.models.calendar import Calendar
+from lorenzo_api.models.calendar_period import StoryEvent
+from lorenzo_api.models.carrier import Carrier
+from lorenzo_api.models.clock import Clock
 from lorenzo_api.models.fact import EntityAudience, Fact
+from lorenzo_api.models.manuscript import Book, Chapter
+from lorenzo_api.models.story_session import Scene
 from lorenzo_api.repository_access import reading_repository_held
 from lorenzo_api.repository_content import (
     Content,
@@ -175,15 +183,44 @@ _KEY_KIND = {"stats": "stat_definition", "formulas": "stat_definition", "placeme
 _NOT_APPLICABLE = {"value_type"}
 
 # The markers an update may add or remove: an inventory item and a character are made in the
-# library, not by an update.
+# library, not by an update. The kinds that need no data of their own (RFC 0059 slice S3) are here
+# as the kind route adds and removes them.
 _MARKER_MODELS: dict[str, Any] = {
     "item": Item,
+    "connection": Connection,
+    "relationship": Relationship,
     "being": Being,
     "fact": Fact,
     "location": Location,
     "map": Map,
     "feature": Feature,
+    "event": StoryEvent,
+    "clock": Clock,
+    "scene": Scene,
+    "book": Book,
+    "carrier": Carrier,
+    "chapter": Chapter,
+    # Structural kinds whose snapshot carries what they rest on (ADR 0560).
+    "calendar": Calendar,
+    "social_web": SocialWeb,
 }
+# Of those, the ones that carry the entry audience: an entry that gains one keeps its audience
+# (ADR 0561), as the kind route has it, so one with no row gets an open one.
+_OPEN_AUDIENCE_KINDS = frozenset(
+    {
+        "fact",
+        "event",
+        "clock",
+        "scene",
+        "book",
+        "carrier",
+        "chapter",
+        "connection",
+        "relationship",
+        "calendar",
+        "social_web",
+    }
+)
 
 _LINK_MODELS: dict[str, Any] = {
     "entity": (RepositoryCopyLinkEntity, RepositoryCopyLinkEntity.entity_id),
@@ -852,6 +889,9 @@ class _Applier:
     async def apply(self, row: RowChange, chosen: list[FieldChange]) -> set[str]:
         """Applies `chosen`; returns the fields it couldn't apply."""
         failed: set[str] = set()
+        # An entry's kinds first: a field of a kind the update adds (a clock's `ticking`, say) needs
+        # the kind's marker row to be there.
+        chosen = sorted(chosen, key=lambda c: c.field != "kinds")
         for change in chosen:
             ok = await getattr(self, f"_{row.kind}")(row, change)
             if not ok:
@@ -1100,9 +1140,10 @@ class _Applier:
             await s.flush()
             return True
         if name == "connection":
-            from lorenzo_api.models import Connection
-
             joined = await s.get(Connection, e)
+            if joined is None and change.upstream is None:
+                # The kind went with this update (ADR 0559).
+                return True
             if joined is None or joined.tenant_id != t:
                 self.skip(row, name, "The local entry is no longer a connection")
                 return False
@@ -1117,9 +1158,9 @@ class _Applier:
             await s.flush()
             return True
         if name == "relationship":
-            from lorenzo_api.models import Relationship
-
             tied = await s.get(Relationship, e)
+            if tied is None and change.upstream is None:
+                return True
             if tied is None or tied.tenant_id != t:
                 self.skip(row, name, "The local entry is no longer a relationship")
                 return False
@@ -1167,9 +1208,12 @@ class _Applier:
             await s.flush()
             return True
         if name == "social_web":
-            from lorenzo_api.models import SocialWeb, SocialWebEntry, SocialWebType
+            from lorenzo_api.models import SocialWebEntry, SocialWebType
 
             web = await s.get(SocialWeb, e)
+            if web is None and change.upstream is None:
+                # The kind went with this update (ADR 0560).
+                return True
             if web is None or web.tenant_id != t:
                 self.skip(row, name, "The local entry is no longer a social web")
                 return False
@@ -1329,6 +1373,9 @@ class _Applier:
             clock = await s.scalar(
                 select(Clock).where(Clock.entity_id == e, Clock.tenant_id == t).with_for_update()
             )
+            if clock is None and change.upstream is None:
+                # The clock kind went upstream too, and its value with it.
+                return True
             if clock is None:
                 self.skip(row, name, "The local entry is no longer a Clock")
                 return False
@@ -1362,6 +1409,9 @@ class _Applier:
         if name == "calendar_definition":
             from lorenzo_calendar import CalendarDefinition
 
+            if change.upstream is None and await s.get(Calendar, e) is None:
+                # The kind went with this update (ADR 0560).
+                return True
             calendar_definition = CalendarDefinition.model_validate(change.upstream).model_dump(
                 mode="json"
             )
@@ -1881,7 +1931,15 @@ class _Applier:
                 ok = False
             else:
                 marker = _MARKER_MODELS[kind]
-                await s.execute(delete(marker).where(marker.entity_id == e, marker.tenant_id == t))
+                try:
+                    async with s.begin_nested():
+                        await s.execute(
+                            delete(marker).where(marker.entity_id == e, marker.tenant_id == t)
+                        )
+                except IntegrityError:
+                    # Something here still refers to the entry as this kind.
+                    self.skip(row, "kinds", f"something here still uses it as a {kind}")
+                    ok = False
         for kind in change.added or []:
             if kind not in _MARKER_MODELS:
                 self.skip(row, "kinds", f"a {kind.replace('_', ' ')} is made in the library itself")
@@ -1903,6 +1961,36 @@ class _Applier:
                             else "starts_inactive"
                         )
                     )
+                if kind in ("connection", "relationship"):
+                    ends = await self._ends(row, kind, e)
+                    if ends is None:
+                        ok = False
+                        continue
+                    values.update(ends)
+                if kind == "calendar":
+                    # A calendar has its definition (ADR 0560); its reckonings follow as their
+                    # own field of the same update.
+                    from lorenzo_calendar import CalendarDefinition
+                    from pydantic import ValidationError
+
+                    try:
+                        values["definition"] = CalendarDefinition.model_validate(
+                            row.upstream.get("calendar_definition")
+                        ).model_dump(mode="json")
+                    except ValidationError:
+                        self.skip(row, "kinds", "The calendar's definition did not come with it")
+                        ok = False
+                        continue
+                if kind == "social_web":
+                    # A social web has its layout; its members, types and the rest follow as
+                    # the `social_web` field of the same update.
+                    web = row.upstream.get("social_web") or {}
+                    if not web.get("layout"):
+                        self.skip(row, "kinds", "The social web's layout did not come with it")
+                        ok = False
+                        continue
+                    values["layout"] = web["layout"]
+                    values["layout_seed"] = web.get("layout_seed") or 1
                 if kind == "map":
                     # A Map has its system (ADR 0336); its look and subject follow as their own
                     # fields of the same update.
@@ -1915,9 +2003,38 @@ class _Applier:
                         ok = False
                         continue
                 await s.execute(insert(_MARKER_MODELS[kind]).values(**values))
-                if kind == "fact" and await s.get(EntityAudience, e) is None:
-                    s.add(EntityAudience(entity_id=e, tenant_id=t, is_public=False))
+                if kind in _OPEN_AUDIENCE_KINDS and await s.get(EntityAudience, e) is None:
+                    s.add(EntityAudience(entity_id=e, tenant_id=t, is_public=True))
         return ok
+
+    async def _ends(self, row: RowChange, kind: str, e: uuid.UUID) -> dict[str, Any] | None:
+        """The local ends of a connection or relationship an update adds to an entry (ADR 0559),
+        or None, the skip said, when an end is not in the library yet or a relationship would rest
+        on one (ADR 0399)."""
+        upstream = row.upstream.get(kind) or {}
+        end_a = self.resolve("entity", upstream["end_a"]) if upstream.get("end_a") else None
+        end_b = self.resolve("entity", upstream["end_b"]) if upstream.get("end_b") else None
+        if end_a is None or end_b is None or end_a == end_b:
+            self.skip(row, "kinds", f"Copy the entries the {kind} joins first")
+            return None
+        if kind == "relationship" and (
+            e in (end_a, end_b)
+            or await self.session.scalar(
+                select(func.count()).where(
+                    Relationship.tenant_id == self.tenant_id,
+                    (Relationship.entity_id.in_([end_a, end_b]))
+                    | (Relationship.end_a == e)
+                    | (Relationship.end_b == e),
+                )
+            )
+        ):
+            self.skip(row, "kinds", "An end of a relationship is never one here")
+            return None
+        return {
+            "end_a": end_a,
+            "end_b": end_b,
+            "one_way": True if upstream.get("one_way") else None,
+        }
 
     # stat group -------------------------------------------------------------
 

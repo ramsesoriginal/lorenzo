@@ -3,26 +3,39 @@ combinations of kinds a repository may publish (ADR 0217, RFC 0041 section 2).
 
 An entry's kinds are the marker rows it has (`item`, `item_instance`, `being`, `character`): the
 entity table says nothing about kind (ADR 0012). These functions are the one write path to the
-two markers a route may add, `item` and `being`; `item_instance` and `character` have their own
-routes (an inventory item is made from a catalog item, a being becomes a character by promotion).
+markers the kind route adds and removes (`item`, `being`, `feature`, `location`, `map`, the
+kinds that need no data, ADR 0557, `connection` and `relationship` with their ends,
+ADR 0559, and the structural kinds with what they rest on, ADR 0560, a scene appearance
+without a Session among them, ADR 0563); `item_instance` and
+`character` have their own routes (an inventory item is made from a catalog item, a being becomes
+a character by promotion).
 """
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, Literal
 
 from lorenzo_map import MapDocumentError, validate_system
 from sqlalchemy import delete, exists, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorenzo_api.client_ids import insert_with_client_id
+from lorenzo_api.connections import require_connection_room
+from lorenzo_api.copyable_tables import content_kinds
+from lorenzo_api.entry_visibility import require_visible_entry
 from lorenzo_api.exceptions import (
+    CalendarPeriodTakenError,
     EntityKindInUseError,
+    EntityNotFoundError,
     EntitySlugConflictError,
+    InvalidCalendarDateError,
+    InvalidConnectionError,
     InvalidKindRequestError,
     InvalidPrototypeError,
+    InvalidRelationshipError,
     InventoryItemKindError,
     ItemPrototypeInUseError,
 )
@@ -64,6 +77,7 @@ from lorenzo_api.models.manuscript import (
 )
 from lorenzo_api.models.manuscript_byline import ManuscriptByline
 from lorenzo_api.models.story_session import Scene, SceneAppearance, StorySession
+from lorenzo_api.relationships import require_relationship_room
 
 # The kinds a route may add or remove.
 Kind = Literal[
@@ -77,72 +91,43 @@ Kind = Literal[
     "relationship",
     "social_web",
     "feature",
+    "clock",
+    "scene",
+    "book",
+    "carrier",
+    "chapter",
+    "calendar",
+    "calendar_period",
+    "observance",
+    "edition",
+    "scene_telling",
+    "scene_appearance",
 ]
 
-# The combinations of kinds a repository may be published with, each as its kinds in the order
-# `entity_snapshot` writes them (alphabetical). A draft repository may hold any combination the
-# routes allow; publishing is gated by this list (RFC 0041 section 2), and the round-trip matrix
-# (tests/test_kind_matrix.py) holds it complete: a combination is added here together with its
-# row in the matrix, and a row in the matrix is not a combination until it is added here.
-# `item_instance` and `being` + `character` are what repositories held before kinds could be
-# combined, and the matrix covers them.
-PUBLISHABLE_KIND_COMBINATIONS: frozenset[tuple[str, ...]] = frozenset(
-    {
-        (),
-        ("item",),
-        ("fact",),
-        ("calendar",),
-        ("clock",),
-        ("calendar_period",),
-        ("event",),
-        ("observance",),
-        ("book",),
-        ("carrier",),
-        ("edition",),
-        ("chapter",),
-        ("scene_telling",),
-        ("scene",),
-        ("being",),
-        ("being", "item"),
-        ("item_instance",),
-        ("being", "character"),
-        # ADR 0331: a Location beside every other kind. Pairs only; a triple is not published
-        # until it is proven.
-        ("location",),
-        ("being", "location"),
-        ("calendar", "location"),
-        ("calendar_period", "location"),
-        ("clock", "location"),
-        ("event", "location"),
-        ("fact", "location"),
-        ("item", "location"),
-        ("item_instance", "location"),
-        ("location", "observance"),
-        ("location", "scene"),
-        # ADR 0336: a Map beside every other kind, pairs only.
-        ("map",),
-        ("being", "map"),
-        ("calendar", "map"),
-        ("calendar_period", "map"),
-        ("clock", "map"),
-        ("event", "map"),
-        ("fact", "map"),
-        ("item", "map"),
-        ("item_instance", "map"),
-        ("location", "map"),
-        ("map", "observance"),
-        ("map", "scene"),
-        # ADR 0363: a connection is its own kind and combines with none.
-        ("connection",),
-        # ADR 0399: a relationship is its own kind and combines with none.
-        ("relationship",),
-        # ADR 0406: a SocialWeb is its own kind in this slice, as a relationship is.
-        ("social_web",),
-        # ADR 0454: a feature and a feature instance are each their own kind and combine with none.
-        ("feature",),
-        ("feature_instance",),
-    }
-)
+# The kinds that need no data of their own beyond their marker (RFC 0059 slice S3): any entry may
+# take or lose one through the kind route. Each also carries the entry audience (ADR 0561).
+_FREE_MARKERS: dict[str, Any] = {
+    "fact": Fact,
+    "event": StoryEvent,
+    "clock": Clock,
+    "scene": Scene,
+    "book": Book,
+    "carrier": Carrier,
+    "chapter": Chapter,
+}
+
+# The kinds that need data naming another entry or a definition (ADR 0560): the kind route and
+# `POST /entities` take it in the body. Each carries the entry audience (ADR 0561).
+_STRUCTURAL_MARKERS: dict[str, Any] = {
+    "calendar": Calendar,
+    "calendar_period": CalendarPeriod,
+    "observance": CalendarObservance,
+    "edition": Edition,
+    "scene_telling": SceneTelling,
+    "social_web": SocialWeb,
+    # Without a Session (ADR 0563); one in a Session is made in its outline.
+    "scene_appearance": SceneAppearance,
+}
 
 
 # The kinds an outer audience row belongs to (the ones PUT ./audience takes, routers/entities.py):
@@ -187,6 +172,10 @@ async def create_entry(
     system: dict[str, Any] | None = None,
     repeatable: bool = False,
     starts_inactive: bool = False,
+    end_a: uuid.UUID | None = None,
+    end_b: uuid.UUID | None = None,
+    one_way: bool | None = None,
+    structure: Mapping[str, Any] | None = None,
 ) -> Entity:
     """The entry, its link name, its marker rows and its parent edges, flushed in the caller's
     transaction. A taken link name is a 409 and a parent that is not an entry of the tenant a
@@ -201,32 +190,33 @@ async def create_entry(
             raise EntitySlugConflictError(
                 detail=f"Slug {slug!r} is already in use in tenant {tenant_id}"
             )
-    if "connection" in kinds:
-        raise InvalidKindRequestError(
-            detail="A connection joins two entries: make one with POST /connections."
+    for kind in ("connection", "relationship"):
+        if kind in kinds:
+            await _check_ends(
+                session,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                kind=kind,
+                entity_id=entity_id,
+                end_a=end_a,
+                end_b=end_b,
+            )
+    structural = {
+        kind: await _structure_columns(
+            session,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            kind=kind,
+            entity_id=entity_id,
+            data=structure or {},
         )
-    if "relationship" in kinds:
-        raise InvalidKindRequestError(
-            detail="A relationship ties two entries: make one with POST /relationships."
-        )
-    if "social_web" in kinds:
-        raise InvalidKindRequestError(
-            detail="A social web is made with POST /social-webs, which sets its layout."
-        )
+        for kind in _STRUCTURAL_MARKERS
+        if kind in kinds
+    }
     if "feature_instance" in kinds:
         raise InvalidKindRequestError(
             detail="A feature instance is what a holder has: award it with "
             "POST /entities/{holder}/features."
-        )
-    if "feature" in kinds and set(kinds) != {"feature"}:
-        raise InvalidKindRequestError(detail="A feature is its own kind and has no other.")
-    if "event" in kinds and set(kinds) - {"location", "map"} != {"event"}:
-        raise InvalidKindRequestError(
-            detail="An Event does not combine with other kinds in this slice."
-        )
-    if "fact" in kinds and set(kinds) - {"location", "map"} != {"fact"}:
-        raise InvalidKindRequestError(
-            detail="A fact is an information anchor; other kinds are a later slice."
         )
     stored_system: dict[str, Any] | None = None
     if "map" in kinds:
@@ -280,21 +270,41 @@ async def create_entry(
         )
     if "fact" in kinds:
         session.add(Fact(entity_id=entity.id, tenant_id=tenant_id))
-        session.add(EntityAudience(entity_id=entity.id, tenant_id=tenant_id, is_public=False))
     if "event" in kinds:
         session.add(StoryEvent(entity_id=entity.id, tenant_id=tenant_id))
-        session.add(EntityAudience(entity_id=entity.id, tenant_id=tenant_id, is_public=False))
     if "location" in kinds:
         session.add(Location(entity_id=entity.id, tenant_id=tenant_id))
-        if set(kinds) == {"location"}:
-            # A new Location is restricted until its audience is opened (ADR 0330). A Location
-            # beside another kind leaves that kind's own audience rules alone.
-            session.add(EntityAudience(entity_id=entity.id, tenant_id=tenant_id, is_public=False))
     if stored_system is not None:
         session.add(Map(entity_id=entity.id, tenant_id=tenant_id, system=stored_system))
-        if set(kinds) == {"map"}:
-            # A new Map is restricted until its audience is opened, like a Location.
-            session.add(EntityAudience(entity_id=entity.id, tenant_id=tenant_id, is_public=False))
+    for kind in ("clock", "scene", "book", "carrier", "chapter"):
+        if kind in kinds:
+            session.add(_FREE_MARKERS[kind](entity_id=entity.id, tenant_id=tenant_id))
+    for kind, model in (("connection", Connection), ("relationship", Relationship)):
+        if kind in kinds:
+            assert end_a is not None and end_b is not None
+            session.add(
+                model(
+                    entity_id=entity.id,
+                    tenant_id=tenant_id,
+                    end_a=end_a,
+                    end_b=end_b,
+                    one_way=True if one_way else None,
+                )
+            )
+    for kind, columns in structural.items():
+        session.add(_STRUCTURAL_MARKERS[kind](entity_id=entity.id, tenant_id=tenant_id, **columns))
+    # A new fact or Event starts restricted (ADR 0305), and so does a new Location, Map, connection,
+    # relationship or structural kind alone until its audience is opened (ADR 0330, ADR 0363,
+    # ADR 0404, and each structural kind's own route); one of those beside another kind leaves that
+    # kind's own audience rules alone. One row, whichever of them asks for it.
+    if {"fact", "event"} & set(kinds) or set(kinds) in (
+        {"location"},
+        {"map"},
+        {"connection"},
+        {"relationship"},
+        *({kind} for kind in _STRUCTURAL_MARKERS),
+    ):
+        session.add(EntityAudience(entity_id=entity.id, tenant_id=tenant_id, is_public=False))
     for position, parent_id in enumerate(dict.fromkeys(parents)):
         session.add(
             EntityPrototype(
@@ -316,69 +326,29 @@ async def add_kind(
     system: dict[str, Any] | None = None,
     repeatable: bool | None = None,
     starts_inactive: bool | None = None,
+    end_a: uuid.UUID | None = None,
+    end_b: uuid.UUID | None = None,
+    one_way: bool | None = None,
+    structure: Mapping[str, Any] | None = None,
 ) -> Literal["created", "changed", "unchanged"]:
     """Gives the entry the kind, and says what happened: `created` the marker row, `changed` an
-    `item`'s `in_public_catalog` or a `feature`'s columns set to another value, or `unchanged`.
+    `item`'s `in_public_catalog`, a `feature`'s columns or a connection's or relationship's ends
+    set to another value, or `unchanged`.
     Touches the entry
     (`updated_by`, and `updated_at`, so its ETag moves) only then. An inventory item never takes
     `item`; it may take `being`."""
     entity_id = entity.id
     existing_kinds = await kinds_of_entry(session, entity_id)
-    # A Location may be any kind (ADR 0331) except the manuscript kinds, which stand alone.
-    if existing_kinds & {"book", "edition", "chapter", "scene_telling", "carrier"}:
-        raise InvalidKindRequestError(detail="Manuscript kinds do not combine with other kinds.")
-    if kind == "connection":
+    # Any kind on any entry (ADR 0557): what is refused here is only what would be unsound.
+    if "session" in existing_kinds or await in_session(session, entity_id):
+        # A session and a scene appearance in one are a campaign's play, never in a repository; an
+        # appearance without a Session is content (ADR 0563).
         raise InvalidKindRequestError(
-            detail="A connection joins two entries: make one with POST /connections."
+            detail="A session or a scene appearance is part of play and takes no other kind."
         )
-    if "connection" in existing_kinds:
-        raise InvalidKindRequestError(detail="A connection is its own kind and has no other.")
-    if kind == "relationship":
+    if kind == "feature" and "feature_instance" in existing_kinds:
         raise InvalidKindRequestError(
-            detail="A relationship ties two entries: make one with POST /relationships."
-        )
-    if "relationship" in existing_kinds:
-        raise InvalidKindRequestError(detail="A relationship is its own kind and has no other.")
-    if kind == "social_web":
-        raise InvalidKindRequestError(
-            detail="A social web is made with POST /social-webs, which sets its layout."
-        )
-    if "social_web" in existing_kinds:
-        raise InvalidKindRequestError(detail="A social web is its own kind and has no other.")
-    if "feature_instance" in existing_kinds:
-        raise InvalidKindRequestError(detail="A feature instance is its own kind and has no other.")
-    if "feature" in existing_kinds and kind != "feature":
-        raise InvalidKindRequestError(detail="A feature is its own kind and has no other.")
-    if kind == "feature" and existing_kinds - {"feature"}:
-        raise InvalidKindRequestError(detail="A feature is its own kind and has no other.")
-    if kind not in ("location", "map") and existing_kinds & {
-        "scene",
-        "scene_appearance",
-        "session",
-        "clock",
-    }:
-        raise InvalidKindRequestError(
-            detail="Session and Scene kinds do not combine with other kinds"
-        )
-    if kind not in ("location", "map") and (
-        "calendar_period" in existing_kinds
-        or "observance" in existing_kinds
-        or "event" in existing_kinds
-        or kind == "event"
-    ):
-        raise InvalidKindRequestError(
-            detail="Use the Event creation route; "
-            "temporal entries do not combine kinds in this slice."
-        )
-    if kind not in ("location", "map") and "calendar" in existing_kinds:
-        raise InvalidKindRequestError(
-            detail="A calendar does not combine with physical kinds in this slice."
-        )
-    if (kind == "fact" and existing_kinds - {"fact", "location", "map"}) or (
-        kind not in ("fact", "location", "map") and "fact" in existing_kinds
-    ):
-        raise InvalidKindRequestError(
-            detail="A fact is an information anchor; other kinds are a later slice."
+            detail="A feature a holder has is an instance of a feature, never one itself."
         )
     result: Literal["created", "changed", "unchanged"] = "unchanged"
     if kind == "item":
@@ -400,12 +370,15 @@ async def add_kind(
         elif in_public_catalog is not None and item.in_public_catalog != in_public_catalog:
             item.in_public_catalog = in_public_catalog
             result = "changed"
-    elif kind == "fact":
-        if await session.get(Fact, entity_id) is None:
-            session.add(Fact(entity_id=entity_id, tenant_id=tenant_id))
+    elif kind in _FREE_MARKERS:
+        model = _FREE_MARKERS[kind]
+        if await session.get(model, entity_id) is None:
+            session.add(model(entity_id=entity_id, tenant_id=tenant_id))
+            # The entry keeps the audience it already has (ADR 0561): one without an audience
+            # row was readable by everyone, and its new row says so.
             if await session.get(EntityAudience, entity_id) is None:
                 session.add(
-                    EntityAudience(entity_id=entity_id, tenant_id=tenant_id, is_public=False)
+                    EntityAudience(entity_id=entity_id, tenant_id=tenant_id, is_public=True)
                 )
             result = "created"
     elif kind == "feature":
@@ -442,14 +415,309 @@ async def add_kind(
             await require_map_room(session, tenant_id=tenant_id)
             session.add(Map(entity_id=entity_id, tenant_id=tenant_id, system=stored))
             result = "created"
-    elif await session.get(Being, entity_id) is None:
-        session.add(Being(entity_id=entity_id, tenant_id=tenant_id))
-        result = "created"
+    elif kind == "being":
+        if await session.get(Being, entity_id) is None:
+            session.add(Being(entity_id=entity_id, tenant_id=tenant_id))
+            result = "created"
+    elif kind in ("connection", "relationship"):
+        result = await _add_ends(
+            session,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            kind=kind,
+            entity_id=entity_id,
+            end_a=end_a,
+            end_b=end_b,
+            one_way=one_way,
+        )
+    elif kind in _STRUCTURAL_MARKERS:
+        # One it has stays as it is: its own routes change what it rests on (ADR 0560).
+        model = _STRUCTURAL_MARKERS[kind]
+        if await session.get(model, entity_id) is None:
+            columns = await _structure_columns(
+                session,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                kind=kind,
+                entity_id=entity_id,
+                data=structure or {},
+            )
+            session.add(model(entity_id=entity_id, tenant_id=tenant_id, **columns))
+            if await session.get(EntityAudience, entity_id) is None:
+                session.add(
+                    EntityAudience(entity_id=entity_id, tenant_id=tenant_id, is_public=True)
+                )
+            result = "created"
+    else:
+        raise InvalidKindRequestError(detail=f"A {kind} is not given to an entry here.")
     if result != "unchanged":
         session.info.pop("visible_entry_checks", None)
         _touch(entity, user_id)
         await session.flush()
     return result
+
+
+async def _check_ends(
+    session: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    user_id: uuid.UUID,
+    kind: str,
+    entity_id: uuid.UUID | None,
+    end_a: uuid.UUID | None,
+    end_b: uuid.UUID | None,
+) -> None:
+    """The two ends a connection or relationship needs (ADR 0559): both given, different, entries
+    the writer sees (else the generic 404), and for a relationship no end that is one, itself
+    included, nor an entry that is already an end of one (ADR 0399: the visibility rule would
+    recurse)."""
+    if end_a is None or end_b is None:
+        raise InvalidKindRequestError(
+            detail=f"A {KIND_WORDS[kind]} needs its two ends: send end_a and end_b."
+        )
+    error = InvalidConnectionError if kind == "connection" else InvalidRelationshipError
+    if end_a == end_b:
+        raise error(detail=f"A {KIND_WORDS[kind]} joins two different entries.")
+    for end in (end_a, end_b):
+        await require_visible_entry(session, tenant_id=tenant_id, entity_id=end, user_id=user_id)
+    found = set(
+        await session.scalars(
+            select(Entity.id).where(Entity.tenant_id == tenant_id, Entity.id.in_([end_a, end_b]))
+        )
+    )
+    if found != {end_a, end_b}:
+        raise EntityNotFoundError(detail="No such entry in this library")
+    if kind != "relationship":
+        return
+    if entity_id in (end_a, end_b) or await session.scalar(
+        select(exists().where(Relationship.entity_id.in_([end_a, end_b])))
+    ):
+        raise error(detail="An end of a relationship is not itself one.")
+    if entity_id is not None and await session.scalar(
+        select(
+            exists().where(
+                Relationship.tenant_id == tenant_id,
+                (Relationship.end_a == entity_id) | (Relationship.end_b == entity_id),
+            )
+        )
+    ):
+        raise error(detail="This entry is an end of a relationship, so it is not one itself.")
+
+
+async def _add_ends(
+    session: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    user_id: uuid.UUID,
+    kind: str,
+    entity_id: uuid.UUID,
+    end_a: uuid.UUID | None,
+    end_b: uuid.UUID | None,
+    one_way: bool | None,
+) -> Literal["created", "changed", "unchanged"]:
+    """Gives the entry a connection or relationship marker with its ends, or replaces the ends of
+    the one it has when others are sent. A gained one keeps the entry's audience (ADR 0561)."""
+    model: Any = Connection if kind == "connection" else Relationship
+    marker = await session.get(model, entity_id)
+    if marker is not None:
+        if end_a is None and end_b is None and one_way is None:
+            return "unchanged"
+        wanted_a = marker.end_a if end_a is None else end_a
+        wanted_b = marker.end_b if end_b is None else end_b
+        wanted_way = marker.one_way if one_way is None else (True if one_way else None)
+        if (wanted_a, wanted_b, wanted_way) == (marker.end_a, marker.end_b, marker.one_way):
+            return "unchanged"
+        await _check_ends(
+            session,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            kind=kind,
+            entity_id=entity_id,
+            end_a=wanted_a,
+            end_b=wanted_b,
+        )
+        marker.end_a, marker.end_b, marker.one_way = wanted_a, wanted_b, wanted_way
+        return "changed"
+    await _check_ends(
+        session,
+        tenant_id=tenant_id,
+        user_id=user_id,
+        kind=kind,
+        entity_id=entity_id,
+        end_a=end_a,
+        end_b=end_b,
+    )
+    if kind == "connection":
+        await require_connection_room(session, tenant_id=tenant_id)
+    else:
+        await require_relationship_room(session, tenant_id=tenant_id)
+    session.add(
+        model(
+            entity_id=entity_id,
+            tenant_id=tenant_id,
+            end_a=end_a,
+            end_b=end_b,
+            one_way=True if one_way else None,
+        )
+    )
+    if await session.get(EntityAudience, entity_id) is None:
+        session.add(EntityAudience(entity_id=entity_id, tenant_id=tenant_id, is_public=True))
+    return "created"
+
+
+async def _referenced(
+    session: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    user_id: uuid.UUID,
+    model: Any,
+    entity_id: uuid.UUID,
+    words: str,
+) -> Any:
+    """The marker row of an entry a structural kind names: an entry the writer sees, of the
+    kind, else the generic 404."""
+    await require_visible_entry(session, tenant_id=tenant_id, entity_id=entity_id, user_id=user_id)
+    row = await session.get(model, entity_id)
+    if row is None or row.tenant_id != tenant_id:
+        raise EntityNotFoundError(detail=f"No {words} with that id in this library")
+    return row
+
+
+async def _structure_columns(
+    session: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    user_id: uuid.UUID,
+    kind: str,
+    entity_id: uuid.UUID | None,
+    data: Mapping[str, Any],
+) -> dict[str, Any]:
+    """The columns of a structural kind's marker (ADR 0560) from what was sent: 422 when what the
+    kind needs is missing or unsound, 404 when an entry it names is not one the writer sees, and
+    409 for a calendar period whose date already has one. Uses the checks of the kind's own route,
+    not its standing: adding a kind takes the same check as adding any kind."""
+    from lorenzo_calendar import (
+        CalendarDate,
+        CalendarDefinition,
+        RecurrenceRule,
+        segment_for,
+        validate_recurrence,
+    )
+
+    def need(*names: str) -> None:
+        if missing := [n for n in names if data.get(n) is None]:
+            raise InvalidKindRequestError(
+                detail=f"A {KIND_WORDS[kind]} needs its {' and '.join(missing)}."
+            )
+
+    if kind == "calendar":
+        need("definition")
+        return {
+            "definition": CalendarDefinition.model_validate(data["definition"]).model_dump(
+                mode="json"
+            )
+        }
+    if kind == "social_web":
+        need("layout")
+        return {"layout": data["layout"], "layout_seed": 1}
+    if kind == "edition":
+        need("book_id")
+        if data["book_id"] == entity_id:
+            raise InvalidKindRequestError(detail="An Edition is not an Edition of itself.")
+        await _referenced(
+            session,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            model=Book,
+            entity_id=data["book_id"],
+            words="Book",
+        )
+        return {"book_entity_id": data["book_id"]}
+    if kind in ("scene_telling", "scene_appearance"):
+        need("scene_id")
+        await _referenced(
+            session,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            model=Scene,
+            entity_id=data["scene_id"],
+            words="Scene",
+        )
+        if kind == "scene_appearance":
+            # No Session (ADR 0563): its place and play state are a Session's, so they rest.
+            return {"scene_entity_id": data["scene_id"], "session_entity_id": None, "position": 0}
+        return {"scene_entity_id": data["scene_id"]}
+    # A calendar period or an observance: of a calendar, locked as its own routes lock it.
+    need("calendar_id", "year" if kind == "calendar_period" else "rule")
+    calendar_id = data["calendar_id"]
+    await require_visible_entry(
+        session, tenant_id=tenant_id, entity_id=calendar_id, user_id=user_id
+    )
+    calendar = await session.scalar(
+        select(Calendar)
+        .where(Calendar.entity_id == calendar_id, Calendar.tenant_id == tenant_id)
+        .with_for_update()
+    )
+    if calendar is None:
+        raise EntityNotFoundError(detail="No calendar with that id in this library")
+    definition = CalendarDefinition.model_validate(calendar.definition)
+    if kind == "observance":
+        rule = RecurrenceRule.model_validate(data["rule"])
+        try:
+            validate_recurrence(definition, rule)
+        except ValueError:
+            raise InvalidCalendarDateError(
+                detail="Choose a segment and day in this calendar"
+            ) from None
+        return {"calendar_entity_id": calendar_id, "rule": rule.model_dump(mode="json")}
+    year, segment, day = data["year"], data.get("segment"), data.get("day")
+    parent_id = data.get("parent_period_id")
+    if day is not None and segment is None:
+        raise InvalidKindRequestError(detail="A day needs its segment.")
+    if segment is None and parent_id is not None:
+        raise InvalidKindRequestError(detail="A year has no parent period.")
+    if segment is not None:
+        need("parent_period_id")
+        try:
+            segment_for(definition, CalendarDate(year=year, segment=segment, day=day or 1))
+        except ValueError:
+            raise InvalidCalendarDateError(
+                detail="This date does not exist in the calendar"
+            ) from None
+        parent = await _referenced(
+            session,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            model=CalendarPeriod,
+            entity_id=data["parent_period_id"],
+            words="calendar period",
+        )
+        # The parent is the period one level up: the year of a month, the month of a day.
+        wanted = (calendar_id, year, None if day is None else segment, None)
+        if (parent.calendar_entity_id, parent.year, parent.segment, parent.day) != wanted:
+            raise InvalidKindRequestError(
+                detail="The parent period is the year of a month or the month of a day, "
+                "in the same calendar."
+            )
+    if await session.scalar(
+        select(
+            exists().where(
+                CalendarPeriod.tenant_id == tenant_id,
+                CalendarPeriod.calendar_entity_id == calendar_id,
+                CalendarPeriod.year == year,
+                CalendarPeriod.segment.is_not_distinct_from(segment),
+                CalendarPeriod.day.is_not_distinct_from(day),
+            )
+        )
+    ):
+        raise CalendarPeriodTakenError(detail="This date already has its calendar period.")
+    return {
+        "calendar_entity_id": calendar_id,
+        "year": year,
+        "segment": segment,
+        "day": day,
+        "parent_entity_id": parent_id,
+    }
 
 
 async def require_no_participations(
@@ -482,28 +750,28 @@ async def remove_kind(
     kind: Kind,
     user_id: uuid.UUID,
 ) -> bool:
-    """Takes the kind away, and says whether the entry had it. `item` is refused while an
-    inventory item inherits from the entry directly, which is the guard `DELETE /items/{id}` has
-    (ADR 0032), and `being` while the entry is a character, whose key would cascade away with it:
-    demote it first (ADR 0036)."""
+    """Takes the kind away, and says whether the entry had it. Removing a kind is allowed whenever
+    the data that remains is sound (ADR 0557). `item` is refused while an inventory item inherits
+    from the entry directly, which is the guard `DELETE /items/{id}` has (ADR 0032), `being` while
+    the entry is a character, whose key would cascade away with it: demote it first (ADR 0036),
+    and any kind while something still refers to the entry as that kind (an Event's participants,
+    a clock's readings, a book's editions, a scene's appearances, a manuscript's placements). The
+    entry's audience row stays while any kind remains."""
     entity_id = entity.id
     from lorenzo_api.story_context import require_no_context_references
 
-    if kind in ("being", "fact", "event"):
+    if kind in ("being", "fact", "event", "scene"):
         await require_no_context_references(session, tenant_id, entity_id)
     if kind == "being":
         await require_no_participations(session, tenant_id, entity_id)
-    if kind == "event":
-        raise EntityKindInUseError(detail="Delete the Event entry instead of removing its kind.")
+    marker: Any
     if kind == "item":
         if await inventory_items_inherit(session, tenant_id=tenant_id, entity_id=entity_id):
             raise ItemPrototypeInUseError(
                 detail=f"Entry {entity_id} is still a direct prototype of at least one "
                 "inventory item"
             )
-        marker: type[
-            Item | Being | Fact | Location | Map | Connection | Relationship | SocialWeb | Feature
-        ] = Item
+        marker = Item
     elif kind == "feature":
         if await feature_is_held(session, tenant_id=tenant_id, feature_id=entity_id):
             raise EntityKindInUseError(
@@ -518,8 +786,12 @@ async def remove_kind(
         marker = Connection
     elif kind == "relationship":
         marker = Relationship
-    elif kind == "social_web":
-        marker = SocialWeb
+    elif kind in _STRUCTURAL_MARKERS:
+        # What rests on it (a calendar's periods and observances, a period's own periods, dated
+        # entries, Scenes and Sessions) holds it by a key with no cascade: a 409 below.
+        marker = _STRUCTURAL_MARKERS[kind]
+    elif kind in _FREE_MARKERS:
+        marker = _FREE_MARKERS[kind]
     else:
         if await session.get(Character, entity_id) is not None:
             raise EntityKindInUseError(
@@ -527,28 +799,73 @@ async def remove_kind(
                 f"DELETE /tenants/{tenant_id}/characters/{entity_id} before it stops being a being"
             )
         marker = Being
-    if kind == "fact":
-        marker = Fact
-    if kind in ("location", "map", "connection", "relationship", "social_web", "fact"):
+    if await session.get(marker, entity_id) is None:
+        return False
+    if kind == "scene_appearance" and await in_session(session, entity_id):
+        raise EntityKindInUseError(
+            detail="This Scene appearance is in a Session: remove it through its preparation page."
+        )
+    if kind == "event":
+        # The participant key is deferred, so it is checked here rather than by the delete.
+        if await session.scalar(
+            select(
+                exists().where(
+                    EventParticipant.tenant_id == tenant_id,
+                    EventParticipant.event_entity_id == entity_id,
+                )
+            )
+        ):
+            raise EntityKindInUseError(
+                detail="This entry has references that prevent deletion or kind removal."
+            )
+        from lorenzo_api.relationship_time import note_deleted_event
+
+        # A relationship this Event bounded keeps a staff note of it, as when the entry is
+        # deleted (ADR 0405).
+        await note_deleted_event(
+            session,
+            tenant_id=tenant_id,
+            event_id=entity_id,
+            event_name=entity.name,
+            user_id=user_id,
+        )
+    if kind in ("book", "chapter", "edition", "scene_telling") and await session.scalar(
+        select(
+            exists().where(
+                ManuscriptPlacement.tenant_id == tenant_id,
+                (ManuscriptPlacement.parent_entity_id == entity_id)
+                | (ManuscriptPlacement.child_entity_id == entity_id),
+            )
+        )
+    ):
+        raise EntityKindInUseError(
+            detail=f"This {KIND_WORDS[kind]} has a place in a manuscript: take it out of the "
+            "outline first."
+        )
+    remaining = (await kinds_of_entry(session, entity_id)) - {kind}
+    if kind in _AUDIENCE_KINDS - {"being"} and not remaining:
         audience = await session.get(EntityAudience, entity_id)
         if audience is not None:
             if not audience.is_public:
                 raise InvalidKindRequestError(
                     detail=f"Make the entry audience public before removing its {kind} kind."
                 )
-            # The row stays while another kind on the entry still has it.
-            if not ((await kinds_of_entry(session, entity_id)) - {kind}) & _AUDIENCE_KINDS:
-                await session.delete(audience)
-    removed = await session.scalar(
-        delete(marker)
-        .where(marker.entity_id == entity_id, marker.tenant_id == tenant_id)
-        .returning(marker.entity_id)
-    )
-    if removed is not None:
-        session.info.pop("visible_entry_checks", None)
-        _touch(entity, user_id)
-        await session.flush()
-    return removed is not None
+            # The row goes only with the entry's last kind (ADR 0557).
+            await session.delete(audience)
+    try:
+        async with session.begin_nested():
+            await session.execute(
+                delete(marker).where(marker.entity_id == entity_id, marker.tenant_id == tenant_id)
+            )
+    except IntegrityError:
+        # Something still refers to the entry as this kind (a key with no cascade).
+        raise EntityKindInUseError(
+            detail="This entry has references that prevent deletion or kind removal."
+        ) from None
+    session.info.pop("visible_entry_checks", None)
+    _touch(entity, user_id)
+    await session.flush()
+    return True
 
 
 async def inventory_items_inherit(
@@ -583,6 +900,13 @@ async def feature_is_held(
             )
         )
     )
+
+
+async def in_session(session: AsyncSession, entity_id: uuid.UUID) -> bool:
+    """Whether the entry is a scene appearance in a Session, which is play (ADR 0317); one without
+    a Session is content (ADR 0563)."""
+    appearance = await session.get(SceneAppearance, entity_id)
+    return appearance is not None and appearance.session_entity_id is not None
 
 
 async def kinds_of_entry(session: AsyncSession, entity_id: uuid.UUID) -> set[str]:
@@ -660,7 +984,7 @@ async def require_deletable(
         raise EntityKindInUseError(
             detail="Remove this manuscript's Editions or Chapters before deleting it."
         )
-    if kinds & {"session", "scene_appearance"}:
+    if "session" in kinds or await in_session(session, entity_id):
         raise EntityKindInUseError(
             detail="Remove this Session or Scene appearance through its preparation page"
         )
@@ -673,7 +997,7 @@ async def require_deletable(
         )
         is not None
     ):
-        raise EntityKindInUseError(detail="This Scene is used in a Session")
+        raise EntityKindInUseError(detail="This Scene still appears, in a Session or on its own")
     if "event" in kinds:
         from lorenzo_api.event_order_lock import lock_event_order
         from lorenzo_api.models import EventRelationship
@@ -815,12 +1139,14 @@ KIND_WORDS = {
 def unpublishable_entries(
     rows: Iterable[tuple[uuid.UUID, str, Sequence[str]]],
 ) -> list[dict[str, Any]]:
-    """The entries (id, name, kinds) whose combination of kinds is not in
-    PUBLISHABLE_KIND_COMBINATIONS, ordered by name."""
+    """The entries (id, name, kinds) with a kind that no content table of the registry belongs to,
+    ordered by name: any combination of kinds publishes, a kind a copy does not carry does not
+    (ADR 0558)."""
+    published = content_kinds()
     return [
         {"id": entity_id, "name": name, "kinds": list(kinds)}
         for entity_id, name, kinds in sorted(rows, key=lambda r: (r[1], str(r[0])))
-        if tuple(kinds) not in PUBLISHABLE_KIND_COMBINATIONS
+        if not set(kinds) <= published
     ]
 
 
@@ -831,9 +1157,9 @@ def unpublishable_sentence(entries: Sequence[dict[str, Any]]) -> str:
     ]
     more = f", and {len(entries) - 10} more" if len(entries) > 10 else ""
     return (
-        f"{len(entries)} of the entries here have a combination of kinds that copying and "
-        f"updating have not been proven to carry yet: {', '.join(shown)}{more}. "
-        "Take a kind away from each, or keep this repository a draft."
+        f"{len(entries)} of the entries here have a kind that a copy does not carry: "
+        f"{', '.join(shown)}{more}. "
+        "Take that kind away from each, or keep this repository a draft."
     )
 
 

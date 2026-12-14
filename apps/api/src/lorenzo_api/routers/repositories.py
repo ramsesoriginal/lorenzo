@@ -45,14 +45,9 @@ from lorenzo_api.exceptions import (
 from lorenzo_api.information_visibility import resolve_information_visibility
 from lorenzo_api.models import (
     AuditLog,
-    Being,
-    Character,
     Entity,
     EntityAudience,
     EntityPrototype,
-    Fact,
-    Item,
-    ItemInstance,
     RepositoryCopy,
     RepositoryCopyLinkAttachment,
     RepositoryCopyLinkEntity,
@@ -127,6 +122,7 @@ from lorenzo_api.repository_upstream import (
     reads_through_release,
     stat_group_rows,
 )
+from lorenzo_api.routers.entities import kinds_of
 from lorenzo_api.schemas.repositories import (
     AddedOut,
     ApplyUpdatesOut,
@@ -146,7 +142,6 @@ from lorenzo_api.schemas.repositories import (
     CopyStepOut,
     CopyWarningOut,
     DroppedOut,
-    EntityKindName,
     FieldChangeOut,
     HiddenChangesOut,
     IncludableOut,
@@ -1237,23 +1232,8 @@ async def entities_page(
 
         async def _entities_out(entities: Sequence[Entity]) -> list[RepositoryEntityOut]:
             ids = [e.id for e in entities]
-            kinds: dict[uuid.UUID, list[EntityKindName]] = {i: [] for i in ids}
-            kind_tables: list[
-                tuple[EntityKindName, type[Item | ItemInstance | Being | Character | Fact]]
-            ] = [
-                ("item", Item),
-                ("item_instance", ItemInstance),
-                ("being", Being),
-                ("character", Character),
-                ("fact", Fact),
-            ]
-            for name, model in kind_tables:
-                for entity_id in await session.scalars(
-                    select(model.entity_id).where(
-                        model.entity_id.in_(ids), model.tenant_id == repository_id
-                    )
-                ):
-                    kinds[entity_id].append(name)
+            # Every kind an entry has, in `_KINDS` order (ADR 0563).
+            kinds = await kinds_of(session, ids)
             prototypes: dict[uuid.UUID, list[uuid.UUID]] = {i: [] for i in ids}
             for entity_id, prototype_id in await session.execute(
                 select(EntityPrototype.entity_id, EntityPrototype.prototype_id)

@@ -11,10 +11,9 @@ from _release_world import ReleaseWorld, release_world
 from httpx import AsyncClient
 from sqlalchemy import select
 
-from lorenzo_api.entity_kinds import KIND_WORDS, PUBLISHABLE_KIND_COMBINATIONS, kinds_of_entry
+from lorenzo_api.entity_kinds import KIND_WORDS, kinds_of_entry, unpublishable_sentence
 from lorenzo_api.models import (
     Being,
-    Book,
     Character,
     Entity,
     EntityPrototype,
@@ -302,50 +301,6 @@ async def test_the_detector_and_the_updates_agree_on_what_a_kind_change_is(
 # --- Publishing -------------------------------------------------------------------------------
 
 
-async def test_a_draft_may_hold_any_combination_and_publishing_refuses_the_unproven_ones(
-    raw_client: AsyncClient, fake_jwks_server: FakeJwksServer
-) -> None:
-    w = await release_world(raw_client, fake_jwks_server, published=False)
-    try:
-        base = f"/tenants/{w.repository}/entities"
-        # Made freely in a draft: an item that is also a being that is also a character.
-        made = await w.author.post(base, json={"name": "Ashfang", "kinds": ["item", "being"]})
-        assert made.status_code == 201, made.text
-        ashfang = uuid.UUID(made.json()["id"])
-        async with admin_session_factory() as session:
-            session.add(Character(entity_id=ashfang, tenant_id=w.repository))
-            await session.commit()
-
-        preview = await w.preview()
-        assert [(u["id"], u["name"], u["kinds"]) for u in preview["unproven_kinds"]] == [
-            (str(ashfang), "Ashfang", ["being", "character", "item"])
-        ]
-        refused = await w.author.put(f"/tenants/{w.repository}/published", json={})
-        assert refused.status_code == 409
-        problem = refused.json()
-        assert problem["type"] == "repository-has-unproven-kinds"
-        assert problem["entries"] == [
-            {"id": str(ashfang), "name": "Ashfang", "kinds": ["being", "character", "item"]}
-        ]
-        assert "“Ashfang” (being and character and item)" in problem["detail"]
-        # Not even acknowledging breaks through it, and nothing was published.
-        assert (
-            await w.author.put(
-                f"/tenants/{w.repository}/published", json={"acknowledge_breaking": True}
-            )
-        ).status_code == 409
-        assert await w.releases() == []
-
-        async with admin_session_factory() as session:
-            await session.delete(await session.get_one(Character, ashfang))
-            await session.commit()
-        assert (await w.preview())["unproven_kinds"] == []
-        release = await w.publish(label="1.0")
-        assert release["label"] == "1.0"
-    finally:
-        await w.done()
-
-
 class _EveryMarker:
     """A session in which every entry has every marker, so kinds_of_entry names them all."""
 
@@ -359,57 +314,6 @@ async def test_every_kind_an_entry_can_have_has_a_word_for_the_refusal() -> None
     assert every - set(KIND_WORDS) == set()
 
 
-async def test_the_refusal_names_a_writing_kind_in_words(
-    raw_client: AsyncClient, fake_jwks_server: FakeJwksServer
-) -> None:
-    w = await release_world(raw_client, fake_jwks_server, published=False)
-    try:
-        made = await w.author.post(
-            f"/tenants/{w.repository}/entities", json={"name": "Tome", "kinds": ["item"]}
-        )
-        assert made.status_code == 201, made.text
-        tome = uuid.UUID(made.json()["id"])
-        async with admin_session_factory() as session:
-            session.add(Book(entity_id=tome, tenant_id=w.repository))
-            await session.commit()
-        refused = await w.author.put(f"/tenants/{w.repository}/published", json={})
-        assert refused.status_code == 409, refused.text
-        assert "“Tome” (book and item)" in refused.json()["detail"]
-    finally:
-        await w.done()
-
-
-async def test_the_combinations_a_publish_allows_are_the_ones_the_api_lists(
-    raw_client: AsyncClient, fake_jwks_server: FakeJwksServer
-) -> None:
-    """Each listed combination publishes, and one beside them does not."""
-    w = await release_world(raw_client, fake_jwks_server, published=False)
-    try:
-        async with admin_session_factory() as session:
-            made: dict[tuple[str, ...], uuid.UUID] = {}
-            for kinds in sorted(PUBLISHABLE_KIND_COMBINATIONS):
-                entity = Entity(tenant_id=w.repository, name=f"Entry {'-'.join(kinds) or 'bare'}")
-                session.add(entity)
-                await session.flush()
-                made[kinds] = entity.id
-                if "item" in kinds:
-                    session.add(Item(entity_id=entity.id, tenant_id=w.repository))
-                if "item_instance" in kinds:
-                    session.add(ItemInstance(entity_id=entity.id, tenant_id=w.repository))
-                if "being" in kinds:
-                    session.add(Being(entity_id=entity.id, tenant_id=w.repository))
-                if "character" in kinds:
-                    session.add(Character(entity_id=entity.id, tenant_id=w.repository))
-            await session.commit()
-        assert (await w.preview())["unproven_kinds"] == []
-        assert (
-            await w.author.put(f"/tenants/{w.repository}/published", json={})
-        ).status_code == 200
-
-        async with admin_session_factory() as session:
-            session.add(Item(entity_id=made[("being", "character")], tenant_id=w.repository))
-            await session.commit()
-        unproven = (await w.preview())["unproven_kinds"]
-        assert [u["kinds"] for u in unproven] == [["being", "character", "item"]]
-    finally:
-        await w.done()
+def test_the_refusal_names_a_writing_kind_in_words() -> None:
+    tome = {"id": uuid.uuid4(), "name": "Tome", "kinds": ["book", "item"]}
+    assert "“Tome” (book and item)" in unpublishable_sentence([tome])

@@ -26,6 +26,7 @@ from lorenzo_api.release_document_store import (
 )
 from lorenzo_api.repository_content import Content, load_content, public_entry
 from lorenzo_api.repository_releases import ReleaseRef, current_release
+from lorenzo_api.schemas.entities import KIND_ORDER
 from lorenzo_api.schemas.repositories import EntityKindName
 
 __all__ = [
@@ -43,8 +44,9 @@ __all__ = [
     "upstream_copies",
 ]
 
-# The order a browse names an entry's kinds in, as `GET .../entities` has always answered.
-_KIND_ORDER: tuple[EntityKindName, ...] = ("item", "item_instance", "being", "character", "fact")
+# The order a browse names an entry's kinds in: every kind, in `_KINDS`
+# order (ADR 0563), as the live browse answers.
+_KIND_ORDER: tuple[EntityKindName, ...] = KIND_ORDER
 
 
 @dataclass(frozen=True)

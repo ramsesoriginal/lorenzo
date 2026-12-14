@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byRecent, editedWords, shown, type Work } from './shelf-list';
+import { byRecent, editedWords, shown, type Work, workOf } from './shelf-list';
 
 const works: Work[] = [
   { id: '1', name: 'The Long Water', kind: 'book' },
@@ -17,6 +17,14 @@ describe('the shelf', () => {
     expect(shown(works, 'book', '').map((w) => w.id)).toEqual(['1']);
     expect(shown(works, 'scene', '').map((w) => w.id)).toEqual(['2', '3']);
     expect(shown(works, 'biography', '').map((w) => w.id)).toEqual(['4']);
+  });
+
+  it('shows an entry of several kinds under each of its filters (RFC 0059)', () => {
+    const both = workOf({ id: '5', name: 'Both', kinds: ['being', 'chapter', 'scene'] });
+    expect(both.kind).toBe('chapter');
+    expect(shown([both], 'chapter', '')).toHaveLength(1);
+    expect(shown([both], 'scene', '')).toHaveLength(1);
+    expect(shown([both], 'book', '')).toEqual([]);
   });
 
   it('searches every word, whatever the case', () => {

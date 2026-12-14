@@ -49,7 +49,7 @@ from lorenzo_api.repository_content import (
 )
 from lorenzo_api.roles import DEFINITION_ROLES, GROUP_ROLES
 
-FORMAT = 59
+FORMAT = 60
 _DEFINITION_ROLES = frozenset(DEFINITION_ROLES)
 _GROUP_ROLES = frozenset(GROUP_ROLES)
 
@@ -659,6 +659,7 @@ _CONTENT = _dataclass(
         "scene_beings": _keyed(_PLAIN),
         "scenes": _id_map(_optional(_ID)),
         "editions": _id_map(_ID),
+        "scene_appearances": _id_map(_ID),
         "tellings": _id_map(
             _record(
                 {"scene": _ID, "viewpoint": _optional(_ID), "shared": _PLAIN, "titled": _PLAIN},
@@ -1099,6 +1100,12 @@ def _read_v58(document: Document, files: Mapping[str, bytes]) -> Content:
 
 
 def _read_v59(document: Document, files: Mapping[str, bytes]) -> Content:
+    # Before format 60 a scene appearance always had a Session and no repository held one
+    # (ADR 0563).
+    return _read_v60({**document, "scene_appearances": {}}, files)
+
+
+def _read_v60(document: Document, files: Mapping[str, bytes]) -> Content:
     content: Content = _CONTENT.decode(document, dict(files))
     return content
 
@@ -1165,6 +1172,7 @@ READERS: dict[int, Callable[[Document, Mapping[str, bytes]], Content]] = {
     57: _read_v57,
     58: _read_v58,
     59: _read_v59,
+    60: _read_v60,
 }
 
 

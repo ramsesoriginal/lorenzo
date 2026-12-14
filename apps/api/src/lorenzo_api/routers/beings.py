@@ -10,7 +10,7 @@ from fastapi_pagination import Page
 from fastapi_pagination.ext.sqlalchemy import apaginate
 from pydantic import BaseModel
 from sqlalchemy import select
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import InstrumentedAttribute, joinedload, selectinload
 
 from lorenzo_api.activity_log import record_activity
 from lorenzo_api.being_deletion import authorize_being_deletion, settle_inventory
@@ -49,7 +49,11 @@ from lorenzo_api.models import (
     VItemInstance,
 )
 from lorenzo_api.routers.entities import _INFORMATION_LOAD_OPTIONS
-from lorenzo_api.routers.item_instances import _owner_predicate_for, caller_reach
+from lorenzo_api.routers.item_instances import (
+    _owner_predicate_for,
+    _visible_instance,
+    caller_reach,
+)
 from lorenzo_api.routers.items import eager_load_options
 from lorenzo_api.routers.templates import (
     held_column_names,
@@ -234,6 +238,8 @@ async def get_being_sheet(
                             )
                         ),
                         _owner_predicate_for(reach),
+                        # A weapon the reader may not see is not on the sheet (ADR 0561).
+                        _visible_instance(visibility),
                     )
                     .options(
                         *eager_load_options(VItemInstance.entity),
@@ -341,7 +347,10 @@ async def list_being_sessions(
         .where(
             SceneAppearance.tenant_id == tenant_id,
             SceneBeing.being_entity_id == entity_id,
-            visible_entry_clause(vis, SceneAppearance.session_entity_id),
+            SceneAppearance.session_entity_id.is_not(None),
+            visible_entry_clause(
+                vis, cast("InstrumentedAttribute[uuid.UUID]", SceneAppearance.session_entity_id)
+            ),
             visible_entry_clause(vis, SceneAppearance.entity_id),
             visible_entry_clause(vis, SceneBeing.scene_entity_id),
         )

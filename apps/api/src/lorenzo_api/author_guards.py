@@ -39,6 +39,10 @@ LIBRARY_AUTHOR_KINDS = frozenset(
         "calendar_period",
         "event",
         "observance",
+        # As /scenes makes one.
+        "scene",
+        # Made without a Session by these routes, so content (ADR 0563).
+        "scene_appearance",
     }
 )
 
