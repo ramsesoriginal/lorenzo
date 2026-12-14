@@ -7,7 +7,6 @@ and still without a session."""
 import uuid
 from typing import Any
 
-import pytest
 from _admin_db import admin_session_factory
 from _author_world import _NO_PLATFORM_ROLES, add_member
 from _fake_jwks import FakeJwksServer
@@ -19,7 +18,6 @@ from sqlalchemy import select
 from test_placement import entry
 from test_story_sessions import make_session, world
 
-from lorenzo_api import entity_kinds
 from lorenzo_api.models import Entity, EntityAudience, Scene, SceneAppearance
 from lorenzo_api.routers.entities import _KINDS
 from lorenzo_api.schemas.entities import KIND_ORDER
@@ -145,14 +143,8 @@ async def test_an_appearance_in_a_session_keeps_its_session(raw_client, fake_jwk
 
 
 async def test_a_repository_scene_appearance_is_copied_without_a_session(
-    raw_client: AsyncClient, fake_jwks_server: FakeJwksServer, monkeypatch: pytest.MonkeyPatch
+    raw_client: AsyncClient, fake_jwks_server: FakeJwksServer
 ) -> None:
-    # Publishing it waits for the gate of slice S9; the copy itself is what is proved here.
-    monkeypatch.setattr(
-        entity_kinds,
-        "PUBLISHABLE_KIND_COMBINATIONS",
-        entity_kinds.PUBLISHABLE_KIND_COMBINATIONS | {("scene_appearance",)},
-    )
     scene = await _scene(raw_client, fake_jwks_server, ("scene_appearance",), bridge=False)
     try:
         async with admin_session_factory() as session:

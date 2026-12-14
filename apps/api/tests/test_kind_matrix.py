@@ -1,11 +1,11 @@
-"""The round-trip matrix (ADR 0217, RFC 0041 section 2): every combination of kinds a repository may
-be published with goes through a first copy, an update that adds the entry, an update that changes
-its name, parents and stats, a kind added and removed after the copy, and a purge - in a plain
+"""The round-trip matrix (ADR 0217, RFC 0041 section 2): each of the 46 golden combinations of
+kinds goes through a first copy, an update that adds the entry, an update that changes its
+name, parents and stats, a kind added and removed after the copy, and a purge - in a plain
 repository and in a bridge (RFC 0033).
 
-Publishing checks `PUBLISHABLE_KIND_COMBINATIONS`, and this file holds that list complete: a
-combination is added there together with its row here, and a row here is not a combination until it
-is added there. A draft may hold any combination; what is not on the list is not published.
+These 46 rows were once the only combinations a publish let through. Since RFC 0059 slice S9 any
+combination publishes (ADR 0558) and the generated proof of `test_kind_proof.py` covers the rest;
+the rows stay as its golden subset, each through the full round trip in both kinds of repository.
 """
 
 import pytest
@@ -16,7 +16,7 @@ from _repository_actors import cleanup
 from httpx import AsyncClient
 from sqlalchemy import func, select
 
-from lorenzo_api.entity_kinds import PUBLISHABLE_KIND_COMBINATIONS
+from lorenzo_api.copyable_tables import content_kinds
 from lorenzo_api.models import (
     Entity,
     EntityPrototype,
@@ -47,7 +47,7 @@ MATRIX: dict[tuple[str, ...], str | None] = {
     ("being", "item"): "being",
     ("item_instance",): None,
     ("being", "character"): None,
-    # ADR 0331: a Location beside every other kind. Pairs only.
+    # ADR 0331: a Location beside every other kind, in pairs.
     ("location",): "item",
     ("being", "location"): None,
     ("calendar", "location"): None,
@@ -59,7 +59,7 @@ MATRIX: dict[tuple[str, ...], str | None] = {
     ("item_instance", "location"): None,
     ("location", "observance"): None,
     ("location", "scene"): None,
-    # ADR 0336: a Map beside every other kind. Pairs only.
+    # ADR 0336: a Map beside every other kind, in pairs.
     ("map",): "item",
     ("being", "map"): None,
     ("calendar", "map"): None,
@@ -72,21 +72,22 @@ MATRIX: dict[tuple[str, ...], str | None] = {
     ("location", "map"): None,
     ("map", "observance"): None,
     ("map", "scene"): None,
-    # ADR 0363: a connection is its own kind and combines with none.
+    # ADR 0363: a connection is alone here; it combines with any kind since ADR 0557.
     ("connection",): None,
-    # ADR 0399: a relationship is its own kind and combines with none.
+    # ADR 0399: a relationship is alone here; it combines with any kind since ADR 0557.
     ("relationship",): None,
-    # ADR 0406: a SocialWeb is its own kind in this slice and combines with none.
+    # ADR 0406: a SocialWeb is alone here; it combines with any kind since ADR 0557.
     ("social_web",): None,
-    # ADR 0454: a feature and what a holder has of one are each their own kind and combine with
-    # none.
+    # ADR 0454: a feature and what a holder has of one are each alone here; each combines with
+    # any kind but the other since ADR 0557.
     ("feature",): None,
     ("feature_instance",): None,
 }
 
 
-def test_the_matrix_holds_exactly_the_combinations_publishing_allows() -> None:
-    assert set(MATRIX) == PUBLISHABLE_KIND_COMBINATIONS
+def test_the_golden_rows_are_all_there_and_each_publishes() -> None:
+    assert len(MATRIX) == 46
+    assert all(set(kinds) <= content_kinds() for kinds in MATRIX)
 
 
 @pytest.mark.parametrize("bridge", [False, True], ids=["plain", "bridge"])

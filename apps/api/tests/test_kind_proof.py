@@ -33,7 +33,6 @@ from _repository_actors import Actor, cleanup, make_actor
 from httpx import AsyncClient
 from sqlalchemy import delete, select, update
 
-from lorenzo_api import entity_kinds
 from lorenzo_api.copyable_tables import REGISTRY
 from lorenzo_api.entity_kinds import _AUDIENCE_KINDS
 from lorenzo_api.kind_footprint import SHARED
@@ -294,16 +293,8 @@ async def _names(tenant: uuid.UUID) -> set[str]:
 async def round_trip(
     raw_client: AsyncClient,
     jwks: FakeJwksServer,
-    monkeypatch: pytest.MonkeyPatch,
     sets: list[tuple[str, ...]],
 ) -> None:
-    # The publish gate still holds only the golden combinations (until slice S9); what is proved
-    # here is let through for this test alone.
-    monkeypatch.setattr(
-        entity_kinds,
-        "PUBLISHABLE_KIND_COMBINATIONS",
-        entity_kinds.PUBLISHABLE_KIND_COMBINATIONS | {tuple(sorted(k)) for k in sets},
-    )
     author = await make_actor(raw_client, jwks, "author")
     gm = await make_actor(raw_client, jwks, "gm")
     repository = await author.create_tenant("Armoury", kind="repository")
@@ -432,30 +423,27 @@ async def round_trip(
 async def test_a_kind_alone_round_trips(
     raw_client: AsyncClient,
     fake_jwks_server: FakeJwksServer,
-    monkeypatch: pytest.MonkeyPatch,
     kind: str,
 ) -> None:
-    await round_trip(raw_client, fake_jwks_server, monkeypatch, [alone(kind)])
+    await round_trip(raw_client, fake_jwks_server, [alone(kind)])
 
 
 @pytest.mark.parametrize("first", sorted(PAIR_GROUPS))
 async def test_kinds_that_share_state_round_trip_in_pairs(
     raw_client: AsyncClient,
     fake_jwks_server: FakeJwksServer,
-    monkeypatch: pytest.MonkeyPatch,
     first: str,
 ) -> None:
-    await round_trip(raw_client, fake_jwks_server, monkeypatch, PAIR_GROUPS[first])
+    await round_trip(raw_client, fake_jwks_server, PAIR_GROUPS[first])
 
 
 @pytest.mark.parametrize("kinds", DRAWN, ids=lambda k: "+".join(k))
 async def test_a_drawn_set_of_kinds_round_trips(
     raw_client: AsyncClient,
     fake_jwks_server: FakeJwksServer,
-    monkeypatch: pytest.MonkeyPatch,
     kinds: tuple[str, ...],
 ) -> None:
-    await round_trip(raw_client, fake_jwks_server, monkeypatch, [kinds])
+    await round_trip(raw_client, fake_jwks_server, [kinds])
 
 
 # The kinds that need no data of their own (RFC 0059 slice S3): the kind route gives one to a copied
@@ -466,14 +454,7 @@ FREE_KINDS = ("book", "carrier", "chapter", "clock", "event", "fact", "scene")
 async def test_a_free_kind_added_and_removed_after_the_copy_round_trips(
     raw_client: AsyncClient,
     fake_jwks_server: FakeJwksServer,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        entity_kinds,
-        "PUBLISHABLE_KIND_COMBINATIONS",
-        entity_kinds.PUBLISHABLE_KIND_COMBINATIONS
-        | {tuple(sorted(("item", k))) for k in FREE_KINDS},
-    )
     author = await make_actor(raw_client, fake_jwks_server, "author")
     gm = await make_actor(raw_client, fake_jwks_server, "gm")
     repository = await author.create_tenant("Armoury", kind="repository")
