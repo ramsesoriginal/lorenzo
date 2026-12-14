@@ -38,8 +38,9 @@ from lorenzo_api.models import (
     formula_load_options,
 )
 from lorenzo_api.models.entity_view_mixin import description_pairs
+from lorenzo_api.routers.entities import kinds_of
 from lorenzo_api.routers.templates import card_stats
-from lorenzo_api.schemas.entities import _kinds_out, _stats_out
+from lorenzo_api.schemas.entities import _stats_out
 from lorenzo_api.schemas.link_previews import LinkPreviewOut, LinkPreviewStatOut
 from lorenzo_api.stat_contents import attach_contents
 
@@ -140,7 +141,8 @@ async def get_entity_preview(
     await attach_contents(session, [entity], tenant_id=tenant_id)
     visibility = await resolve_information_visibility(session, user_id=user.id, tenant_id=tenant_id)
 
-    kinds = _kinds_out(entity)
+    # Every kind it has, in `_KINDS` order (ADR 0563): one card shape, every kind named.
+    kinds = (await kinds_of(session, [entity.id]))[entity.id]
     template = template_for(kinds)
     sources = [entity]
     if template.inherits:
