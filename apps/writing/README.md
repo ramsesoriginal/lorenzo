@@ -317,8 +317,8 @@ payloads and copied composition ([ADR 0398](../../docs/adr/0398-copied-manuscrip
 It leaves unsent editor changes alone. **Download LorenzoScript** saves a ZIP containing exact
 UTF-8 text, original picture bytes and a `lorenzo-writing/1` manifest. The manifest retains stable
 entry/payload IDs, reading order, repeated Carrier coverage, shared tellings, source locales and
-numbering/contents settings. It describes the selected authorized composition, not a library backup;
-there is no restore operation for it. Notes, history and unrelated world references are omitted.
+numbering/contents settings. It describes the selected authorized composition, not a library backup.
+Notes, history and unrelated world references are omitted.
 
 **Download Markdown** ([ADR 0521](../../docs/adr/0521-markdown-in-and-out.md)) and **Download Word**
 ([ADR 0522](../../docs/adr/0522-word-out.md)) make one `.md` or `.docx` file in the browser from the
@@ -351,3 +351,12 @@ One file becomes a Chapter; several become a new Book with a Chapter for each fi
 `[[links]]` are kept as written and counted for the link review; other files are named as left
 out, and Word pictures are not imported. A fenced div in Markdown, and a Word paragraph in one of the
 named styles, come back as the class block of that style.
+
+**Import a Writing archive (.zip)**, in the same menu, brings a downloaded LorenzoScript ZIP back as
+a new copy ([ADR 0565](../../docs/adr/0565-a-writing-archive-comes-back-in.md)): an Edition's archive
+becomes a new Book, and any other part's becomes that part, standing alone. A Book's **Import an
+Edition…** (its ⋯ menu, the rail's root row, or the palette) adds an Edition's archive to that Book as
+its newest Edition. The API checks and makes all of it in one step, or nothing. What the archive
+names is found again where this library has it; where it doesn't, a Scene is made new, a viewpoint
+and a date are left out, a byline keeps its name as text, and a passage is narrowed to Authors only.
+The page that opens says what was made, and its **Details** lists each of those.
