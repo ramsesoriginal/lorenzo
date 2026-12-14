@@ -91,6 +91,15 @@ export function exportParts(snapshot: ExportSnapshot): Part[] {
           depth: task.depth + 1,
           piece: task.id === snapshot.root_id && entry.kind === 'edition',
         });
+      // A slot of alternatives is written as the one it uses, with no trace of the others
+      // (ADR 0566).
+      else if (element.kind === 'alternatives' && element.chosen_id)
+        pending.push({
+          kind: 'entry',
+          id: element.chosen_id,
+          depth: task.depth + 1,
+          piece: task.id === snapshot.root_id && entry.kind === 'edition',
+        });
     }
   }
   return parts;

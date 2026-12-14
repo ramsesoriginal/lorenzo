@@ -196,4 +196,38 @@ describe('exportParts, an issue (ADR 0545)', () => {
     } as unknown as ExportSnapshot;
     expect(exportParts(snapshot)).toEqual([{ kind: 'heading', depth: 1, text: 'The Crier' }]);
   });
+
+  it('writes a slot of alternatives as the one it uses, with no trace of the others', () => {
+    const snapshot = {
+      root_id: 'ch',
+      entries: [
+        {
+          id: 'ch',
+          name: 'The ferry',
+          elements: [
+            { id: 'a', kind: 'payload' },
+            { id: 'slot', kind: 'alternatives', alternatives: ['night', 'day'], chosen_id: 'day' },
+          ],
+        },
+        {
+          id: 'slot',
+          name: 'The crossing',
+          kind: 'alternatives',
+          elements: [
+            { id: 'night', kind: 'scene_telling' },
+            { id: 'day', kind: 'scene_telling' },
+          ],
+        },
+        { id: 'night', name: 'By night', elements: [{ id: 'b', kind: 'payload' }] },
+        { id: 'day', name: 'By day', elements: [{ id: 'c', kind: 'payload' }] },
+      ],
+      payloads: [text('a', 'Open.'), text('b', 'In the dark.'), text('c', 'In the sun.')],
+    } as unknown as ExportSnapshot;
+    expect(exportParts(snapshot)).toEqual([
+      { kind: 'heading', depth: 1, text: 'The ferry' },
+      { kind: 'text', content: 'Open.' },
+      { kind: 'heading', depth: 2, text: 'By day' },
+      { kind: 'text', content: 'In the sun.' },
+    ]);
+  });
 });

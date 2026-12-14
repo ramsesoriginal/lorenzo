@@ -49,7 +49,7 @@ from lorenzo_api.repository_content import (
 )
 from lorenzo_api.roles import DEFINITION_ROLES, GROUP_ROLES
 
-FORMAT = 60
+FORMAT = 61
 _DEFINITION_ROLES = frozenset(DEFINITION_ROLES)
 _GROUP_ROLES = frozenset(GROUP_ROLES)
 
@@ -688,6 +688,7 @@ _CONTENT = _dataclass(
             )
         ),
         "manuscript_slots": _id_map(_PLAIN),
+        "manuscript_alternatives": _id_map(_ID),
         "edition_numbers": _id_map(_PLAIN),
         "carrier_coverage": _id_map(
             _record(
@@ -1106,6 +1107,11 @@ def _read_v59(document: Document, files: Mapping[str, bytes]) -> Content:
 
 
 def _read_v60(document: Document, files: Mapping[str, bytes]) -> Content:
+    # Before format 61 no Chapter was a slot of alternatives (ADR 0566).
+    return _read_v61({**document, "manuscript_alternatives": {}}, files)
+
+
+def _read_v61(document: Document, files: Mapping[str, bytes]) -> Content:
     content: Content = _CONTENT.decode(document, dict(files))
     return content
 
@@ -1173,6 +1179,7 @@ READERS: dict[int, Callable[[Document, Mapping[str, bytes]], Content]] = {
     58: _read_v58,
     59: _read_v59,
     60: _read_v60,
+    61: _read_v61,
 }
 
 

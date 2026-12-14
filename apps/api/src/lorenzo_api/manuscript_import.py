@@ -52,6 +52,7 @@ from lorenzo_api.models import (
     EntryCalendarPeriod,
     Information,
     Knowledge,
+    ManuscriptAlternatives,
     ManuscriptByline,
     ManuscriptContents,
     ManuscriptLook,
@@ -70,7 +71,9 @@ from lorenzo_api.models.manuscript_look import LOOKS
 from lorenzo_api.picture_payloads import PICTURE_PAYLOAD_CONTENT_TYPES, SVG_CONTENT_TYPE
 from lorenzo_api.svg_lint import SvgRefused, check_svg
 
-FORMAT = "lorenzo-writing/1"
+FORMAT = "lorenzo-writing/1.1"
+# What this Lorenzo reads: 1.1 adds slots of alternatives (ADR 0566); a 1 archive has none.
+FORMATS = {"lorenzo-writing/1", FORMAT}
 # The upload itself; what it inflates to is bounded by the export's own limit (MAX_BYTES).
 MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
 MAX_MANIFEST_BYTES = 32 * 1024 * 1024
@@ -80,6 +83,7 @@ MAX_NAME = 300
 KIND_WORDS = {
     "edition": "an Edition",
     "chapter": "a Chapter",
+    "alternatives": "a set of alternatives",
     "scene": "a Scene",
     "scene_telling": "a Scene",
     "biography": "a character's account",
@@ -189,7 +193,7 @@ def read_archive(data: bytes) -> tuple[ArchiveManifest, dict[str, bytes]]:
         written = raw.get("format") if isinstance(raw, dict) else None
         if not isinstance(written, str) or not written.startswith("lorenzo-writing/"):
             raise not_an_archive()
-        if written != FORMAT:
+        if written not in FORMATS:
             raise refuse("This archive was made by a newer Lorenzo.")
         try:
             manifest = ArchiveManifest.model_validate(raw)
@@ -230,6 +234,8 @@ class Plan:
     order: list[uuid.UUID]
     parent: dict[uuid.UUID, uuid.UUID]
     joined: list[uuid.UUID] = field(default_factory=list)
+    # Each slot of alternatives and the telling it uses (ADR 0566).
+    chosen: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
 
 
 def check(manifest: ArchiveManifest) -> Plan:
@@ -252,6 +258,11 @@ def check(manifest: ArchiveManifest) -> Plan:
     root = entries.get(manifest.root_id)
     if root is None:
         raise damaged("its work isn't in it")
+    if root.kind == "alternatives":
+        # A set of alternatives exported on its own names no telling it uses: it comes back as
+        # a Chapter holding them.
+        root.kind = "chapter"
+    chosen: dict[uuid.UUID, uuid.UUID] = {}
     if sum(len(item.elements) for item in entries.values()) > MAX_OCCURRENCES:
         raise too_large()
     parent: dict[uuid.UUID, uuid.UUID] = {}
@@ -259,6 +270,8 @@ def check(manifest: ArchiveManifest) -> Plan:
         if item.kind == "edition" and item.id != root.id:
             raise damaged("it holds an Edition inside its work")
         for element in item.elements:
+            if item.kind == "alternatives" and element.kind != "scene_telling":
+                raise damaged("a set of alternatives holds something other than Scenes")
             if element.kind == "payload":
                 if element.id not in payloads:
                     raise damaged("a part names a text that isn't in it")
@@ -274,8 +287,15 @@ def check(manifest: ArchiveManifest) -> Plan:
                 child = entries.get(element.id)
                 if child is None or child.kind != element.kind:
                     raise damaged("a part places a part that isn't in it")
-                if item.kind not in {"edition", "chapter"}:
+                if item.kind not in {"edition", "chapter", "alternatives"}:
                     raise damaged("a part that holds no parts places one")
+                if item.kind == "alternatives" and element.kind != "scene_telling":
+                    raise damaged("a set of alternatives holds something other than Scenes")
+                if element.kind == "alternatives":
+                    told = [e.id for e in child.elements if e.kind == "scene_telling"]
+                    if element.chosen_id is None or element.chosen_id not in told:
+                        raise damaged("a set of alternatives doesn't use one of its Scenes")
+                    chosen[element.id] = element.chosen_id
                 if element.id in parent or element.id == root.id:
                     raise damaged("a part is placed twice")
                 parent[element.id] = item.id
@@ -304,7 +324,7 @@ def check(manifest: ArchiveManifest) -> Plan:
                 element.target_id
                 if element.kind == "coverage"
                 else element.id
-                if element.kind in {"chapter", "scene_telling"}
+                if element.kind in {"chapter", "scene_telling", "alternatives"}
                 else None
             )
             if target is not None and target not in reached:
@@ -312,7 +332,7 @@ def check(manifest: ArchiveManifest) -> Plan:
                 pending.append(target)
     if root.joined:
         raise refuse("This archive holds a joined chapter, whose text lives elsewhere.")
-    return Plan(root, entries, payloads, order, parent, joined)
+    return Plan(root, entries, payloads, order, parent, joined, chosen)
 
 
 async def readable(
@@ -479,6 +499,8 @@ async def make(
         elif part.kind == "chapter":
             session.add(Chapter(entity_id=new, tenant_id=tenant_id))
             summary.chapters += 1
+        elif part.kind == "alternatives":
+            session.add(Chapter(entity_id=new, tenant_id=tenant_id))
         elif part.kind == "scene":
             session.add(Scene(entity_id=new, tenant_id=tenant_id, period_entity_id=None))
         elif part.kind == "biography":
@@ -644,6 +666,16 @@ async def make(
                         position=n,
                     )
                 )
+
+    # A slot of alternatives uses the telling it used (ADR 0566).
+    await session.flush()
+    for slot, used in plan.chosen.items():
+        if slot in ids and used in ids:
+            session.add(
+                ManuscriptAlternatives(
+                    entity_id=ids[slot], tenant_id=tenant_id, chosen_entity_id=ids[used]
+                )
+            )
 
     # What each part says about itself: settings, look, slot, bylines, date.
     for part in parts:

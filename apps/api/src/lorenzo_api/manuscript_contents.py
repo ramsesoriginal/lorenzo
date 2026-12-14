@@ -12,6 +12,7 @@ from lorenzo_api.chapter_numbering import composition_order, projection
 from lorenzo_api.models import (
     Chapter,
     Entity,
+    ManuscriptAlternatives,
     ManuscriptContents,
     ManuscriptPlacement,
     ManuscriptRedirect,
@@ -68,7 +69,16 @@ async def contents_tree(
         for id, name in await session.execute(
             select(Entity.id, Entity.name)
             .join(Chapter, Chapter.entity_id == Entity.id)
-            .where(Entity.tenant_id == tenant_id, Entity.id.in_(allowed))
+            .where(
+                Entity.tenant_id == tenant_id,
+                Entity.id.in_(allowed),
+                # A slot of alternatives has no row in Contents (ADR 0566).
+                Entity.id.not_in(
+                    select(ManuscriptAlternatives.entity_id).where(
+                        ManuscriptAlternatives.tenant_id == tenant_id
+                    )
+                ),
+            )
         )
     }
     joined = set(

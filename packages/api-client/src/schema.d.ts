@@ -3083,6 +3083,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/writing/alternatives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Alternatives
+         * @description Make a slot of alternatives in a telling's place (ADR 0566): the telling moves into it as
+         *     the one used, and a new Scene, with an empty text, is told after it as the second. A telling
+         *     already in the slot `id` gets a new alternative after it instead.
+         */
+        post: operations["create_alternatives"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/writing/alternatives/{id}/chosen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose Alternative
+         * @description Which alternative readers get (ADR 0566): one write, by whoever may write the work.
+         */
+        put: operations["choose_alternative"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/writing/entries/{id}/look": {
         parameters: {
             query?: never;
@@ -3512,6 +3554,33 @@ export interface paths {
         /** Move */
         post: operations["move"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/writing/alternatives/{id}/keeps/{operation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep Only
+         * @description Keep only the alternative the slot uses: it takes the slot's place, the others leave the
+         *     work with their Scenes kept, and the slot goes. `If-Match` is the slot's version.
+         */
+        post: operations["keep_only"];
+        /**
+         * Undo Keep
+         * @description Undo Keep only this one: the slot comes back in the kept telling's place, with the
+         *     alternatives it held, in their order, and the same one used. Refused, in words, when what the
+         *     step left has changed: the kept telling moved, or another alternative was placed or removed.
+         */
+        delete: operations["undo_keep"];
         options?: never;
         head?: never;
         patch?: never;
@@ -10114,6 +10183,14 @@ export interface components {
                 [key: string]: "local" | "upstream";
             };
         };
+        /** Chosen */
+        Chosen: {
+            /**
+             * Telling Id
+             * Format: uuid
+             */
+            telling_id: string;
+        };
         /**
          * ChosenStepExplanationOut
          * @description The step a select took (ADR 0446): its position and key (a `from` or a value), or that none
@@ -11720,7 +11797,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "payload" | "chapter" | "scene_telling" | "coverage" | "passage";
+            kind: "payload" | "chapter" | "scene_telling" | "coverage" | "passage" | "alternatives";
             /** Name */
             name?: string | null;
             /** Target Id */
@@ -11732,6 +11809,13 @@ export interface components {
              * @default []
              */
             payloads: string[];
+            /**
+             * Alternatives
+             * @default []
+             */
+            alternatives: string[];
+            /** Chosen Id */
+            chosen_id?: string | null;
         };
         /**
          * EntityChangeOut
@@ -12472,10 +12556,10 @@ export interface components {
         ExportSnapshot: {
             /**
              * Format
-             * @default lorenzo-writing/1
+             * @default lorenzo-writing/1.1
              * @constant
              */
-            format: "lorenzo-writing/1";
+            format: "lorenzo-writing/1.1";
             /**
              * Root Id
              * Format: uuid
@@ -14048,6 +14132,31 @@ export interface components {
             element_id: string;
         };
         JsonValue: unknown;
+        /** KeepAcknowledgement */
+        KeepAcknowledgement: {
+            /**
+             * Operation Id
+             * Format: uuid
+             */
+            operation_id: string;
+            /**
+             * Slot Id
+             * Format: uuid
+             */
+            slot_id: string;
+            /**
+             * Kept Id
+             * Format: uuid
+             */
+            kept_id: string;
+            /**
+             * Parent Id
+             * Format: uuid
+             */
+            parent_id: string;
+            /** Parent Version */
+            parent_version: string;
+        };
         /** KindCountsOut */
         KindCountsOut: {
             /** Added */
@@ -15356,6 +15465,35 @@ export interface components {
             /** Before Element Id */
             before_element_id?: string | null;
         };
+        /**
+         * NewAlternatives
+         * @description A slot made from a telling in its place, with a second, new Scene told after it (ADR 0566).
+         *     The ids are the client's, so the call can be repeated.
+         */
+        NewAlternatives: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id?: string;
+            /**
+             * Telling Id
+             * Format: uuid
+             */
+            telling_id: string;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id?: string;
+            /**
+             * Alternative Id
+             * Format: uuid
+             */
+            alternative_id?: string;
+            /** Name */
+            name: string;
+        };
         /** NewBook */
         NewBook: {
             /**
@@ -15725,6 +15863,11 @@ export interface components {
             bylines: components["schemas"]["Byline"][];
             /** Slot */
             slot?: ("lead" | "box" | "full") | null;
+            /**
+             * Unused
+             * @default false
+             */
+            unused: boolean;
         };
         /** OutlineOrder */
         OutlineOrder: {
@@ -16594,7 +16737,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "book" | "edition" | "chapter" | "scene" | "scene_telling" | "biography" | "carrier";
+            kind: "book" | "edition" | "chapter" | "scene" | "scene_telling" | "biography" | "carrier" | "alternatives";
         };
         /** PayloadDescriptionOut */
         PayloadDescriptionOut: {
@@ -19573,7 +19716,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "book" | "edition" | "chapter" | "scene" | "scene_telling" | "biography" | "carrier";
+            kind: "book" | "edition" | "chapter" | "scene" | "scene_telling" | "biography" | "carrier" | "alternatives";
             /**
              * Path
              * @default []
@@ -21343,7 +21486,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "book" | "edition" | "chapter" | "scene" | "scene_telling" | "biography" | "carrier";
+            kind: "book" | "edition" | "chapter" | "scene" | "scene_telling" | "biography" | "carrier" | "alternatives";
             /** Book Id */
             book_id?: string | null;
             /** Parent Id */
@@ -21380,6 +21523,8 @@ export interface components {
             /** Issue Number */
             issue_number?: number | null;
             issue_date?: components["schemas"]["IssueDate"] | null;
+            /** Chosen Id */
+            chosen_id?: string | null;
             /**
              * Joined
              * @default false
@@ -32928,6 +33073,147 @@ export interface operations {
             };
         };
     };
+    create_alternatives: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAlternatives"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingEntry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    choose_alternative: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+            };
+            path: {
+                tenant_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Chosen"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingEntry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     change_look: {
         parameters: {
             query?: never;
@@ -34963,6 +35249,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MoveAcknowledgement"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    keep_only: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+            };
+            path: {
+                tenant_id: string;
+                id: string;
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeepAcknowledgement"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    undo_keep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                id: string;
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeepAcknowledgement"];
                 };
             };
             /** @description Validation Error */

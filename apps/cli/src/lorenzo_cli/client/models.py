@@ -512,6 +512,10 @@ class Choices(BaseModel):
     choices: dict[str, Choices1] = Field(..., min_length=1, title="Choices")
 
 
+class Chosen(BaseModel):
+    telling_id: UUID = Field(..., title="Telling Id")
+
+
 class ChosenStepExplanationOut(BaseModel):
     position: int | None = Field(..., title="Position")
     otherwise: bool = Field(..., title="Otherwise")
@@ -1150,6 +1154,7 @@ class Kind10(StrEnum):
     scene_telling = "scene_telling"
     coverage = "coverage"
     passage = "passage"
+    alternatives = "alternatives"
 
 
 class Element(BaseModel):
@@ -1159,6 +1164,8 @@ class Element(BaseModel):
     target_id: UUID | None = Field(None, title="Target Id")
     payload_id: UUID | None = Field(None, title="Payload Id")
     payloads: list[UUID] | None = Field([], title="Payloads")
+    alternatives: list[UUID] | None = Field([], title="Alternatives")
+    chosen_id: UUID | None = Field(None, title="Chosen Id")
 
 
 class EntityChangeOut(BaseModel):
@@ -1864,6 +1871,14 @@ class JsonValue(RootModel[Any]):
     root: Any
 
 
+class KeepAcknowledgement(BaseModel):
+    operation_id: UUID = Field(..., title="Operation Id")
+    slot_id: UUID = Field(..., title="Slot Id")
+    kept_id: UUID = Field(..., title="Kept Id")
+    parent_id: UUID = Field(..., title="Parent Id")
+    parent_version: str = Field(..., title="Parent Version")
+
+
 class KindCountsOut(BaseModel):
     added: int = Field(..., title="Added")
     changed: int = Field(..., title="Changed")
@@ -2406,6 +2421,14 @@ class MoveRequest(BaseModel):
     before_element_id: UUID | None = Field(None, title="Before Element Id")
 
 
+class NewAlternatives(BaseModel):
+    id: UUID | None = Field(None, title="Id")
+    telling_id: UUID = Field(..., title="Telling Id")
+    scene_id: UUID | None = Field(None, title="Scene Id")
+    alternative_id: UUID | None = Field(None, title="Alternative Id")
+    name: constr(min_length=1, max_length=300) = Field(..., title="Name")
+
+
 class NewBook(BaseModel):
     id: UUID | None = Field(None, title="Id")
     name: constr(min_length=1, max_length=300) = Field(..., title="Name")
@@ -2807,6 +2830,7 @@ class Kind28(StrEnum):
     scene_telling = "scene_telling"
     biography = "biography"
     carrier = "carrier"
+    alternatives = "alternatives"
 
 
 class PathStep(BaseModel):
@@ -4131,6 +4155,7 @@ class Kind47(StrEnum):
     scene_telling = "scene_telling"
     biography = "biography"
     carrier = "carrier"
+    alternatives = "alternatives"
 
 
 class SignedPart(BaseModel):
@@ -4878,6 +4903,7 @@ class Kind55(StrEnum):
     scene_telling = "scene_telling"
     biography = "biography"
     carrier = "carrier"
+    alternatives = "alternatives"
 
 
 class Look2(StrEnum):
@@ -4910,6 +4936,7 @@ class WritingEntry(BaseModel):
     slot: Slot4 | None = Field(None, title="Slot")
     issue_number: int | None = Field(None, title="Issue Number")
     issue_date: IssueDate | None = None
+    chosen_id: UUID | None = Field(None, title="Chosen Id")
     joined: bool | None = Field(False, title="Joined")
     joined_destination: JoinedDestination | None = None
     editions: list[ManuscriptSummary] | None = Field([], title="Editions", validate_default=True)
@@ -5877,6 +5904,7 @@ class OutlineEntryTexts(BaseModel):
     texts: list[OutlineText] = Field(..., title="Texts")
     bylines: list[Byline] | None = Field([], title="Bylines", validate_default=True)
     slot: Slot | None = Field(None, title="Slot")
+    unused: bool | None = Field(False, title="Unused")
 
 
 class OutlineTextsPage(BaseModel):
@@ -6833,7 +6861,7 @@ class ExportEntry(BaseModel):
 
 
 class ExportSnapshot(BaseModel):
-    format: Literal["lorenzo-writing/1"] = Field("lorenzo-writing/1", title="Format")
+    format: Literal["lorenzo-writing/1.1"] = Field("lorenzo-writing/1.1", title="Format")
     root_id: UUID = Field(..., title="Root Id")
     version: str | None = Field("", title="Version")
     book_name: str | None = Field(None, title="Book Name")

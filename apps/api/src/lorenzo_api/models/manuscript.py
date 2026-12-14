@@ -48,6 +48,13 @@ class Chapter(Base):
 class ManuscriptPlacement(Base):
     __tablename__ = "manuscript_placement"
     __table_args__ = (
+        # A slot's chosen telling refers to its placement, child and parent (ADR 0566).
+        UniqueConstraint(
+            "child_entity_id",
+            "parent_entity_id",
+            "tenant_id",
+            name="manuscript_placement_child_parent_key",
+        ),
         CheckConstraint(
             "parent_entity_id <> child_entity_id", name="manuscript_placement_not_self"
         ),

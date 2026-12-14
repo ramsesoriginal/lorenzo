@@ -125,6 +125,10 @@ class InformationVisibility:
     # reads through the first and not the second (ADR 0437): a hidden entry is not listed, searched
     # or opened, and its texts are still inherited.
     audience_hidden_entry_ids: frozenset[uuid.UUID] | None = None
+    # The alternatives this reader can't read because they aren't used, and the Scenes told only as
+    # them (ADR 0566): every slot whose work the reader may not write. Never for an administrator
+    # or an Author, who may write every work, and so no bypass skips it.
+    unused_alternative_ids: frozenset[uuid.UUID] = frozenset()
 
     def has_gm_sight(self, entity_id: uuid.UUID) -> bool:
         """GM-tier sight of an entry (RFC 0029 Br3, ADR 0548): a tenant administrator, or a GM whose
@@ -798,6 +802,11 @@ async def _resolve_information_visibility(
     hides = await hides_entries(session, tenant_id)
     if hides:
         vis = replace(vis, hides_entries=True)
+    from lorenzo_api.manuscript_alternatives import unused_alternatives
+
+    unused = await unused_alternatives(session, tenant_id=tenant_id, user_id=user_id)
+    if unused:
+        vis = replace(vis, unused_alternative_ids=unused)
     gates = aliased(EntityAudience)
     hidden: frozenset[uuid.UUID] = frozenset()
     audience_hidden: frozenset[uuid.UUID] | None = None
@@ -828,6 +837,9 @@ async def _resolve_information_visibility(
                 )
             )
         hidden |= await hidden_by_source_ids(session, tenant_id)
+    hidden |= unused
+    if audience_hidden is not None:
+        audience_hidden |= unused
     vis = replace(vis, hidden_entry_ids=hidden, audience_hidden_entry_ids=audience_hidden)
     # What a contents formula leaves out for this reader (ADR 0561), kept for the reads below it
     # in the same request, so an aggregate costs no second resolution.

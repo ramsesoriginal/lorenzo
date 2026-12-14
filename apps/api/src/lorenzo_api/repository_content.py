@@ -86,6 +86,7 @@ from lorenzo_api.models import (
     LivedBefore,
     Location,
     LocationPart,
+    ManuscriptAlternatives,
     ManuscriptByline,
     ManuscriptContents,
     ManuscriptLook,
@@ -396,6 +397,8 @@ class Content:
     manuscript_bylines: dict[uuid.UUID, list[dict[str, Any]]] = field(default_factory=dict)
     # Each newspaper piece's slot that isn't Column (ADR 0544).
     manuscript_slots: dict[uuid.UUID, str] = field(default_factory=dict)
+    # A slot of alternatives -> the telling that is used (ADR 0566).
+    manuscript_alternatives: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
     # An Edition's issue number, where it has one (ADR 0545).
     edition_numbers: dict[uuid.UUID, int] = field(default_factory=dict)
     carrier_coverage: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
@@ -774,6 +777,13 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
     c.manuscript_slots = dict(
         await rows(
             ManuscriptSlot.entity_id, ManuscriptSlot.slot, where=ManuscriptSlot.tenant_id == t
+        )
+    )
+    c.manuscript_alternatives = dict(
+        await rows(
+            ManuscriptAlternatives.entity_id,
+            ManuscriptAlternatives.chosen_entity_id,
+            where=ManuscriptAlternatives.tenant_id == t,
         )
     )
     c.manuscript_numbering = dict(

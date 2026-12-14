@@ -27,6 +27,7 @@ from lorenzo_api.models import (
     Edition,
     Entity,
     Information,
+    ManuscriptAlternatives,
     ManuscriptPlacement,
     Payload,
     SceneTelling,
@@ -83,10 +84,20 @@ async def scope(
     children: dict[uuid.UUID, list[uuid.UUID]] = {}
     for link in links:
         children.setdefault(link.parent_entity_id, []).append(link.child_entity_id)
+    # A review reads only the alternative each slot uses, as Read does, for everyone (ADR 0566).
+    used = {
+        row.entity_id: row.chosen_entity_id
+        for row in await session.scalars(
+            select(ManuscriptAlternatives).where(ManuscriptAlternatives.tenant_id == tenant_id)
+        )
+    }
     reachable = {edition_id}
     pending = [edition_id]
     while pending:
-        for child in children.get(pending.pop(), []):
+        parent = pending.pop()
+        for child in children.get(parent, []):
+            if parent in used and child != used[parent]:
+                continue
             if child not in reachable:
                 reachable.add(child)
                 pending.append(child)
@@ -94,7 +105,11 @@ async def scope(
         edition,
         is_author,
         reachable,
-        [link for link in links if link.parent_entity_id in reachable],
+        [
+            link
+            for link in links
+            if link.parent_entity_id in reachable and link.child_entity_id in reachable
+        ],
     )
 
 
@@ -263,6 +278,14 @@ async def read_review(
             )
         )
     )
+    slots = set(
+        await session.scalars(
+            select(ManuscriptAlternatives.entity_id).where(
+                ManuscriptAlternatives.tenant_id == tenant_id,
+                ManuscriptAlternatives.entity_id.in_(reachable),
+            )
+        )
+    )
     # Read picture metadata without loading protected bytes into the JSON response.
     from lorenzo_api.models import PayloadPicture
 
@@ -310,7 +333,8 @@ async def read_review(
             ReviewEntry(
                 id=item.id,
                 name=item.name,
-                shows_title=item.id not in untitled,
+                # A slot has no title of its own: its alternative stands in its place.
+                shows_title=item.id not in untitled and item.id not in slots,
                 number=numbers.get(item.id),
                 contents=visible_contents(edition_id, item.id, presentation, contents),
                 elements=elements,

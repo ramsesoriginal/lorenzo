@@ -81,7 +81,7 @@ async def test_copying_a_repository(
         plan = (await gm.get(f"/tenants/{table}/repositories/{faerun}/copy-plan")).json()
         assert plan["collisions"] == []
         (step,) = plan["steps"]
-        assert (step["entities"], step["stat_groups"], step["stat_definitions"]) == (30, 1, 7)
+        assert (step["entities"], step["stat_groups"], step["stat_definitions"]) == (31, 1, 7)
         assert (step["granted"], step["published"], step["already_copied"]) == (True, True, False)
 
         copied = await gm.post(f"/tenants/{table}/repositories/{faerun}/copy")
@@ -364,7 +364,7 @@ async def test_skipping_drops_what_depends_on_it(
         }
         assert copied.json()["steps"][0]["stat_definitions"] == 0
         assert await _count(StatDefinition, table) == 0
-        assert await _count(Entity, table) == 30
+        assert await _count(Entity, table) == 31
     finally:
         await cleanup([table, faerun], [author, gm])
 

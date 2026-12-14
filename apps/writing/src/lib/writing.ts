@@ -17,6 +17,17 @@ import {
   segmentsOf,
 } from '@lorenzo/lorenzoscript-semilive-editor';
 import { modernAddress } from './addresses';
+import {
+  addAlternative,
+  chooseAlternative,
+  confirmRemoveAlternative,
+  keepOnly,
+  keepThisOne,
+  removeAlternative,
+  restoreAlternative,
+  undoKeepThisOne,
+} from './alternatives';
+import { rememberAlternative } from './alternatives-pure';
 import { client, fetchAllPages, LorenzoApiError, loadFile, unwrap } from './api';
 import { isAuthConfigured, isAuthenticated, login, logout } from './auth';
 import { groupedMenu } from './block-menu';
@@ -54,6 +65,7 @@ import { describeFocus, type FocusPlace, restore } from './focus-place';
 import { historyPlace } from './history-place';
 import {
   dropTo,
+  elementOf,
   insetPlaces,
   nameFromWords,
   type OutlineElement,
@@ -97,6 +109,7 @@ import {
   savedLayout,
   savedMarkup,
 } from './shelf-list';
+import { alternativeKeys, currentSlot, firstSlot, type SlotView, slotView } from './slot-view';
 import { isPiece, slotChip } from './slots';
 import {
   STYLE_LABELS,
@@ -167,6 +180,12 @@ function textOf(payload: string): TextAccess | null {
 
 /** A Scene whose page opens next with its Details open: asked for from its card (ADR 0552). */
 let detailsNext: string | null = null;
+/** A new alternative, made just now: the caret goes into it once its text is on the page. */
+let caretInto: string | null = null;
+/** The Scene the caret was last in on the page, and how the page adds an alternative to it, for
+ * the palette's "Add an alternative" (ADR 0566). */
+let lastScene: string | null = null;
+let addAlternativeHere: ((telling: string) => void) | null = null;
 
 /** The parts mounted on the page, by id, as a step of their blocks reads and puts them back. */
 const parts = new Map<string, { read(): DraftPayload[]; put(payloads: DraftPayload[]): void }>();
@@ -216,6 +235,40 @@ export async function start() {
     // The page's Undo is the first entry, named for the step it takes back (ADR 0540).
     commands: () => [
       ...pageCommands(),
+      // For the Scene the caret was last in, while it is on the page (ADR 0566).
+      ...(lastScene &&
+      addAlternativeHere &&
+      document.querySelector(`.work-scene[data-telling="${CSS.escape(lastScene)}"]`)
+        ? [
+            {
+              id: 'writing.add-alternative',
+              name: 'Add an alternative',
+              keywords: ['alternatives', 'version', 'scene'],
+              run: () => {
+                if (lastScene) addAlternativeHere?.(lastScene);
+              },
+            },
+          ]
+        : []),
+      // Only where a slot of alternatives is on the page: nothing is added unasked (ADR 0566).
+      ...(document.querySelector('.work-slot[data-alternatives]')
+        ? [
+            {
+              id: 'writing.next-alternative',
+              name: 'Show the next alternative',
+              keywords: ['alternatives', 'switch', 'version'],
+              keys: alternativeKeys().next,
+              run: () => (currentSlot() ?? firstSlot())?.step(1),
+            },
+            {
+              id: 'writing.previous-alternative',
+              name: 'Show the previous alternative',
+              keywords: ['alternatives', 'switch', 'version'],
+              keys: alternativeKeys().previous,
+              run: () => (currentSlot() ?? firstSlot())?.step(-1),
+            },
+          ]
+        : []),
       {
         // The block menu of the part being worked in, as its grip opens it (ADR 0536).
         id: 'writing.block-options',
@@ -635,8 +688,11 @@ async function manuscript(
   const ownTexts = () => [
     ...editor.read().flatMap((p) => (p.kind === 'description' ? [p.content] : [])),
     ...[...passageViews.values()].flatMap((view) => view.texts().map((t) => t.content)),
-    // And those of its Scenes, written on the page (ADR 0552).
-    ...[...sceneViews.values()].flatMap((view) => view.texts().map((t) => t.content)),
+    // And those of its Scenes, written on the page (ADR 0552), but not an alternative a slot
+    // doesn't use: the count is of what Read shows (ADR 0566).
+    ...[...sceneViews.values()]
+      .filter((view) => !unusedHere(view.id))
+      .flatMap((view) => view.texts().map((t) => t.content)),
   ];
   const count = draftCount(ownTexts, { tenant, id: entry, scope: 'direct' });
   const sessionGoal = writingSession(API_BASE_URL, account, tenant, ownTexts);
@@ -956,6 +1012,28 @@ async function manuscript(
   // Scenes (ADR 0552): each drawn in full where the outline places it among the part's own blocks,
   // edited there and saved to the text it reads; its grip moves it among the blocks.
   const sceneViews = new Map<string, SceneView>();
+  // Slots of alternatives (ADR 0566): each drawn as the alternative it shows, with its counter.
+  const slotViews = new Map<string, SlotView>();
+  /** The slot on this page that the telling `id` is an alternative in, or null. */
+  const slotOf = (id: string) => {
+    for (const insets of places.values())
+      for (const inset of insets)
+        if (inset.kind === 'alternatives' && inset.alternatives.includes(id)) return inset;
+    return null;
+  };
+  /** An alternative its slot doesn't use: Read doesn't show it, so the count leaves it out. */
+  const unusedHere = (id: string) => {
+    const slot = slotOf(id);
+    return !!slot && slot.chosen !== id;
+  };
+  /** A slot as a part of the page that moves: its name is its first alternative's. */
+  const slotPart = (slot: string) => ({
+    id: slot,
+    name: () => {
+      const first = slotViews.get(slot)?.alternatives()[0];
+      return (first && sceneViews.get(first)?.name()) || 'Alternatives';
+    },
+  });
   // A Scene moved, or taken out, shows so at once; the outline the server keeps gets the same move
   // in the order the writer made them, and a refusal puts the page back as the server has it
   // (ADR 0556). `outline` is the server's last answer: a move sends its version, and reads it
@@ -964,8 +1042,10 @@ async function manuscript(
   let sending: Promise<void> = Promise.resolve();
   /** The part's own blocks with its Scenes and passages between them, as the page draws them. */
   const shownOrder = (): OutlineElement[] => [
-    ...editor.read().flatMap((p) => [...(places.get(p.id) ?? []), { id: p.id, kind: 'payload' }]),
-    ...(places.get(null) ?? []),
+    ...editor
+      .read()
+      .flatMap((p) => [...(places.get(p.id) ?? []).map(elementOf), { id: p.id, kind: 'payload' }]),
+    ...(places.get(null) ?? []).map(elementOf),
   ];
   /** Draw the Scenes and passages where `order` has them, without reading or rebuilding. */
   const show = (order: readonly OutlineElement[]) => {
@@ -1041,7 +1121,11 @@ async function manuscript(
     return true;
   };
   /** Move the Scene of `view` before `before`, as one step with Undo and Redo; focus stays on it. */
-  const reorderScene = (view: SceneView, before: string | null, said: string) => {
+  const reorderScene = (
+    view: { id: string; name(): string },
+    before: string | null,
+    said: string,
+  ) => {
     warning.textContent = '';
     const back = standsBefore(shownOrder(), view.id);
     if (!putScene(view.id, before)) return;
@@ -1061,7 +1145,7 @@ async function manuscript(
       },
     });
   };
-  const moveScene = (view: SceneView, step: -1 | 1) => {
+  const moveScene = (view: { id: string; name(): string }, step: -1 | 1) => {
     const to = stepTo(shownOrder(), view.id, step);
     if (to === undefined) {
       warning.textContent = step < 0 ? 'It is already first.' : 'It is already last.';
@@ -1179,16 +1263,187 @@ async function manuscript(
           detailsNext = view.id;
           page.open(view.id);
         },
-        remove: () => removeScene(view),
+        remove: () => {
+          const slot = slotOf(view.id);
+          const alternatives = slot && slotViews.get(slot.id);
+          if (!slot) removeScene(view);
+          else if (alternatives) removeAlternativeHere(alternatives, view.id);
+        },
       },
     }).catch((error: unknown) => {
       warning.textContent = message(error);
     });
   };
+  /** A new, empty alternative after the telling `telling`, shown with the caret in it; a slot is
+   * made in its place when it isn't in one yet (ADR 0566). Undo takes it out again. */
+  const addAlternativeTo = (telling: string) =>
+    job(async () => {
+      await settle();
+      const slot = slotOf(telling);
+      const count = slot?.alternatives.length ?? 1;
+      const made = await addAlternative(
+        tenant,
+        telling,
+        slot?.id ?? null,
+        `Alternative ${count + 1}`,
+      );
+      rememberAlternative(tenant, made.slot, made.alternative);
+      caretInto = made.alternative;
+      await page.refresh({ kind: 'key', key: `scene-${made.alternative}` });
+      page.done(
+        `Added “Alternative ${count + 1}”`,
+        slot
+          ? // Its place in the slot goes; its Scene stays, as Remove leaves one.
+            async () => {
+              const now = await outlineOf(tenant, made.slot);
+              await unwrap(
+                await client.PUT('/tenants/{tenant_id}/writing/entries/{id}/composition', {
+                  params: {
+                    path: { tenant_id: tenant, id: made.slot },
+                    header: { 'if-match': now.version },
+                  },
+                  body: {
+                    elements: now.elements.map((e) => e.id).filter((id) => id !== made.alternative),
+                  },
+                }),
+              );
+            }
+          : // The slot it made goes, with the Scene that was there in its place again.
+            async () => {
+              await keepOnly(tenant, made.slot);
+            },
+        { kind: 'key', key: `scene-${telling}` },
+      );
+    });
+  /** Readers get `telling` from now on: one step with Undo, which gives them the earlier one. */
+  const useAlternative = (view: SlotView, telling: string) => {
+    const was = view.chosen();
+    if (!was || was === telling) return;
+    const name = sceneViews.get(telling)?.name() ?? 'this alternative';
+    const choose = async (to: string) => {
+      const now = slotViews.get(view.id) ?? view;
+      // Shown at once, then made on the server; a refusal puts the page back as it is there.
+      const inset = slotOf(to);
+      if (inset?.id === view.id) inset.chosen = to;
+      now.update(now.alternatives(), to);
+      refreshCount();
+      try {
+        await chooseAlternative(tenant, view.id, to);
+      } catch (error) {
+        await page.refresh(null).catch(() => {});
+        throw error;
+      }
+      if (!alive) await page.refresh(null);
+      page.outlined();
+    };
+    job(async () => {
+      await choose(telling);
+      page.step({
+        title: `Readers now get “${name}”`,
+        part,
+        outline: true,
+        undo: () => choose(was),
+        redo: () => choose(telling),
+      });
+    });
+  };
+  /** `telling` leaves its slot, once a question names who still reads its Scene; Undo puts it
+   * back where it was (ADR 0566). The used one stays: readers get it. */
+  const removeAlternativeHere = (view: SlotView, telling: string) => {
+    warning.textContent = '';
+    if (telling === view.chosen()) {
+      warning.textContent = 'Readers get this alternative. Use another one first, then remove it.';
+      return;
+    }
+    const name = sceneViews.get(telling)?.name() ?? 'this alternative';
+    job(async () => {
+      await settle();
+      if (!(await confirmRemoveAlternative(tenant, telling, name))) return;
+      const before = await removeAlternative(tenant, view.id, telling);
+      await page.refresh({ kind: 'key', key: `scene-${view.id}` });
+      page.done(
+        `Removed “${name}” from the alternatives`,
+        async () => {
+          await restoreAlternative(tenant, view.id, telling, before);
+          // Shown again where it was, as the page draws the slot once more.
+          const now = slotViews.get(view.id);
+          if (now && !now.alternatives().includes(telling)) {
+            const list = now.alternatives();
+            const at = before === null ? -1 : list.indexOf(before);
+            list.splice(at < 0 ? list.length : at, 0, telling);
+            now.update(list, now.chosen());
+          }
+          now?.show(telling);
+        },
+        { kind: 'key', key: `scene-${view.id}` },
+      );
+    });
+  };
+  /** The slot goes, `telling` used in its place; the others leave the work, their Scenes stay.
+   * Undo puts the slot back as it was, with the one used before (ADR 0566). */
+  const keepThisOneHere = (view: SlotView, telling: string) => {
+    warning.textContent = '';
+    const name = sceneViews.get(telling)?.name() ?? 'this alternative';
+    job(async () => {
+      await settle();
+      const kept = await keepThisOne(tenant, view.id, telling);
+      await page.refresh({ kind: 'key', key: `scene-${telling}` });
+      page.done(
+        `Kept only “${name}”`,
+        async () => {
+          await undoKeepThisOne(tenant, view.id, kept);
+          rememberAlternative(tenant, view.id, telling);
+        },
+        { kind: 'key', key: `scene-${view.id}` },
+      );
+    });
+  };
+  /** The menu of a slot: its counter's ⋯, and its alternatives' grips (ADR 0566). */
+  const slotMenu = (anchor: HTMLElement, slot: string) => {
+    const view = slotViews.get(slot);
+    const shown = view?.shown();
+    if (!view || !shown) return;
+    const moving = slotPart(slot);
+    const name = sceneViews.get(shown)?.name() ?? 'Scene';
+    openMenu(
+      anchor,
+      [
+        { label: 'Add an alternative', icon: 'add', run: () => addAlternativeTo(shown) },
+        ...(shown !== view.chosen()
+          ? [{ label: 'Use this one', icon: 'list-check', run: () => useAlternative(view, shown) }]
+          : []),
+        { separator: true as const },
+        { label: 'Move up', icon: 'up', keys: 'Alt+↑', run: () => moveScene(moving, -1) },
+        { label: 'Move down', icon: 'down', keys: 'Alt+↓', run: () => moveScene(moving, 1) },
+        { separator: true as const },
+        { label: 'Open the Scene', icon: 'kind-telling', run: () => page.open(shown) },
+        { separator: true as const },
+        {
+          label: 'Keep only this one',
+          icon: 'list-check',
+          run: () => keepThisOneHere(view, shown),
+        },
+        // The used one can't go: readers get it.
+        ...(shown !== view.chosen()
+          ? [
+              {
+                label: 'Remove this alternative…',
+                icon: 'unassign',
+                danger: true,
+                run: () => removeAlternativeHere(view, shown),
+              },
+            ]
+          : []),
+      ],
+      { label: `Alternatives: “${name}”`, sprite: `${BRANDING_CSS_URL}/icons.svg` },
+    );
+  };
   const sceneMenu = (anchor: HTMLElement, view: SceneView) =>
     openMenu(
       anchor,
       [
+        { label: 'Add an alternative', icon: 'add', run: () => addAlternativeTo(view.id) },
+        { separator: true as const },
         { label: 'Move up', icon: 'up', keys: 'Alt+↑', run: () => moveScene(view, -1) },
         { label: 'Move down', icon: 'down', keys: 'Alt+↓', run: () => moveScene(view, 1) },
         { separator: true as const },
@@ -1215,11 +1470,36 @@ async function manuscript(
               'Open the Scene to choose who can see a passage of it: its text is its own.';
           });
         },
-        onMenu: sceneMenu,
+        // An alternative's grip moves its slot, and opens its slot's menu (ADR 0566).
+        drags: slotOf(id)?.id,
+        onMenu: (anchor, scene) => {
+          const slot = slotOf(scene.id);
+          if (slot) slotMenu(anchor, slot.id);
+          else sceneMenu(anchor, scene);
+        },
         onCard: sceneCard,
-        onMove: moveScene,
+        onMove: (scene, step) => {
+          const slot = slotOf(scene.id);
+          moveScene(slot ? slotPart(slot.id) : scene, step);
+        },
         // Its words are the part's words too, once its texts are on the page.
-        onRead: () => refreshCount(true),
+        onRead: () => {
+          refreshCount(true);
+          const slot = slotOf(id);
+          // Its slot's counter names it, now that its name is read.
+          if (slot) slotViews.get(slot.id)?.update(slot.alternatives, slot.chosen);
+          if (caretInto === id) {
+            caretInto = null;
+            // Its first text as the page draws it: the source, or formatted.
+            [
+              ...(view?.element.querySelectorAll<HTMLElement>(
+                'textarea, [contenteditable="true"]',
+              ) ?? []),
+            ]
+              .find((text) => text.getClientRects().length > 0)
+              ?.focus();
+          }
+        },
         onError: (said) => {
           warning.textContent = said;
         },
@@ -1238,22 +1518,47 @@ async function manuscript(
     const last = before.at(-1)?.dataset.payload ?? null;
     return { after: before.length === blocks.length ? null : last };
   };
+  const slotOfPage = (inset: { id: string; alternatives: string[]; chosen: string | null }) => {
+    let view = slotViews.get(inset.id);
+    if (!view) {
+      view = slotView({
+        tenant,
+        id: inset.id,
+        sprite: `${BRANDING_CSS_URL}/icons.svg`,
+        alternatives: inset.alternatives,
+        chosen: inset.chosen,
+        scene: (telling) => sceneOfPage(telling),
+        name: (telling) => sceneViews.get(telling)?.name() ?? 'Scene',
+        onUse: (slot, telling) => useAlternative(slot, telling),
+        onMenu: (anchor, slot) => slotMenu(anchor, slot.id),
+      });
+      slotViews.set(inset.id, view);
+    } else view.update(inset.alternatives, inset.chosen);
+    return view.element;
+  };
   const insetsBefore = (block: string | null) =>
     (places.get(block) ?? []).map((place) =>
-      place.kind === 'passage' ? viewOf(place.id) : sceneOfPage(place.id),
+      place.kind === 'passage'
+        ? viewOf(place.id)
+        : place.kind === 'alternatives'
+          ? slotOfPage(place)
+          : sceneOfPage(place.id),
     );
   /** A Scene's grip dropped before or after a block or another Scene: it moves there. */
   const sceneDrop = (event: DragEvent, commit: boolean) => {
     if (!event.dataTransfer?.types.includes(SCENE_DRAG)) return;
-    const over = (event.target as Element | null)?.closest<HTMLElement>(
-      '.work-text [data-payload], .work-scene, .work-passage',
-    );
+    const at = event.target as Element | null;
+    // An alternative stands in its slot's place: a drop on it is a drop on the slot (ADR 0566).
+    const over =
+      at?.closest<HTMLElement>('.work-slot') ??
+      at?.closest<HTMLElement>('.work-text [data-payload], .work-scene, .work-passage');
     for (const marked of host.querySelectorAll<HTMLElement>(
-      '.work-scene[data-drop], .work-passage[data-drop], [data-payload][data-drop]',
+      '.work-scene[data-drop], .work-passage[data-drop], .work-slot[data-drop], [data-payload][data-drop]',
     ))
       delete marked.dataset.drop;
     if (!over) return;
-    const target = over.dataset.payload ?? over.dataset.telling ?? over.dataset.passage;
+    const target =
+      over.dataset.slot ?? over.dataset.payload ?? over.dataset.telling ?? over.dataset.passage;
     if (!target) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
@@ -1264,13 +1569,22 @@ async function manuscript(
       return;
     }
     const dragged = event.dataTransfer.getData(SCENE_DRAG);
-    const view = sceneViews.get(dragged);
+    const view = slotViews.has(dragged) ? slotPart(dragged) : sceneViews.get(dragged);
     if (!view) return;
     const to = dropTo(shownOrder(), dragged, target, after);
     if (to !== undefined) reorderScene(view, to, `Moved “${view.name()}”`);
   };
   host.addEventListener('dragover', (event) => sceneDrop(event, false), { signal: off.signal });
   host.addEventListener('drop', (event) => sceneDrop(event, true), { signal: off.signal });
+  addAlternativeHere = addAlternativeTo;
+  host.addEventListener(
+    'focusin',
+    (event) => {
+      const scene = (event.target as Element | null)?.closest<HTMLElement>('.work-scene');
+      if (scene?.dataset.telling) lastScene = scene.dataset.telling;
+    },
+    { signal: off.signal },
+  );
   const workReaders = () =>
     readPassage(tenant, informationId)
       .then((found) => found.readers)

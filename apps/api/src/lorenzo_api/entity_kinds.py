@@ -75,6 +75,7 @@ from lorenzo_api.models.manuscript import (
     ManuscriptPlacement,
     SceneTelling,
 )
+from lorenzo_api.models.manuscript_alternatives import ManuscriptAlternatives
 from lorenzo_api.models.manuscript_byline import ManuscriptByline
 from lorenzo_api.models.story_session import Scene, SceneAppearance, StorySession
 from lorenzo_api.relationships import require_relationship_room
@@ -983,6 +984,14 @@ async def require_deletable(
         .limit(1)
     ):
         raise EntityKindInUseError(detail="Remove this entry's Scene telling references first.")
+    if await session.scalar(
+        select(ManuscriptAlternatives.entity_id)
+        .where(ManuscriptAlternatives.chosen_entity_id == entity_id)
+        .limit(1)
+    ):
+        raise EntityKindInUseError(
+            detail="Choose another alternative before deleting the one that is used."
+        )
     if await session.scalar(
         select(ManuscriptByline.id).where(ManuscriptByline.named_entity_id == entity_id).limit(1)
     ):
