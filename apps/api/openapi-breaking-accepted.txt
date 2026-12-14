@@ -1503,3 +1503,7 @@ PUT /tenants/{tenant_id}/writing/tellings/{id}/title added the new `alternatives
 PUT /tenants/{tenant_id}/writing/tellings/{id}/viewpoint added the new `alternatives` enum value to the `elements/items/kind` response property for the response status `200`
 PUT /tenants/{tenant_id}/writing/tellings/{id}/viewpoint added the new `alternatives` enum value to the `kind` response property for the response status `200`
 PUT /tenants/{tenant_id}/writing/tellings/{id}/viewpoint added the new `alternatives` enum value to the `path/items/kind` response property for the response status `200`
+
+# ADR 0566: the Writing archive's format moves to `lorenzo-writing/1.1`, which can hold a set of alternatives.
+GET /tenants/{tenant_id}/writing/entries/{id}/export the `format` response property const value changed from `lorenzo-writing/1` to `lorenzo-writing/1.1` for the status `200`
+GET /tenants/{tenant_id}/writing/reviews/{id}/export the `format` response property const value changed from `lorenzo-writing/1` to `lorenzo-writing/1.1` for the status `200`

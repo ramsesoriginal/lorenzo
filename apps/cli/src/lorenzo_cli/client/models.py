@@ -1867,6 +1867,14 @@ class JsonValue(RootModel[Any]):
     root: Any
 
 
+class KeepAcknowledgement(BaseModel):
+    operation_id: UUID = Field(..., title="Operation Id")
+    slot_id: UUID = Field(..., title="Slot Id")
+    kept_id: UUID = Field(..., title="Kept Id")
+    parent_id: UUID = Field(..., title="Parent Id")
+    parent_version: str = Field(..., title="Parent Version")
+
+
 class KindCountsOut(BaseModel):
     added: int = Field(..., title="Added")
     changed: int = Field(..., title="Changed")
@@ -6801,7 +6809,7 @@ class ExportEntry(BaseModel):
 
 
 class ExportSnapshot(BaseModel):
-    format: Literal["lorenzo-writing/1"] = Field("lorenzo-writing/1", title="Format")
+    format: Literal["lorenzo-writing/1.1"] = Field("lorenzo-writing/1.1", title="Format")
     root_id: UUID = Field(..., title="Root Id")
     version: str | None = Field("", title="Version")
     book_name: str | None = Field(None, title="Book Name")
