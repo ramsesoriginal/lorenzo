@@ -22,11 +22,13 @@ from lorenzo_api.exceptions import (
     InformationManagementForbiddenError,
     PreconditionFailedError,
 )
+from lorenzo_api.manuscript_alternatives import may_write_work
 from lorenzo_api.manuscript_contents import ContentsRow, contents_tree, visible_contents
 from lorenzo_api.models import (
     Edition,
     Entity,
     Information,
+    ManuscriptAlternatives,
     ManuscriptPlacement,
     Payload,
     SceneTelling,
@@ -83,10 +85,22 @@ async def scope(
     children: dict[uuid.UUID, list[uuid.UUID]] = {}
     for link in links:
         children.setdefault(link.parent_entity_id, []).append(link.child_entity_id)
+    # A reviewer who can't write the work reads only the alternative each slot uses (ADR 0566).
+    used: dict[uuid.UUID, uuid.UUID] = {}
+    if not await may_write_work(session, tenant_id=tenant_id, user_id=user.id, entry_id=edition_id):
+        used = {
+            row.entity_id: row.chosen_entity_id
+            for row in await session.scalars(
+                select(ManuscriptAlternatives).where(ManuscriptAlternatives.tenant_id == tenant_id)
+            )
+        }
     reachable = {edition_id}
     pending = [edition_id]
     while pending:
-        for child in children.get(pending.pop(), []):
+        parent = pending.pop()
+        for child in children.get(parent, []):
+            if parent in used and child != used[parent]:
+                continue
             if child not in reachable:
                 reachable.add(child)
                 pending.append(child)
@@ -94,7 +108,11 @@ async def scope(
         edition,
         is_author,
         reachable,
-        [link for link in links if link.parent_entity_id in reachable],
+        [
+            link
+            for link in links
+            if link.parent_entity_id in reachable and link.child_entity_id in reachable
+        ],
     )
 
 

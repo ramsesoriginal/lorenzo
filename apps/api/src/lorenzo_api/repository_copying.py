@@ -1575,6 +1575,22 @@ class _Planner:
                         "slot": slot,
                     }
                 )
+        for source_id, chosen in c.manuscript_alternatives.items():
+            if not copies("entity", source_id):
+                continue
+            used = self._local(c, "entity", chosen)
+            if used is None:
+                # The used alternative comes with its slot, as a telling's Scene does (ADR 0566).
+                raise InvalidRepositoryUpdateError(
+                    detail="Copy this set of alternatives together with its Scenes."
+                )
+            self.rows["manuscript_alternatives"].append(
+                {
+                    "entity_id": self.local["entity"][source_id],
+                    "tenant_id": tenant_id,
+                    "chosen_entity_id": used,
+                }
+            )
         for source_id, bylines in c.manuscript_bylines.items():
             if not copies("entity", source_id):
                 continue

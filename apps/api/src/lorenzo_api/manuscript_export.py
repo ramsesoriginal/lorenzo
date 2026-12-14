@@ -172,7 +172,7 @@ async def ordinary_entries(
             for element in reversed(loaded[id].elements):
                 if element.kind == "coverage" and element.target_id:
                     tasks.append((element.target_id, element.payload_id))
-                elif element.kind in {"chapter", "scene_telling"}:
+                elif element.kind in {"chapter", "scene_telling", "alternatives"}:
                     tasks.append((element.id, None))
     for id, entry in loaded.items():
         if id not in whole:
@@ -293,6 +293,8 @@ async def review_entries(
                         id=link.child_entity_id,
                         kind="scene_telling"
                         if kinds[link.child_entity_id] == "scene_telling"
+                        else "alternatives"
+                        if kinds[link.child_entity_id] == "alternatives"
                         else "chapter",
                     )
                 )
@@ -408,7 +410,7 @@ def check_occurrences(snapshot: ExportSnapshot) -> dict[uuid.UUID, int]:
                         raise too_large()
             elif element.kind == "coverage" and element.target_id:
                 tasks.append((element.target_id, element.payload_id, False))
-            elif element.kind in {"chapter", "scene_telling"}:
+            elif element.kind in {"chapter", "scene_telling", "alternatives"}:
                 tasks.append((element.id, None, False))
 
     return payload_counts

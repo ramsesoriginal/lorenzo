@@ -97,6 +97,7 @@ from lorenzo_api.models import (
     Knowledge,
     Location,
     LocationPart,
+    ManuscriptAlternatives,
     ManuscriptByline,
     ManuscriptContents,
     ManuscriptExtraction,
@@ -349,6 +350,8 @@ REGISTRY: tuple[CopyableTable, ...] = (
     _rows(PayloadDocument, "payload_document", carried_by="payload"),
     _rows(ManuscriptRedirect, "manuscript_redirect", carried_by="entity"),
     _rows(ManuscriptPlacement, "manuscript_placement", counted_on_purge=True),
+    # A slot's used alternative refers to its placement (ADR 0566).
+    _rows(ManuscriptAlternatives, "manuscript_alternatives", carried_by="entity"),
     # A restricted passage's place, carried by its Information (ADR 0546).
     _rows(ManuscriptPassage, "manuscript_passage", carried_by="information"),
     _rows(CarrierCoverage, "carrier_coverage", counted_on_purge=True),
