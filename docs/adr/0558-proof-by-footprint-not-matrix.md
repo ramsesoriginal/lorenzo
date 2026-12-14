@@ -24,3 +24,10 @@ overlap.
 - A new kind adds its registry lines with an owner; the footprint test fails until it does.
 - Composition proves copy, update and snapshot soundness only. Visibility, reach and client behaviour cannot be proved by
   composition and keep their own tests.
+
+## Addendum (2026-12-14)
+
+- **The gate is `copyable_tables.content_kinds()`**: the owners of the content tables. `PUBLISHABLE_KIND_COMBINATIONS` is
+  gone; its 46 rows live on as `MATRIX` in `tests/test_kind_matrix.py`, the golden subset.
+- **The refusal keeps its problem type**, `repository-has-unproven-kinds`; only its wording changed.
+- **CI shard weights** are regenerated from a CI run's durations once these slices are merged.
