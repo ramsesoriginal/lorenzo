@@ -2,13 +2,19 @@
 kinds shows every kind it has, in `_KINDS` order, in a repository's browse and in a link preview,
 and lists once in each of its kinds' lists."""
 
+import uuid
+
 from _admin_db import admin_session_factory
 from _fake_jwks import FakeJwksServer
 from _repository_actors import cleanup, make_actor
 from _repository_fixtures import seed_every_content_table
+from conftest import make_campaign
 from httpx import AsyncClient
 from test_placement import entry
 from test_story_sessions import world
+
+from lorenzo_api.features import manages_holder
+from lorenzo_api.models import CampaignGm, ItemInstance, Tenant
 
 
 async def test_a_repository_browse_names_every_kind_of_an_entry(
@@ -70,5 +76,33 @@ async def test_an_entry_of_several_kinds_lists_once_in_each(raw_client, fake_jwk
             assert [e["kinds"] for e in one.json()["items"] if e["id"] == both] == [
                 ["item", "being"]
             ]
+    finally:
+        await w.clean_up()
+
+
+async def test_a_being_that_is_an_item_instance_is_managed_as_either(raw_client, fake_jwks_server):
+    """An entry that is both a being and an item instance has the managers of both (RFC 0059):
+    a GM in the tenant manages an item instance nobody owns, even when it is also a being that
+    plays in none of their campaigns."""
+    w, _, _ = await world(raw_client, fake_jwks_server)
+    try:
+        t, owner = w.tenant_id, w.owner
+        mimic = await entry(owner, t, "Mimic", kinds=("being",))
+        async with admin_session_factory() as session:
+            session.add(ItemInstance(entity_id=uuid.UUID(mimic), tenant_id=t))
+            # A GM of a campaign the being plays in none of, and no member of the tenant.
+            other = await make_campaign(session, tenant_id=t)
+            session.add(CampaignGm(tenant_id=t, campaign_id=other.id, user_id=w.outsider.user_id))
+            # Beings in no campaign are not shared with GMs here (ADR 0151).
+            (await session.get(Tenant, t)).npcs_shared_with_gms = False
+            await session.commit()
+            for kind in ("being", "item_instance"):
+                assert await manages_holder(
+                    session,
+                    tenant_id=t,
+                    user_id=w.outsider.user_id,
+                    holder_id=uuid.UUID(mimic),
+                    kind=kind,
+                ), kind
     finally:
         await w.clean_up()
