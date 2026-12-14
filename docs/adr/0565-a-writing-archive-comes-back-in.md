@@ -35,7 +35,7 @@ Everything the snapshot holds:
 - **Parts and order:** each Edition, Chapter, Scene telling, Carrier and biography, with its name and kind, and its composition in order (own texts and pictures, child Chapters, tellings, Carrier coverage of whole parts or single blocks).
 - **Texts:** each text exactly as it was, byte for byte; each picture with its bytes and media type.
 - **Restricted passages**, in their place, with their blocks.
-- **Settings:** numbering and contents settings, with the ids inside them remapped; a telling's "show the title"; a piece's slot; an Edition's number. A setting that names a part the archive doesn't hold is dropped.
+- **Settings:** numbering and contents settings, checked as the API checks them when they are set; a telling's "show the title"; a piece's slot, where it sits directly in the Edition; an Edition's number.
 - **The look** of the work, and the Book's name. The snapshot gains both, so an archive made from now on carries them; one made before comes back in Plain, its Book named for its Edition.
 - **Bylines**, in order.
 
