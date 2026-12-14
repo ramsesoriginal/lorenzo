@@ -176,7 +176,14 @@ async def entry_in_author_reach(
     # whatever else it is (ADR 0562, the strictest kind decides).
     # A scene appearance is the one or the other by its Session (ADR 0563): without one it is
     # content and reached as a Scene is, in one it is play.
-    beyond = (Being, Character, ItemInstance, FeatureInstance, StorySession)
+    # A Writing biography is a being by construction (ADR 0342): being one does not put it out of
+    # reach, only another strict kind beside it does.
+    biography = await session.get(WritingBiography, entity_id) is not None
+    beyond = tuple(
+        model
+        for model in (Being, Character, ItemInstance, FeatureInstance, StorySession)
+        if not (biography and model is Being)
+    )
     kinds: list[tuple[bool, Any]] = [(True, model) for model in reachable] + [
         (False, model) for model in beyond
     ]

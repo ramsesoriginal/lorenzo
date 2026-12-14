@@ -732,6 +732,8 @@ async def _resolve_information_visibility(
     if author_entry_ids and not author_sees_all:
         # An Author's reach follows the strictest kind (ADR 0562): an entry that is also a being,
         # a character, an instance, a session or an appearance is not theirs in a library.
+        # A Writing biography is a being by construction (ADR 0342), so being one alone keeps it
+        # in reach; a biography that is also a character does not.
         from lorenzo_api.models import (
             Being,
             FeatureInstance,
@@ -743,10 +745,18 @@ async def _resolve_information_visibility(
         author_entry_ids -= frozenset(
             await session.scalars(
                 union_all(
+                    select(Being.entity_id).where(
+                        Being.tenant_id == tenant_id,
+                        Being.entity_id.not_in(
+                            select(WritingBiography.entity_id).where(
+                                WritingBiography.tenant_id == tenant_id
+                            )
+                        ),
+                    ),
                     *(
                         select(model.entity_id).where(model.tenant_id == tenant_id)
                         for model in (
-                            Being,
+                            Character,
                             ItemInstance,
                             FeatureInstance,
                             StorySession,
