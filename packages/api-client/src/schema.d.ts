@@ -5596,9 +5596,14 @@ export interface paths {
          *     beside its others (ADR 0557), and keeps the audience it has (ADR 0561): one without an audience
          *     row gets an open one. `connection` and `relationship` take their `end_a` and `end_b` in the body
          *     (ADR 0559, `422` without them; an end of a relationship is never one, ADR 0399); sending other
-         *     ends to an entry that has the kind replaces them. `social_web` is made by its own route
-         *     (`422`), and so is a `map` without its `system`. Touches the entry, so its
-         *     ETag moves, and is one activity entry. Both honour `If-Match`.
+         *     ends to an entry that has the kind replaces them. The structural kinds take what they rest on
+         *     (ADR 0560): a `calendar` its `definition`, a `calendar_period` its `calendar_id`, `year` and
+         *     (below a year) `segment`, `day` and `parent_period_id`, an `observance` its `calendar_id` and
+         *     `rule`, an `edition` its `book_id`, a `scene_telling` its `scene_id` and a `social_web` its
+         *     `layout`; `422` without it, as for a `map` without its `system`, `404` for an entry it names
+         *     that the writer does not see, `409` for a date that already has its period. An entry that has
+         *     one keeps it as it is. Touches the entry, so its ETag moves, and is one activity entry. Both
+         *     honour `If-Match`.
          */
         put: operations["add_entity_kind"];
         post?: never;
@@ -5608,8 +5613,9 @@ export interface paths {
          *     (ADR 0217), whether or not it had the kind. `409` for `item` while an inventory item inherits
          *     from the entry directly, and for `being` while the entry is a character: demote it first.
          *     `409` too for a kind something still refers to the entry as (an Event's participants, a
-         *     clock's readings, a book's Editions, a scene's appearances, a manuscript's placements). The
-         *     audience row stays while any kind remains (ADR 0557).
+         *     clock's readings, a book's Editions, a scene's appearances or tellings, a manuscript's
+         *     placements, a calendar's periods and observances, a period's own periods and dated entries).
+         *     The audience row stays while any kind remains (ADR 0557).
          *     Honours `If-Match`, touches the entry and is one activity entry.
          */
         delete: operations["remove_entity_kind"];
@@ -11627,6 +11633,24 @@ export interface components {
          *     entry, which is what a group is. `in_public_catalog` is only for an `item`.
          */
         EntityCreate: {
+            definition?: components["schemas"]["CalendarDefinition-Input"] | null;
+            /** Calendar Id */
+            calendar_id?: string | null;
+            /** Year */
+            year?: number | null;
+            /** Segment */
+            segment?: string | null;
+            /** Day */
+            day?: number | null;
+            /** Parent Period Id */
+            parent_period_id?: string | null;
+            rule?: components["schemas"]["RecurrenceRule"] | null;
+            /** Book Id */
+            book_id?: string | null;
+            /** Scene Id */
+            scene_id?: string | null;
+            /** Layout */
+            layout?: ("circle" | "radial" | "stress" | "forceatlas2" | "manual" | "layered") | null;
             /** Id */
             id?: string | null;
             /** Name */
@@ -11637,7 +11661,7 @@ export interface components {
              * Kinds
              * @default []
              */
-            kinds: ("item" | "being" | "fact" | "event" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "clock" | "scene" | "book" | "carrier" | "chapter")[];
+            kinds: ("item" | "being" | "fact" | "event" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "clock" | "scene" | "book" | "carrier" | "chapter" | "calendar" | "calendar_period" | "observance" | "edition" | "scene_telling")[];
             /** System */
             system?: {
                 [key: string]: unknown;
@@ -11784,11 +11808,33 @@ export interface components {
         /**
          * EntityKindPut
          * @description PUT /tenants/{tenant_id}/entities/{entity_id}/kinds/{kind} - the kind's own columns. Only
-         *     `item` has one, `in_public_catalog`, `map` its `system` (ADR 0336, required for a Map), and
+         *     `item` has one, `in_public_catalog`, `map` its `system` (ADR 0336, required for a Map),
          *     `connection` and `relationship` their `end_a`, `end_b` and `one_way` (ADR 0559, both ends
-         *     required); the body may be left out for the others.
+         *     required), and the structural kinds what they need (ADR 0560): a `calendar` its
+         *     `definition`, a `calendar_period` its `calendar_id`, `year` and, below a year, `segment`,
+         *     `day` and `parent_period_id`, an `observance` its `calendar_id` and `rule`, an `edition` its
+         *     `book_id`, a `scene_telling` its `scene_id` and a `social_web` its `layout`; the body may be
+         *     left out for the others.
          */
         EntityKindPut: {
+            definition?: components["schemas"]["CalendarDefinition-Input"] | null;
+            /** Calendar Id */
+            calendar_id?: string | null;
+            /** Year */
+            year?: number | null;
+            /** Segment */
+            segment?: string | null;
+            /** Day */
+            day?: number | null;
+            /** Parent Period Id */
+            parent_period_id?: string | null;
+            rule?: components["schemas"]["RecurrenceRule"] | null;
+            /** Book Id */
+            book_id?: string | null;
+            /** Scene Id */
+            scene_id?: string | null;
+            /** Layout */
+            layout?: ("circle" | "radial" | "stress" | "forceatlas2" | "manual" | "layered") | null;
             /** In Public Catalog */
             in_public_catalog?: boolean | null;
             /** System */
@@ -44091,7 +44137,7 @@ export interface operations {
             path: {
                 tenant_id: string;
                 entity_id: string;
-                kind: "item" | "being" | "fact" | "event" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "clock" | "scene" | "book" | "carrier" | "chapter";
+                kind: "item" | "being" | "fact" | "event" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "clock" | "scene" | "book" | "carrier" | "chapter" | "calendar" | "calendar_period" | "observance" | "edition" | "scene_telling";
             };
             cookie?: never;
         };
@@ -44164,7 +44210,7 @@ export interface operations {
             path: {
                 tenant_id: string;
                 entity_id: string;
-                kind: "item" | "being" | "fact" | "event" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "clock" | "scene" | "book" | "carrier" | "chapter";
+                kind: "item" | "being" | "fact" | "event" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "clock" | "scene" | "book" | "carrier" | "chapter" | "calendar" | "calendar_period" | "observance" | "edition" | "scene_telling";
             };
             cookie?: never;
         };

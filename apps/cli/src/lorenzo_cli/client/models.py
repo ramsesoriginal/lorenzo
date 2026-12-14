@@ -1161,6 +1161,15 @@ class EntityChangeOut(BaseModel):
     occurred_at: AwareDatetime = Field(..., title="Occurred At")
 
 
+class Layout(StrEnum):
+    circle = "circle"
+    radial = "radial"
+    stress = "stress"
+    forceatlas2 = "forceatlas2"
+    manual = "manual"
+    layered = "layered"
+
+
 class Kind11(StrEnum):
     item = "item"
     being = "being"
@@ -1177,30 +1186,17 @@ class Kind11(StrEnum):
     book = "book"
     carrier = "carrier"
     chapter = "chapter"
+    calendar = "calendar"
+    calendar_period = "calendar_period"
+    observance = "observance"
+    edition = "edition"
+    scene_telling = "scene_telling"
 
 
 class Visibility(StrEnum):
     restricted = "restricted"
     participants = "participants"
     library = "library"
-
-
-class EntityCreate(BaseModel):
-    id: UUID | None = Field(None, title="Id")
-    name: str = Field(..., title="Name")
-    slug: constr(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$", max_length=100) | None = Field(
-        None, title="Slug"
-    )
-    kinds: list[Kind11] | None = Field([], title="Kinds")
-    system: dict[str, Any] | None = Field(None, title="System")
-    parents: list[UUID] | None = Field([], title="Parents")
-    end_a: UUID | None = Field(None, title="End A")
-    end_b: UUID | None = Field(None, title="End B")
-    one_way: bool | None = Field(None, title="One Way")
-    in_public_catalog: bool | None = Field(None, title="In Public Catalog")
-    repeatable: bool | None = Field(None, title="Repeatable")
-    starts_inactive: bool | None = Field(None, title="Starts Inactive")
-    visibility: Visibility | None = Field(None, title="Visibility")
 
 
 class Kind12(StrEnum):
@@ -1235,16 +1231,6 @@ class EntityExportStatOut(BaseModel):
     stat_definition_id: UUID = Field(..., title="Stat Definition Id")
     value: int | str | float | bool = Field(..., title="Value")
     updated_at: AwareDatetime = Field(..., title="Updated At")
-
-
-class EntityKindPut(BaseModel):
-    in_public_catalog: bool | None = Field(None, title="In Public Catalog")
-    system: dict[str, Any] | None = Field(None, title="System")
-    repeatable: bool | None = Field(None, title="Repeatable")
-    starts_inactive: bool | None = Field(None, title="Starts Inactive")
-    end_a: UUID | None = Field(None, title="End A")
-    end_b: UUID | None = Field(None, title="End B")
-    one_way: bool | None = Field(None, title="One Way")
 
 
 class EntityListOut(BaseModel):
@@ -4041,15 +4027,6 @@ class ShowcaseUpdate(BaseModel):
     entity_ids: list[UUID] = Field(..., max_length=100, title="Entity Ids")
 
 
-class Layout(StrEnum):
-    circle = "circle"
-    radial = "radial"
-    stress = "stress"
-    forceatlas2 = "forceatlas2"
-    manual = "manual"
-    layered = "layered"
-
-
 class SocialWebCreate(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -5224,6 +5201,54 @@ class EffectiveStatOut(BaseModel):
     from_entity: EntitySummary | None = None
     from_hidden: bool | None = Field(None, title="From Hidden")
     computed: bool = Field(..., title="Computed")
+
+
+class EntityCreate(BaseModel):
+    definition: CalendarDefinitionInput | None = None
+    calendar_id: UUID | None = Field(None, title="Calendar Id")
+    year: conint(ge=-1000000, le=1000000) | None = Field(None, title="Year")
+    segment: constr(pattern=r"^[a-z][a-z0-9-]{0,63}$") | None = Field(None, title="Segment")
+    day: conint(ge=1, le=1000) | None = Field(None, title="Day")
+    parent_period_id: UUID | None = Field(None, title="Parent Period Id")
+    rule: RecurrenceRule | None = None
+    book_id: UUID | None = Field(None, title="Book Id")
+    scene_id: UUID | None = Field(None, title="Scene Id")
+    layout: Layout | None = Field(None, title="Layout")
+    id: UUID | None = Field(None, title="Id")
+    name: str = Field(..., title="Name")
+    slug: constr(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$", max_length=100) | None = Field(
+        None, title="Slug"
+    )
+    kinds: list[Kind11] | None = Field([], title="Kinds")
+    system: dict[str, Any] | None = Field(None, title="System")
+    parents: list[UUID] | None = Field([], title="Parents")
+    end_a: UUID | None = Field(None, title="End A")
+    end_b: UUID | None = Field(None, title="End B")
+    one_way: bool | None = Field(None, title="One Way")
+    in_public_catalog: bool | None = Field(None, title="In Public Catalog")
+    repeatable: bool | None = Field(None, title="Repeatable")
+    starts_inactive: bool | None = Field(None, title="Starts Inactive")
+    visibility: Visibility | None = Field(None, title="Visibility")
+
+
+class EntityKindPut(BaseModel):
+    definition: CalendarDefinitionInput | None = None
+    calendar_id: UUID | None = Field(None, title="Calendar Id")
+    year: conint(ge=-1000000, le=1000000) | None = Field(None, title="Year")
+    segment: constr(pattern=r"^[a-z][a-z0-9-]{0,63}$") | None = Field(None, title="Segment")
+    day: conint(ge=1, le=1000) | None = Field(None, title="Day")
+    parent_period_id: UUID | None = Field(None, title="Parent Period Id")
+    rule: RecurrenceRule | None = None
+    book_id: UUID | None = Field(None, title="Book Id")
+    scene_id: UUID | None = Field(None, title="Scene Id")
+    layout: Layout | None = Field(None, title="Layout")
+    in_public_catalog: bool | None = Field(None, title="In Public Catalog")
+    system: dict[str, Any] | None = Field(None, title="System")
+    repeatable: bool | None = Field(None, title="Repeatable")
+    starts_inactive: bool | None = Field(None, title="Starts Inactive")
+    end_a: UUID | None = Field(None, title="End A")
+    end_b: UUID | None = Field(None, title="End B")
+    one_way: bool | None = Field(None, title="One Way")
 
 
 class EntityStatValueOut(BaseModel):
