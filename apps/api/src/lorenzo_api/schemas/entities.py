@@ -569,6 +569,11 @@ def _kinds_out(entity: Entity) -> list[EntityKind]:
     return sorted(kinds, key=KIND_ORDER.index)
 
 
+def _seen(entity_id: uuid.UUID | None, visibility: InformationReader) -> uuid.UUID | None:
+    """`entity_id` if the reader sees that entry, else none."""
+    return entity_id if entity_id is not None and visibility.can_see_entry(entity_id) else None
+
+
 class EntityDetailOut(BaseModel):
     """The full shape of a single entity - every relationship resolved and
     inlined. See ADR 0020. Deliberately not reused for the list endpoint,
@@ -592,6 +597,10 @@ class EntityDetailOut(BaseModel):
     parent: EntitySummary | None
     quantity: int | None
     children: list[EntitySummary]
+    # What the entry rests on as a Scene appearance or an Edition (RFC 0059): the Scene it shows
+    # and the Book it is of, null when it is not that kind or the reader does not see that entry.
+    appearance_scene_id: uuid.UUID | None = None
+    edition_book_id: uuid.UUID | None = None
 
     @classmethod
     def from_entity(
@@ -605,6 +614,13 @@ class EntityDetailOut(BaseModel):
             updated_at=entity.updated_at,
             kinds=_kinds_out(entity),
             stats=_stats_out(entity, visibility),
+            appearance_scene_id=_seen(
+                getattr(entity.__dict__.get("scene_appearance"), "scene_entity_id", None),
+                visibility,
+            ),
+            edition_book_id=_seen(
+                getattr(entity.__dict__.get("edition"), "book_entity_id", None), visibility
+            ),
             # entity.stat_groups is list[StatGroup], not list[Entity] - built
             # directly rather than through EntitySummary.from_entity (which
             # is typed for Entity specifically), reusing EntitySummary only

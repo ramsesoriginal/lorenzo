@@ -877,6 +877,10 @@ async def entity_detail_reader(
     }
     if entity.containment is not None:
         related.add(entity.containment.parent_entity_id)
+    if entity.scene_appearance is not None:
+        related.add(entity.scene_appearance.scene_entity_id)
+    if entity.edition is not None:
+        related.add(entity.edition.book_entity_id)
     return await resolve_information_reader(
         session,
         user_id=user_id,
