@@ -250,6 +250,27 @@ async def children(
     )
 
 
+async def chapter_and_slot(
+    session: SessionDep, id: uuid.UUID
+) -> tuple[Chapter, ManuscriptAlternatives | None] | None:
+    """The Chapter ``id`` and, if it is a slot of alternatives, its slot row (ADR 0566).
+
+    One statement for both, so telling a slot from a Chapter costs a read nothing more.
+    """
+    found = (
+        await session.execute(
+            select(Chapter, ManuscriptAlternatives)
+            .outerjoin(
+                ManuscriptAlternatives,
+                (ManuscriptAlternatives.entity_id == Chapter.entity_id)
+                & (ManuscriptAlternatives.tenant_id == Chapter.tenant_id),
+            )
+            .where(Chapter.entity_id == id)
+        )
+    ).first()
+    return None if found is None else (found[0], found[1])
+
+
 async def writing_kind(session: SessionDep, id: uuid.UUID) -> WritingKind:
     kind: WritingKind
     if await session.get(Carrier, id):
@@ -258,9 +279,8 @@ async def writing_kind(session: SessionDep, id: uuid.UUID) -> WritingKind:
         kind = "book"
     elif await session.get(Edition, id):
         kind = "edition"
-    elif await session.get(Chapter, id):
-        # A slot of alternatives is a Chapter with a row of its own (ADR 0566).
-        kind = "alternatives" if await session.get(ManuscriptAlternatives, id) else "chapter"
+    elif chapter := await chapter_and_slot(session, id):
+        kind = "chapter" if chapter[1] is None else "alternatives"
     elif await session.get(SceneTelling, id):
         kind = "scene_telling"
     elif await session.get(Scene, id):
@@ -676,8 +696,11 @@ async def arrange(
 ) -> WritingEntry:
     await author(session, tenant_id, user)
     row = await entry(session, tenant_id, id, user, lock=True)
-    if not await session.get(Edition, id) and not await session.get(Chapter, id):
-        raise InvalidKindRequestError(detail="Arrange an Edition or Chapter.")
+    alternatives: ManuscriptAlternatives | None = None
+    if not await session.get(Edition, id):
+        if not (chapter := await chapter_and_slot(session, id)):
+            raise InvalidKindRequestError(detail="Arrange an Edition or Chapter.")
+        alternatives = chapter[1]
     _, payloads = await manuscript_payloads(session, tenant_id, id, lock=True)
     passages = {x.id: x for x in await passages_of(session, tenant_id, id, lock=True)}
     current = await result(session, tenant_id, id, user, response)
@@ -718,7 +741,6 @@ async def arrange(
                 )
             above = await session.get(ManuscriptPlacement, ancestor)
             ancestor = above.parent_entity_id if above else None
-    alternatives = await session.get(ManuscriptAlternatives, id)
     if alternatives:
         # A slot holds Scene tellings only, at least one, and keeps the one that is used
         # (ADR 0566).
