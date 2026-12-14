@@ -5785,8 +5785,20 @@ export interface paths {
          * Add Entity Kind
          * @description Gives the entry a kind (ADR 0217): `201` the first time, `200` when it already had it, as
          *     `PUT /characters/{id}` does. `item` may carry its own column, `in_public_catalog`. An
-         *     inventory item never takes `item` (`409`); it may take `being`. Touches the entry, so its
-         *     ETag moves, and is one activity entry. Both honour `If-Match`.
+         *     inventory item never takes `item` (`409`); it may take `being`. Any entry takes any of the kinds
+         *     that need no data of their own (`fact`, `event`, `clock`, `scene`, `book`, `carrier`, `chapter`)
+         *     beside its others (ADR 0557), and keeps the audience it has (ADR 0561): one without an audience
+         *     row gets an open one. `connection` and `relationship` take their `end_a` and `end_b` in the body
+         *     (ADR 0559, `422` without them; an end of a relationship is never one, ADR 0399); sending other
+         *     ends to an entry that has the kind replaces them. The structural kinds take what they rest on
+         *     (ADR 0560): a `calendar` its `definition`, a `calendar_period` its `calendar_id`, `year` and
+         *     (below a year) `segment`, `day` and `parent_period_id`, an `observance` its `calendar_id` and
+         *     `rule`, an `edition` its `book_id`, a `scene_telling` its `scene_id`, a `scene_appearance` its
+         *     `scene_id` (it has no Session, ADR 0563; one in a Session is play and takes no other kind) and a
+         *     `social_web` its `layout`; `422` without it, as for a `map` without its `system`, `404` for an
+         *     entry it names that the writer does not see, `409` for a date that already has its period. An
+         *     entry that has one keeps it as it is. Touches the entry, so its ETag moves, and is one activity
+         *     entry. Both honour `If-Match`.
          */
         put: operations["add_entity_kind"];
         post?: never;
@@ -5795,6 +5807,10 @@ export interface paths {
          * @description Takes a kind away from the entry and answers `200` with the entry, which survives
          *     (ADR 0217), whether or not it had the kind. `409` for `item` while an inventory item inherits
          *     from the entry directly, and for `being` while the entry is a character: demote it first.
+         *     `409` too for a kind something still refers to the entry as (an Event's participants, a
+         *     clock's readings, a book's Editions, a scene's appearances or tellings, a manuscript's
+         *     placements, a calendar's periods and observances, a period's own periods and dated entries).
+         *     The audience row stays while any kind remains (ADR 0557).
          *     Honours `If-Match`, touches the entry and is one activity entry.
          */
         delete: operations["remove_entity_kind"];
@@ -11850,6 +11866,24 @@ export interface components {
          *     entry, which is what a group is. `in_public_catalog` is only for an `item`.
          */
         EntityCreate: {
+            definition?: components["schemas"]["CalendarDefinition-Input"] | null;
+            /** Calendar Id */
+            calendar_id?: string | null;
+            /** Year */
+            year?: number | null;
+            /** Segment */
+            segment?: string | null;
+            /** Day */
+            day?: number | null;
+            /** Parent Period Id */
+            parent_period_id?: string | null;
+            rule?: components["schemas"]["RecurrenceRule"] | null;
+            /** Book Id */
+            book_id?: string | null;
+            /** Scene Id */
+            scene_id?: string | null;
+            /** Layout */
+            layout?: ("circle" | "radial" | "stress" | "forceatlas2" | "manual" | "layered") | null;
             /** Id */
             id?: string | null;
             /** Name */
@@ -11860,12 +11894,22 @@ export interface components {
              * Kinds
              * @default []
              */
-            kinds: ("item" | "being" | "fact" | "event" | "feature")[];
+            kinds: ("item" | "being" | "fact" | "event" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "clock" | "scene" | "book" | "carrier" | "chapter" | "calendar" | "calendar_period" | "observance" | "edition" | "scene_telling" | "scene_appearance")[];
+            /** System */
+            system?: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Parents
              * @default []
              */
             parents: string[];
+            /** End A */
+            end_a?: string | null;
+            /** End B */
+            end_b?: string | null;
+            /** One Way */
+            one_way?: boolean | null;
             /** In Public Catalog */
             in_public_catalog?: boolean | null;
             /** Repeatable */
@@ -11919,6 +11963,10 @@ export interface components {
             quantity: number | null;
             /** Children */
             children: components["schemas"]["EntitySummary"][];
+            /** Appearance Scene Id */
+            appearance_scene_id?: string | null;
+            /** Edition Book Id */
+            edition_book_id?: string | null;
         };
         /**
          * EntityExportOut
@@ -11997,10 +12045,33 @@ export interface components {
         /**
          * EntityKindPut
          * @description PUT /tenants/{tenant_id}/entities/{entity_id}/kinds/{kind} - the kind's own columns. Only
-         *     `item` has one, `in_public_catalog`, and `map` its `system` (ADR 0336, required for a Map); the
-         *     body may be left out for the others.
+         *     `item` has one, `in_public_catalog`, `map` its `system` (ADR 0336, required for a Map),
+         *     `connection` and `relationship` their `end_a`, `end_b` and `one_way` (ADR 0559, both ends
+         *     required), and the structural kinds what they need (ADR 0560): a `calendar` its
+         *     `definition`, a `calendar_period` its `calendar_id`, `year` and, below a year, `segment`,
+         *     `day` and `parent_period_id`, an `observance` its `calendar_id` and `rule`, an `edition` its
+         *     `book_id`, a `scene_telling` its `scene_id`, a `scene_appearance` its `scene_id` (and no
+         *     Session, ADR 0563) and a `social_web` its `layout`; the body may be left out for the others.
          */
         EntityKindPut: {
+            definition?: components["schemas"]["CalendarDefinition-Input"] | null;
+            /** Calendar Id */
+            calendar_id?: string | null;
+            /** Year */
+            year?: number | null;
+            /** Segment */
+            segment?: string | null;
+            /** Day */
+            day?: number | null;
+            /** Parent Period Id */
+            parent_period_id?: string | null;
+            rule?: components["schemas"]["RecurrenceRule"] | null;
+            /** Book Id */
+            book_id?: string | null;
+            /** Scene Id */
+            scene_id?: string | null;
+            /** Layout */
+            layout?: ("circle" | "radial" | "stress" | "forceatlas2" | "manual" | "layered") | null;
             /** In Public Catalog */
             in_public_catalog?: boolean | null;
             /** System */
@@ -12011,6 +12082,12 @@ export interface components {
             repeatable?: boolean | null;
             /** Starts Inactive */
             starts_inactive?: boolean | null;
+            /** End A */
+            end_a?: string | null;
+            /** End B */
+            end_b?: string | null;
+            /** One Way */
+            one_way?: boolean | null;
         };
         /**
          * EntityListOut
@@ -12185,6 +12262,10 @@ export interface components {
             quantity: number | null;
             /** Children */
             children: components["schemas"]["EntitySummary"][];
+            /** Appearance Scene Id */
+            appearance_scene_id?: string | null;
+            /** Edition Book Id */
+            edition_book_id?: string | null;
             previous: components["schemas"]["PreviousOwnStat"];
             /** Warnings */
             warnings?: components["schemas"]["FindingOut"][] | null;
@@ -17437,7 +17518,7 @@ export interface components {
             /** Name */
             name: string;
             /** Kinds */
-            kinds: ("item" | "item_instance" | "being" | "character" | "fact" | "calendar" | "calendar_period" | "event" | "observance")[];
+            kinds: ("item" | "item_instance" | "being" | "character" | "fact" | "calendar" | "clock" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "feature_instance" | "calendar_period" | "event" | "observance" | "book" | "carrier" | "edition" | "chapter" | "scene_telling" | "scene" | "scene_appearance" | "session")[];
             /** Parents */
             parents: components["schemas"]["PreviewParentOut"][];
             /** Featured */
@@ -18488,14 +18569,14 @@ export interface components {
          *     differ when it does not. `counts` is what a publish would record; `added`, `changed` and
          *     `removed` name at most 200 rows each, in the order stat groups, stats, entries,
          *     attachments, and the counts are always complete. `breaking` is what a publish refuses without
-         *     `acknowledge_breaking`, and `unproven_kinds` what it refuses always: entries whose combination
-         *     of kinds no round-trip matrix covers yet. `warnings` is what it says and never refuses, a parent
-         *     added to an item libraries hold. `descriptions_edited` is the hint of texts written or edited
-         *     since the release, which `matches` does not see: text edits are not tracked. `libraries_told`
-         *     is how many libraries hold an invitation, whom a publish would tell. `built_on_behind` lists
-         *     the repositories this one is built on that have a release it has not taken (ADR 0289), and
-         *     `built_on_blocks_publish` is whether a publish refuses for it: it does for a public repository
-         *     and only warns for a private one.
+         *     `acknowledge_breaking`, and `unproven_kinds` what it refuses always: entries with a kind a
+         *     copy does not carry (ADR 0558); any combination of kinds publishes. `warnings` is what it says
+         *     and never refuses, a parent added to an item libraries hold. `descriptions_edited` is the hint
+         *     of texts written or edited since the release, which `matches` does not see: text edits are not
+         *     tracked. `libraries_told` is how many libraries hold an invitation, whom a publish would tell.
+         *     `built_on_behind` lists the repositories this one is built on that have a release it has not
+         *     taken (ADR 0289), and `built_on_blocks_publish` is whether a publish refuses for it: it does
+         *     for a public repository and only warns for a private one.
          */
         ReleasePreviewOut: {
             release: components["schemas"]["ReleaseOut"] | null;
@@ -18621,7 +18702,7 @@ export interface components {
             /** Name */
             name: string;
             /** Kinds */
-            kinds: ("item" | "item_instance" | "being" | "character" | "fact" | "calendar" | "calendar_period" | "event" | "observance")[];
+            kinds: ("item" | "item_instance" | "being" | "character" | "fact" | "calendar" | "clock" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "feature_instance" | "calendar_period" | "event" | "observance" | "book" | "carrier" | "edition" | "chapter" | "scene_telling" | "scene" | "scene_appearance" | "session")[];
             /** Prototype Ids */
             prototype_ids: string[];
         };
@@ -21167,8 +21248,9 @@ export interface components {
         };
         /**
          * UnprovenKindOut
-         * @description An entry whose combination of kinds no round-trip matrix covers yet (ADR 0217): a publish
-         *     is refused while the repository has any. `kinds` are those of `GET .../entities/{id}`.
+         * @description An entry with a kind that no content table of the copy registry belongs to (ADR 0558): a
+         *     publish is refused while the repository has any. `kinds` are those of
+         *     `GET .../entities/{id}`.
          */
         UnprovenKindOut: {
             /**
@@ -45253,7 +45335,7 @@ export interface operations {
             path: {
                 tenant_id: string;
                 entity_id: string;
-                kind: "item" | "being" | "fact" | "event" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature";
+                kind: "item" | "being" | "fact" | "event" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "clock" | "scene" | "book" | "carrier" | "chapter" | "calendar" | "calendar_period" | "observance" | "edition" | "scene_telling" | "scene_appearance";
             };
             cookie?: never;
         };
@@ -45326,7 +45408,7 @@ export interface operations {
             path: {
                 tenant_id: string;
                 entity_id: string;
-                kind: "item" | "being" | "fact" | "event" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature";
+                kind: "item" | "being" | "fact" | "event" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "clock" | "scene" | "book" | "carrier" | "chapter" | "calendar" | "calendar_period" | "observance" | "edition" | "scene_telling" | "scene_appearance";
             };
             cookie?: never;
         };

@@ -107,6 +107,28 @@ inspect and atomically replace it under `If-Match`. Information audiences are in
 reading requires both gates. `.../entities/{fact}/about` lists explicit subjects; `PUT`/`DELETE`
 on `about/{subject}` manage each edge, and `.../entities/{subject}/facts` lists visible facts.
 Ancestry and LorenzoScript links remain independent of About ([ADR 0305](../../docs/adr/0305-facts-and-entry-audiences.md)).
+An entry of other kinds may also be a fact, an Event or a Clock: `PUT .../entities/{id}/kinds/{kind}`
+adds the kind and keeps the audience the entry has, opening a new row for one that had none
+([ADR 0561](../../docs/adr/0561-audience-of-a-gained-kind.md), [docs/domain/kinds.md](../../docs/domain/kinds.md)).
+Any entry may also be a connection or a relationship: the kind route and `POST ./entities` take
+`end_a` and `end_b` (422 without both), and an end of a relationship is never one, the entry
+itself included ([ADR 0559](../../docs/adr/0559-connections-and-relationships-combine.md)).
+A calendar, calendar period, observance, Edition, Scene telling or social web takes what it rests on the
+same way: `definition`, `calendar_id` with `year` (and `segment`, `day`, `parent_period_id` below a
+year), `calendar_id` with `rule`, `book_id`, `scene_id`, `layout` (422 without it or beside another
+kind, 404 for an entry the writer does not see, 409 for a date that has its period), and comes off
+unless something still rests on it ([ADR 0560](../../docs/adr/0560-structural-kinds-take-their-parent-in-the-kind-route.md)).
+A scene appearance takes its `scene_id` the same way and has no Session; one in a Session's outline
+keeps it, stays play and takes no other kind, while one without is content a repository holds and a
+copy carries without a Session ([ADR 0563](../../docs/adr/0563-scene-appearances-publish-and-kinds-in-responses.md)).
+A restricted entry that is also an item, an inventory item or a being is hidden whole from a reader
+outside its audience: it is not listed in its container, a group or a sheet, what it holds is not
+walked through, and a contents formula (a container's weight) leaves it out, so aggregates differ by
+reader; capacity checks on a move still measure everything. Reach follows the strictest kind
+([ADR 0562](../../docs/adr/0562-reach-follows-the-kinds.md)): an Author in a library does not change an entry
+that is also a being or an inventory item, and the Location, Map, Clock, Connection, Relationship
+and Social web markers do not widen an event manager's reach to an entry that is also a being or
+an item.
 
 ## Authored calendars and dated entries
 

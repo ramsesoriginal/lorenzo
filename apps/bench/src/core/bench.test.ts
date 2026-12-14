@@ -1273,3 +1273,53 @@ describe('duplicate (K4)', () => {
     expect(bench.notices.get(copy)).toMatch(/without its formulas/);
   });
 });
+
+describe('kinds that need data', () => {
+  it('gives one through its form, online, and lists it', async () => {
+    const { bench, server } = await setup();
+    await bench.open('p');
+    bench.askKind('p', 'relationship');
+    expect(bench.kindForms.get('p')?.kind).toBe('relationship');
+    expect(await bench.setDataKind('p', 'relationship', { end_a: 'a', end_b: 'c' })).toBe(true);
+    expect(bench.view('p')?.kinds).toEqual(['being', 'relationship']);
+    expect(bench.listing().find((e) => e.id === 'p')?.kinds).toEqual(['being', 'relationship']);
+    expect(bench.kindForms.has('p')).toBe(false);
+    expect(server.writes).toEqual([
+      { id: 'p', field: 'kind:relationship', value: true, data: { end_a: 'a', end_b: 'c' } },
+    ]);
+    expect(bench.outbox).toEqual([]);
+  });
+
+  it('says a refusal in the form and keeps what was chosen', async () => {
+    const { bench } = await setup();
+    await bench.open('p');
+    bench.askKind('p', 'relationship');
+    expect(await bench.setDataKind('p', 'relationship', { end_a: 'p', end_b: 'c' })).toBe(false);
+    expect(bench.kindForms.get('p')).toMatchObject({
+      refused: expect.stringMatching(/own ends/),
+      data: { end_a: 'p', end_b: 'c' },
+    });
+    // The server's words, for what only it knows.
+    expect(await bench.setDataKind('p', 'edition', { book_id: 'gone' })).toBe(false);
+    expect(bench.kindForms.get('p')?.refused).toBe('Entity not found');
+    expect(bench.view('p')?.kinds).toEqual(['being']);
+  });
+
+  it('takes one away with no data', async () => {
+    const { bench, server } = await setup();
+    await bench.open('p');
+    await bench.setDataKind('p', 'social_web', { layout: 'stress' });
+    expect(await bench.setDataKind('p', 'social_web', null)).toBe(true);
+    expect(bench.view('p')?.kinds).toEqual(['being']);
+    expect(server.writes.at(-1)).toEqual({ id: 'p', field: 'kind:social_web', value: false });
+  });
+
+  it('waits for the changes already queued on the entry', async () => {
+    const { bench, server } = await setup();
+    await bench.open('p');
+    server.offline = true;
+    bench.setKind('p', 'item', true);
+    expect(await bench.setDataKind('p', 'map', { system: { kind: 'plane' } })).toBe(false);
+    expect(bench.kindForms.get('p')?.refused).toMatch(/waiting to be sent/);
+  });
+});

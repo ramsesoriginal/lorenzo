@@ -1,7 +1,30 @@
 // What the shelf shows and remembers, apart from the page (ADR 0494, W1).
 export type Kind = 'scene' | 'book' | 'chapter' | 'carrier' | 'biography';
 
-export type Work = { id: string; name: string; kind: string; edited?: string };
+/**
+ * A work on the shelf: `kind` is the Writing kind its icon shows, `kinds` every kind it has (an
+ * entry may be a Scene and a Chapter at once, RFC 0059), which the filters match on.
+ */
+export type Work = { id: string; name: string; kind: string; kinds?: string[]; edited?: string };
+
+/** The Writing kinds, in the order the API lists an entry's kinds (ADR 0557). */
+const WRITING_KINDS = ['book', 'carrier', 'chapter', 'scene_telling', 'scene'];
+
+/** A shelf row for an entry: its first Writing kind for the icon, all its kinds for the filters. */
+export function workOf(entry: {
+  id: string;
+  name: string;
+  kinds: string[];
+  updated_at?: string;
+}): Work {
+  return {
+    id: entry.id,
+    name: entry.name,
+    kind: WRITING_KINDS.find((k) => entry.kinds.includes(k)) ?? 'scene',
+    kinds: entry.kinds,
+    ...(entry.updated_at ? { edited: entry.updated_at } : {}),
+  };
+}
 
 export const FILTERS: { id: string; label: string; kinds: string[] }[] = [
   { id: 'all', label: 'All', kinds: [] },
@@ -89,7 +112,7 @@ export function shown(works: Work[], filter: string, query: string): Work[] {
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   return works.filter(
     (w) =>
-      (kinds.length === 0 || kinds.includes(w.kind)) &&
+      (kinds.length === 0 || (w.kinds ?? [w.kind]).some((k) => kinds.includes(k))) &&
       words.every((word) => w.name.toLocaleLowerCase().includes(word)),
   );
 }

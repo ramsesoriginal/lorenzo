@@ -4,6 +4,7 @@ Status: accepted with the maintainer on 2026-10-28; RFC 0048 slice 10. A connect
 that joins two entries, as a Location is an entry that is a place
 ([ADR 0330](0330-locations-the-kind-and-the-part-of-tree.md)). Distance and routing are the next
 slice and read nothing but what is written here.
+Its "combines with no other kind" line is superseded by [ADR 0559](0559-connections-and-relationships-combine.md); other combination rules narrowed by [ADR 0557](0557-any-kind-on-any-entry.md).
 
 ## Decision
 
