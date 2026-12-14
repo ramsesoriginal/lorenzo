@@ -23,3 +23,22 @@ if it were its only one.
 ## Consequences
 
 - A new kind is appended to `_KINDS`; the order is stable for existing ones.
+
+## Addendum (2026-12-14)
+
+Decided with the maintainer while building the routes:
+
+- **The kind route and `POST /entities` make an appearance from a `scene_id`**, with no session, position 0 and
+  `planned`.
+- **One without a session is content:** it combines with any kind, its own audience decides who sees it, and an Author
+  reaches it as they reach a Scene.
+- **One with a session stays play** and combines with nothing.
+- **A copy carries the Scene only:** position, sharing and play state start fresh.
+- **An appearance without a session has position 0**, and no route reorders it.
+- **No route moves an appearance into or out of a Session.**
+- **Audience:** a new appearance alone starts restricted; one added to an entry keeps its audience.
+- **A Scene that still appears is not deleted.**
+- **The migration's downgrade deletes appearances without a session.**
+- **A source that adds the kind after a copy is not yet carried by updates**, as for Edition and Scene telling; a later
+  slice does all three.
+- **`kinds` in every response follows `_KINDS` order.**
