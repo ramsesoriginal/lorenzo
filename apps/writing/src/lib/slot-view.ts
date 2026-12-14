@@ -91,7 +91,7 @@ export function slotView(options: {
     return svg;
   };
   const iconButton = (name: string, label: string, keys?: string) => {
-    const button = el('button', '', 'icon-button');
+    const button = el('button', '', 'icon-button slot-step');
     button.type = 'button';
     button.setAttribute('aria-label', keys ? `${label} (${keys})` : label);
     button.title = keys ? `${label} (${keys})` : label;

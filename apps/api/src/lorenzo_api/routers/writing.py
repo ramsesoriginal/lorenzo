@@ -1259,11 +1259,8 @@ async def create_alternatives(
     already in the slot `id` gets a new alternative after it instead."""
     await author(session, tenant_id, user)
     placed_now = await session.get(ManuscriptPlacement, body.telling_id)
-    if (
-        placed_now
-        and placed_now.parent_entity_id == body.id
-        and await session.get(ManuscriptAlternatives, body.id)
-    ):
+    in_slot = placed_now is not None and placed_now.parent_entity_id == body.id
+    if in_slot and await session.get(ManuscriptAlternatives, body.id) is not None:
         return await add_alternative(session, tenant_id, body, response, user)
     old = await existing_in_tenant(session, Entity, body.id, tenant_id)
     if old:
