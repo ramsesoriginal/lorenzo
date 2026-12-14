@@ -24,7 +24,9 @@ export type EditableKind =
   | 'book'
   | 'carrier'
   | 'chapter'
-  | 'scene';
+  | 'scene'
+  | 'location'
+  | 'feature';
 export const EDITABLE_KINDS: readonly EditableKind[] = [
   'item',
   'being',
@@ -35,6 +37,8 @@ export const EDITABLE_KINDS: readonly EditableKind[] = [
   'carrier',
   'chapter',
   'scene',
+  'location',
+  'feature',
 ];
 
 /** Every kind, in the order the API lists an entry's kinds (`_KINDS`, ADR 0557). */

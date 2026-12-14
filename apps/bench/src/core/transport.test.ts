@@ -12,6 +12,9 @@ describe('kinds an author gives here (RFC 0059)', () => {
   it('lets any entry take any free kind beside its others, a fact too', () => {
     for (const kind of EDITABLE_KINDS) expect(kindRefused(['fact', 'being'], kind)).toBeNull();
     expect(canDuplicate(['item', 'fact', 'scene'])).toBe(true);
+    expect(EDITABLE_KINDS).toEqual(expect.arrayContaining(['location', 'feature']));
+    expect(kindRefused(['item'], 'location')).toBeNull();
+    expect(canDuplicate(['location', 'feature'])).toBe(true);
   });
 
   it('keeps an inventory item out of the catalog', () => {

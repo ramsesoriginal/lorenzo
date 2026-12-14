@@ -334,6 +334,8 @@ const KIND_CHOICES: { kind: EditableKind; label: string; help: string }[] = [
     label: 'Scene',
     help: 'A piece of a story, which can be told in several places.',
   },
+  { kind: 'location', label: 'Location', help: 'A place in the world.' },
+  { kind: 'feature', label: 'Feature', help: 'A trait or ability an entry can have.' },
 ];
 
 /** What an entry is: any of the kinds given here, all of them or none (a bare entry, a group). */
