@@ -630,6 +630,57 @@ class CollisionOut(BaseModel):
     choices: list[Choice] = Field(..., title="Choices")
 
 
+class CommentInput(BaseModel):
+    entry_id: UUID = Field(..., title="Entry Id")
+    parent_id: UUID | None = Field(
+        None,
+        description="The thread this message replies to; leave out for a thread.",
+        title="Parent Id",
+    )
+    payload_id: UUID | None = Field(
+        None,
+        description="The block a thread is on; leave out for the whole part.",
+        title="Payload Id",
+    )
+    quote: constr(max_length=500) | None = Field(
+        None,
+        description="The words a thread is on, within its block; leave out for the whole block.",
+        title="Quote",
+    )
+    content: constr(min_length=1, max_length=10000) = Field(..., title="Content")
+
+
+class CommentMessage(BaseModel):
+    id: UUID = Field(..., title="Id")
+    author_id: UUID | None = Field(..., title="Author Id")
+    author_name: str = Field(..., title="Author Name")
+    created_at: AwareDatetime = Field(..., title="Created At")
+    content: str = Field(..., title="Content")
+    version: int = Field(..., title="Version")
+    mine: bool = Field(..., title="Mine")
+
+
+class CommentThread(BaseModel):
+    id: UUID = Field(..., title="Id")
+    author_id: UUID | None = Field(..., title="Author Id")
+    author_name: str = Field(..., title="Author Name")
+    created_at: AwareDatetime = Field(..., title="Created At")
+    content: str = Field(..., title="Content")
+    version: int = Field(..., title="Version")
+    mine: bool = Field(..., title="Mine")
+    entry_id: UUID = Field(..., title="Entry Id")
+    payload_id: UUID | None = Field(..., title="Payload Id")
+    quote: str | None = Field(..., title="Quote")
+    resolved: bool = Field(..., title="Resolved")
+    resolved_at: AwareDatetime | None = Field(..., title="Resolved At")
+    resolved_by_name: str | None = Field(..., title="Resolved By Name")
+    replies: list[CommentMessage] = Field(..., title="Replies")
+
+
+class CommentThreads(BaseModel):
+    threads: list[CommentThread] = Field(..., title="Threads")
+
+
 class Comparator(StrEnum):
     lt = "lt"
     le = "le"
@@ -2470,11 +2521,6 @@ class NotAppliedOut(BaseModel):
     label: str | None = Field(..., title="Label")
 
 
-class NoteInput(BaseModel):
-    entry_id: UUID = Field(..., title="Entry Id")
-    content: constr(min_length=1, max_length=100000) = Field(..., title="Content")
-
-
 class NoteSummaryOut(BaseModel):
     information_id: UUID = Field(..., title="Information Id")
     title: str = Field(..., title="Title")
@@ -3808,15 +3854,6 @@ class ReviewEntry(BaseModel):
     name: str = Field(..., title="Name")
     shows_title: bool | None = Field(True, title="Shows Title")
     elements: list[ReviewElement] = Field(..., title="Elements")
-
-
-class ReviewNote(BaseModel):
-    id: UUID = Field(..., title="Id")
-    entry_id: UUID = Field(..., title="Entry Id")
-    author_id: UUID | None = Field(..., title="Author Id")
-    author_name: str | None = Field(None, title="Author Name")
-    content: str = Field(..., title="Content")
-    version: int = Field(..., title="Version")
 
 
 class FieldModel(StrEnum):
@@ -6376,7 +6413,6 @@ class Review(BaseModel):
     book_name: str = Field(..., title="Book Name")
     can_manage: bool = Field(..., title="Can Manage")
     entries: list[ReviewEntry] = Field(..., title="Entries")
-    notes: list[ReviewNote] = Field(..., title="Notes")
 
 
 class RevokedOut(BaseModel):

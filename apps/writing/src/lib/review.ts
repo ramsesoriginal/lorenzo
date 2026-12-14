@@ -33,21 +33,36 @@ export async function reviewScreen(
   account: string,
 ) {
   const path = { tenant_id: tenant, edition_id: edition };
-  const read = async () =>
-    unwrap(
+  // The review, and the comment threads this person reads on it (ADR 0567).
+  const read = async () => {
+    const review = await unwrap(
       await client.GET('/tenants/{tenant_id}/writing/reviews/{edition_id}', { params: { path } }),
     );
+    const { threads } = await unwrap(
+      await client.GET('/tenants/{tenant_id}/writing/entries/{id}/comments', {
+        params: { path: { tenant_id: tenant, id: edition } },
+      }),
+    );
+    return { ...review, threads };
+  };
   let editor: Editor | undefined;
   let reviewerDetails: HTMLDetailsElement | undefined;
   let reviewersOpen = false;
   let input: HTMLTextAreaElement | undefined;
   let select: HTMLSelectElement | undefined;
-  let draft = {
-    id: crypto.randomUUID() as string,
-    entry: edition,
-    content: '',
-    version: undefined as number | undefined,
+  // A new thread, or the words of one's own message: a thread's start keeps its block and quote,
+  // a reply its thread.
+  type Draft = {
+    id: string;
+    entry: string;
+    content: string;
+    version?: number;
+    parent?: string;
+    payload?: string | null;
+    quote?: string | null;
   };
+  const fresh = (): Draft => ({ id: crypto.randomUUID(), entry: edition, content: '' });
+  let draft: Draft = fresh();
   let fingerprint = '';
   let generation = 0;
   let stopped = false;
@@ -71,7 +86,7 @@ export async function reviewScreen(
   };
   const fail = (error: unknown) => {
     clear();
-    draft = { id: crypto.randomUUID(), entry: edition, content: '', version: undefined };
+    draft = fresh();
     // A review that was closed to this person is one sentence, not an error to decode.
     const message = node(
       'p',
@@ -98,8 +113,7 @@ export async function reviewScreen(
       const drawing = generation;
       fingerprint = next;
       const byId = new Map(data.entries.map((e) => [e.id, e]));
-      if (!byId.has(draft.entry))
-        draft = { id: crypto.randomUUID(), entry: edition, content: '', version: undefined };
+      if (!byId.has(draft.entry)) draft = fresh();
       host.append(
         node('h1', data.book_name),
         node('p', 'Review — manuscript and private notes'),
@@ -185,34 +199,38 @@ export async function reviewScreen(
         ),
         status,
       );
-      for (const note of data.notes) {
-        const section = node('section');
-        section.className = 'stack-tight';
-        section.append(node('h3', byId.get(note.entry_id)?.name ?? 'Detached writing'));
-        section.append(node('p', note.author_name ?? 'Reviewer'));
-        const text = node('div');
-        text.className = 'ls-content';
-        text.innerHTML = render(parse(note.content), { externalImages: false });
-        section.append(text);
-        if (note.author_id === account && byId.has(note.entry_id))
-          section.append(
-            action('Edit your note', async () => {
-              draft = {
-                id: note.id,
-                entry: note.entry_id,
-                content: note.content,
-                version: note.version,
-              };
-              if (input && select) {
-                input.value = draft.content;
-                select.value = draft.entry;
-                await editor?.refresh();
-                input.focus();
-              }
-            }),
-          );
-        host.append(section);
-      }
+      for (const thread of data.threads)
+        for (const note of [thread, ...thread.replies]) {
+          const section = node('section');
+          section.className = 'stack-tight';
+          section.append(node('h3', byId.get(thread.entry_id)?.name ?? 'Detached writing'));
+          section.append(node('p', note.author_name ?? 'Reviewer'));
+          const text = node('div');
+          text.className = 'ls-content';
+          text.innerHTML = render(parse(note.content), { externalImages: false });
+          section.append(text);
+          if (note.mine && note.author_id === account && byId.has(thread.entry_id))
+            section.append(
+              action('Edit your note', async () => {
+                draft = {
+                  id: note.id,
+                  entry: thread.entry_id,
+                  content: note.content,
+                  version: note.version,
+                  ...(note === thread
+                    ? { payload: thread.payload_id, quote: thread.quote }
+                    : { parent: thread.id }),
+                };
+                if (input && select) {
+                  input.value = draft.content;
+                  select.value = draft.entry;
+                  await editor?.refresh();
+                  input.focus();
+                }
+              }),
+            );
+          host.append(section);
+        }
       // The note composer: beside the writing on a wide screen, a sheet from the bottom on a phone,
       // opened by "Write a note" or by an Add note on a part (ADR 0494, W7).
       const composer = node('section');
@@ -273,19 +291,21 @@ export async function reviewScreen(
               return;
             }
             await unwrap(
-              await client.PUT(
-                '/tenants/{tenant_id}/writing/reviews/{edition_id}/notes/{note_id}',
-                {
-                  params: {
-                    path: { ...path, note_id: draft.id },
-                    header:
-                      draft.version === undefined ? {} : { 'if-match': String(draft.version) },
-                  },
-                  body: { entry_id: draft.entry, content: draft.content },
+              await client.PUT('/tenants/{tenant_id}/writing/comments/{id}', {
+                params: {
+                  path: { tenant_id: tenant, id: draft.id },
+                  header: draft.version === undefined ? {} : { 'if-match': String(draft.version) },
                 },
-              ),
+                body: {
+                  entry_id: draft.entry,
+                  content: draft.content,
+                  parent_id: draft.parent ?? null,
+                  payload_id: draft.payload ?? null,
+                  quote: draft.quote ?? null,
+                },
+              }),
             );
-            draft = { id: crypto.randomUUID(), entry: edition, content: '', version: undefined };
+            draft = fresh();
             if (input) input.value = '';
             if (select) select.value = edition;
             fingerprint = '';

@@ -163,8 +163,8 @@ from lorenzo_api.models import (
     TenantAdminCampaignOptOut,
     TenantProfilePicture,
     WritingBiography,
+    WritingComment,
     WritingReviewGrant,
-    WritingReviewNote,
 )
 from lorenzo_api.models.lived_order import LivedBefore
 from lorenzo_api.models.session_play import EventPresentation, SessionSequence
@@ -420,7 +420,7 @@ REGISTRY: tuple[CopyableTable, ...] = (
     # (RFC 0024 section 4).
     CopyableTable("manuscript_goal", ManuscriptGoal, False, "none", "tenant"),
     CopyableTable("writing_review_grant", WritingReviewGrant, False, "none", "tenant"),
-    CopyableTable("writing_review_note", WritingReviewNote, False, "none", "tenant"),
+    CopyableTable("writing_comment", WritingComment, False, "none", "tenant"),
     CopyableTable("audit_log", AuditLog, False, "none", "tenant"),
     CopyableTable("campaign", Campaign, False, "none", "tenant"),
     CopyableTable("campaign_gm", CampaignGm, False, "none", "tenant"),
