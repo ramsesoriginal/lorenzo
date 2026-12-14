@@ -1194,6 +1194,9 @@ class EntityCreate(BaseModel):
     kinds: list[Kind11] | None = Field([], title="Kinds")
     system: dict[str, Any] | None = Field(None, title="System")
     parents: list[UUID] | None = Field([], title="Parents")
+    end_a: UUID | None = Field(None, title="End A")
+    end_b: UUID | None = Field(None, title="End B")
+    one_way: bool | None = Field(None, title="One Way")
     in_public_catalog: bool | None = Field(None, title="In Public Catalog")
     repeatable: bool | None = Field(None, title="Repeatable")
     starts_inactive: bool | None = Field(None, title="Starts Inactive")
@@ -1239,6 +1242,9 @@ class EntityKindPut(BaseModel):
     system: dict[str, Any] | None = Field(None, title="System")
     repeatable: bool | None = Field(None, title="Repeatable")
     starts_inactive: bool | None = Field(None, title="Starts Inactive")
+    end_a: UUID | None = Field(None, title="End A")
+    end_b: UUID | None = Field(None, title="End B")
+    one_way: bool | None = Field(None, title="One Way")
 
 
 class EntityListOut(BaseModel):

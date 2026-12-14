@@ -5594,7 +5594,9 @@ export interface paths {
          *     inventory item never takes `item` (`409`); it may take `being`. Any entry takes any of the kinds
          *     that need no data of their own (`fact`, `event`, `clock`, `scene`, `book`, `carrier`, `chapter`)
          *     beside its others (ADR 0557), and keeps the audience it has (ADR 0561): one without an audience
-         *     row gets an open one. `connection`, `relationship` and `social_web` are made by their own routes
+         *     row gets an open one. `connection` and `relationship` take their `end_a` and `end_b` in the body
+         *     (ADR 0559, `422` without them; an end of a relationship is never one, ADR 0399); sending other
+         *     ends to an entry that has the kind replaces them. `social_web` is made by its own route
          *     (`422`), and so is a `map` without its `system`. Touches the entry, so its
          *     ETag moves, and is one activity entry. Both honour `If-Match`.
          */
@@ -11645,6 +11647,12 @@ export interface components {
              * @default []
              */
             parents: string[];
+            /** End A */
+            end_a?: string | null;
+            /** End B */
+            end_b?: string | null;
+            /** One Way */
+            one_way?: boolean | null;
             /** In Public Catalog */
             in_public_catalog?: boolean | null;
             /** Repeatable */
@@ -11776,8 +11784,9 @@ export interface components {
         /**
          * EntityKindPut
          * @description PUT /tenants/{tenant_id}/entities/{entity_id}/kinds/{kind} - the kind's own columns. Only
-         *     `item` has one, `in_public_catalog`, and `map` its `system` (ADR 0336, required for a Map); the
-         *     body may be left out for the others.
+         *     `item` has one, `in_public_catalog`, `map` its `system` (ADR 0336, required for a Map), and
+         *     `connection` and `relationship` their `end_a`, `end_b` and `one_way` (ADR 0559, both ends
+         *     required); the body may be left out for the others.
          */
         EntityKindPut: {
             /** In Public Catalog */
@@ -11790,6 +11799,12 @@ export interface components {
             repeatable?: boolean | null;
             /** Starts Inactive */
             starts_inactive?: boolean | null;
+            /** End A */
+            end_a?: string | null;
+            /** End B */
+            end_b?: string | null;
+            /** One Way */
+            one_way?: boolean | null;
         };
         /**
          * EntityListOut
