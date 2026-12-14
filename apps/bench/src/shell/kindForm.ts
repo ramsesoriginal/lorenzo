@@ -70,6 +70,7 @@ function field(text: string, control: HTMLElement): HTMLElement {
  */
 function entryChoice(
   bench: Bench,
+  label: string,
   key: string,
   value: string | undefined,
   kinds: readonly string[] | null,
@@ -80,10 +81,11 @@ function entryChoice(
   const search = el('input');
   search.type = 'search';
   search.placeholder = 'Search';
-  search.setAttribute('aria-label', 'Search the entries');
+  search.setAttribute('aria-label', `Search for ${label.toLowerCase()}`);
   search.dataset.key = `${key}:q`;
   const select = el('select');
   select.dataset.key = key;
+  select.setAttribute('aria-label', label);
   const fill = () => {
     const q = search.value.trim().toLowerCase();
     const found = bench
@@ -172,7 +174,7 @@ export function dataKindForm(bench: Bench, id: string, name: string): HTMLElemen
   const calendarChoice = () =>
     field(
       'Calendar',
-      entryChoice(bench, key('calendar'), data.calendar_id, ['calendar'], (v) => {
+      entryChoice(bench, 'Calendar', key('calendar'), data.calendar_id, ['calendar'], (v) => {
         data.calendar_id = v;
       }),
     );
@@ -202,13 +204,13 @@ export function dataKindForm(bench: Bench, id: string, name: string): HTMLElemen
       fields.append(
         field(
           'One end',
-          entryChoice(bench, key('end_a'), data.end_a, null, (v) => {
+          entryChoice(bench, 'One end', key('end_a'), data.end_a, null, (v) => {
             data.end_a = v;
           }),
         ),
         field(
           'The other end',
-          entryChoice(bench, key('end_b'), data.end_b, null, (v) => {
+          entryChoice(bench, 'The other end', key('end_b'), data.end_b, null, (v) => {
             data.end_b = v;
           }),
         ),
@@ -270,6 +272,7 @@ export function dataKindForm(bench: Bench, id: string, name: string): HTMLElemen
           'Parent period',
           entryChoice(
             bench,
+            'Parent period',
             key('parent'),
             data.parent_period_id,
             ['calendar_period'],
@@ -323,7 +326,7 @@ export function dataKindForm(bench: Bench, id: string, name: string): HTMLElemen
       fields.append(
         field(
           'Book',
-          entryChoice(bench, key('book'), data.book_id, ['book'], (v) => {
+          entryChoice(bench, 'Book', key('book'), data.book_id, ['book'], (v) => {
             data.book_id = v;
           }),
         ),
@@ -334,7 +337,7 @@ export function dataKindForm(bench: Bench, id: string, name: string): HTMLElemen
       fields.append(
         field(
           'Scene',
-          entryChoice(bench, key('scene'), data.scene_id, ['scene'], (v) => {
+          entryChoice(bench, 'Scene', key('scene'), data.scene_id, ['scene'], (v) => {
             data.scene_id = v;
           }),
         ),
