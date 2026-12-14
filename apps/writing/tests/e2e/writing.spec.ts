@@ -5231,7 +5231,9 @@ test('a text can be moved to another Chapter from its menu', async ({ browser })
   }
 });
 
-test('the export downloads Markdown with the headings and the source', async ({ browser }) => {
+test('the export downloads Markdown with the headings, the bylines and the source', async ({
+  browser,
+}) => {
   test.setTimeout(120000);
   const { page, context } = await world(browser);
   try {
@@ -5239,10 +5241,18 @@ test('the export downloads Markdown with the headings and the source', async ({ 
       .getByRole('textbox', { name: 'Manuscript', exact: true })
       .fill('The river[^a] remembers.\n\n{{.epigraph\nAll rivers run.\n}}\n\n[^a]: A note.');
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    // Signed by a name that is no entry (ADR 0564).
+    await page.locator('.byline-chip').click();
+    await page.getByRole('menu', { name: 'Byline' }).getByText('Type a name…').click();
+    const named = page.getByRole('dialog', { name: 'A name that is no entry' });
+    await named.getByRole('textbox', { name: 'Name' }).fill('The *Editor*');
+    await named.getByRole('button', { name: 'Add byline' }).click();
+    await expect(page.locator('.byline-chip')).toHaveText('by The *Editor*');
     await openDetails(page);
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Export' });
     await dialog.getByRole('button', { name: 'Preview saved writing' }).click();
+    await expect(dialog.locator('.read-byline')).toHaveText('by The *Editor*');
     const downloading = page.waitForEvent('download');
     await dialog.getByRole('button', { name: 'Download Markdown' }).click();
     const download = await downloading;
@@ -5250,7 +5260,7 @@ test('the export downloads Markdown with the headings and the source', async ({ 
     const path = await download.path();
     const { readFileSync } = await import('node:fs');
     const text = readFileSync(path, 'utf8');
-    expect(text).toMatch(/^# /);
+    expect(text).toMatch(/^# Across the water\n\n\*by The \\\*Editor\\\*\*\n\n/);
     expect(text).toContain('The river[^a] remembers.');
     // A named style goes out as the fenced div Pandoc writes (ADR 0553).
     expect(text).toContain('::: epigraph\nAll rivers run.\n:::');
@@ -5884,7 +5894,7 @@ test('a Look chosen in its sheet sets how Read and print show the book, and Undo
     const sheet = page.getByRole('dialog', { name: 'Look' });
     await expect(sheet).toContainText('How Read and print show “One page book”');
     const looks = sheet.getByRole('radio');
-    await expect(looks).toHaveCount(4);
+    await expect(looks).toHaveCount(5);
     await expect(sheet.getByRole('radio', { name: /^Plain/ })).toBeChecked();
     await expect(sheet.getByRole('radio', { name: /^Plain/ })).toBeFocused();
     expect((await new AxeBuilder({ page }).include('.look-sheet').analyze()).violations).toEqual(
@@ -6188,6 +6198,380 @@ test('a Scene whose title is not shown reads as part of the text around it', asy
     await expect(article.getByRole('heading', { name: 'The crossing, quietly' })).toHaveCount(0);
     // Its place is still there for links and Contents to land on.
     await expect(page.locator(`[id="element-${quiet.id}"]`)).toHaveCount(1);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a newspaper piece takes a slot on the page, and the Newspaper look sets the pieces side by side', async ({
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const { page, context, tenant } = await world(browser);
+  try {
+    const text = await bookWith(page, tenant.id, ['Fire at the Mill', 'Weather', 'Notices']);
+    await railRow(page, 'Fire at the Mill').click();
+    await text.fill('The mill burned at dawn. The miller is safe.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    // A piece of the issue says where it sits on the page; Column until told otherwise.
+    const chip = page.locator('.work-meta').getByRole('button', { name: 'On the page: Column' });
+    await expect(chip).toBeVisible();
+    await chip.click();
+    const menu = page.getByRole('menu', { name: 'On the page' });
+    await expect(menu).toContainText('On the page (pieces flow in outline order)');
+    // The work is still in Plain: the menu says where slots show.
+    await expect(menu).toContainText('Slots show in the Newspaper look.');
+    await menu.getByText('Lead: two columns wide', { exact: true }).click();
+    const slot = page.locator('.slot-chip');
+    await expect(slot).toHaveText('On the page: Lead');
+    await expect(undoToast(page, 'On the page: Lead')).toBeVisible();
+    // Undo puts it back, here and on the server.
+    await undoToast(page, 'On the page: Lead').click();
+    await expect(slot).toHaveText('On the page: Column');
+    await slot.click();
+    await menu.getByText('Lead: two columns wide', { exact: true }).click();
+    await expect(slot).toHaveText('On the page: Lead');
+    await page.reload();
+    await expect(slot).toHaveText('On the page: Lead');
+    await railRow(page, 'Notices').click();
+    await page.locator('.slot-chip').click();
+    await menu.getByText('Box: one column, ruled round', { exact: true }).click();
+    await expect(page.locator('.slot-chip')).toHaveText('On the page: Box');
+
+    // The Newspaper look is the Edition's to choose.
+    await railRow(page, 'One page book').click();
+    await page.keyboard.press('ControlOrMeta+e');
+    await more(page, 'Look…');
+    const sheet = page.getByRole('dialog', { name: 'Look' });
+    await sheet.getByRole('radio', { name: /^Newspaper/ }).check();
+    await sheet.getByRole('button', { name: 'Use this look', exact: true }).click();
+    await expect(page.locator('.work')).toHaveAttribute('data-look', 'newspaper');
+    await expect(undoToast(page, 'Look: Newspaper')).toBeVisible();
+    // Read sets the pieces on the grid, in outline order, each in its slot.
+    const pieces = page.locator('article .np > .piece');
+    await expect(pieces).toHaveCount(3);
+    expect(
+      await pieces.evaluateAll((all) => all.map((p) => (p as HTMLElement).dataset.slot)),
+    ).toEqual(['lead', 'column', 'box']);
+    await expect(pieces.first().locator('h2')).toHaveText('Fire at the Mill');
+    await expect(pieces.first()).toContainText('The mill burned at dawn.');
+    const lead = await pieces.nth(0).boundingBox();
+    const next = await pieces.nth(1).boundingBox();
+    expect(lead && next && lead.width > next.width * 1.8).toBe(true);
+    expect(lead && next && Math.abs(lead.y - next.y) < 4).toBe(true);
+    expect(await pieces.nth(2).evaluate((p) => getComputedStyle(p).borderTopStyle)).toBe('solid');
+    expect(await new AxeBuilder({ page }).include('article').analyze()).toHaveProperty(
+      'violations',
+      [],
+    );
+    // In print the page keeps its three columns.
+    await page.emulateMedia({ media: 'print' });
+    const printedLead = await pieces.nth(0).boundingBox();
+    const printedNext = await pieces.nth(1).boundingBox();
+    expect(printedLead && printedNext && Math.abs(printedLead.y - printedNext.y) < 4).toBe(true);
+    expect(await pieces.nth(0).evaluate((p) => getComputedStyle(p).columnCount)).toBe('2');
+    await page.emulateMedia({ media: 'screen' });
+    // On a phone, one column.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const narrowLead = await pieces.nth(0).boundingBox();
+    const narrowNext = await pieces.nth(1).boundingBox();
+    expect(narrowLead && narrowNext && narrowNext.y > narrowLead.y + narrowLead.height - 1).toBe(
+      true,
+    );
+    await page.setViewportSize({ width: 1280, height: 900 });
+    // Undo of the look goes back to Write, as every Undo does; Read then sets the pieces one
+    // after another again.
+    await undoToast(page, 'Look: Newspaper').click();
+    await expect(page.locator('.work')).toHaveAttribute('data-look', 'plain');
+    await page.keyboard.press('ControlOrMeta+e');
+    await expect(page.locator('article.ls-content > h2')).toHaveCount(3);
+    await expect(page.locator('article .np')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a Newspaper work exports to Word with a Lead in two columns and the pieces after it in three', async ({
+  browser,
+}) => {
+  // Word can't set pieces side by side: a Newspaper work's export says so, and its file sets a
+  // Lead in two columns and the pieces after it in three (ADR 0544, N3).
+  test.setTimeout(120000);
+  const { page, context, tenant } = await world(browser);
+  try {
+    const text = await bookWith(page, tenant.id, ['Fire at the Mill', 'Notices']);
+    await railRow(page, 'Fire at the Mill').click();
+    await text.fill('The mill burned at dawn.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await page.locator('.slot-chip').click();
+    const menu = page.getByRole('menu', { name: 'On the page' });
+    await menu.getByText('Lead: two columns wide', { exact: true }).click();
+    await expect(page.locator('.slot-chip')).toHaveText('On the page: Lead');
+    await railRow(page, 'Notices').click();
+    await page.locator('.slot-chip').click();
+    await menu.getByText('Box: one column, ruled round', { exact: true }).click();
+    await expect(page.locator('.slot-chip')).toHaveText('On the page: Box');
+    await railRow(page, 'One page book').click();
+    await more(page, 'Look…');
+    const sheet = page.getByRole('dialog', { name: 'Look' });
+    await sheet.getByRole('radio', { name: /^Newspaper/ }).check();
+    await sheet.getByRole('button', { name: 'Use this look', exact: true }).click();
+    await expect(page.locator('.work')).toHaveAttribute('data-look', 'newspaper');
+    await openDetails(page);
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const exporting = page.getByRole('dialog', { name: 'Export' });
+    await expect(
+      exporting.getByText(
+        'Word sets a Lead in two columns and the pieces after it in three, one after another: pieces side by side are for Read and print.',
+      ),
+    ).toBeVisible();
+    await exporting.getByRole('button', { name: 'Preview saved writing' }).click();
+    const downloading = page.waitForEvent('download');
+    await exporting.getByRole('button', { name: 'Download Word' }).click();
+    const { readFileSync } = await import('node:fs');
+    const { strFromU8, unzipSync } = await import('fflate');
+    const files = unzipSync(new Uint8Array(readFileSync(await (await downloading).path())));
+    const document = strFromU8(files['word/document.xml'] ?? new Uint8Array());
+    expect([...document.matchAll(/<w:cols w:num="(\d)"/g)].map((m) => m[1])).toEqual(['2', '3']);
+    expect(document).toContain('<w:pBdr>');
+  } finally {
+    await context.close();
+  }
+});
+
+test('an issue keeps its own number and in-world date, Read sets them under its name, and New issue counts on', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { page, context, owner, tenant } = await world(browser);
+  try {
+    // A calendar of the library, with the day this issue comes out.
+    const calendar = await ok(
+      owner.POST('/tenants/{tenant_id}/calendars', {
+        params: { path: { tenant_id: tenant.id } },
+        body: {
+          name: 'Reckoning',
+          is_public: true,
+          definition: {
+            format: 'lorenzo.calendar/1',
+            moons: [],
+            segments: [{ key: 'reaping', name: 'Reaping', days: 30, kind: 'month', in_week: true }],
+          },
+        },
+      }),
+    );
+    await ok(
+      owner.POST('/tenants/{tenant_id}/calendars/{calendar_id}/periods', {
+        params: { path: { tenant_id: tenant.id, calendar_id: calendar.entity_id } },
+        body: { year: 1347, segment: 'reaping', day: 14, is_public: true },
+      }),
+    );
+    await bookWith(page, tenant.id, ['Fire at the Mill', 'Weather']);
+    const top = page.locator('.rail-root');
+    const topMenu = async (item: string) => {
+      await top.hover();
+      await top.locator('.more').click();
+      await page.getByRole('menuitem', { name: item, exact: true }).click();
+    };
+    // Not a newspaper and without a number, the book offers no new issue.
+    await top.hover();
+    await top.locator('.more').click();
+    await expect(page.getByRole('menuitem', { name: 'New issue from this one' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // The issue's number, in its settings: saved as it changes, with Undo.
+    await railRow(page, 'One page book').click();
+    await topMenu('Contents and numbering…');
+    const issue = page.locator('[data-section="issue"]');
+    await expect(issue.getByRole('heading', { name: 'This issue' })).toBeVisible();
+    await expect(issue).toContainText(
+      'The Newspaper look prints them under the masthead. Changing them changes only this issue.',
+    );
+    const number = issue.getByRole('spinbutton', { name: 'Number' });
+    await number.fill('13');
+    await number.press('Tab');
+    await expect(top.locator('.rail-issue')).toHaveText('Issue 13');
+    await undoToast(page, 'Number: Issue 13').click();
+    await expect(top.locator('.rail-issue')).toHaveCount(0);
+    await topMenu('Contents and numbering…');
+    await number.fill('14');
+    await number.press('Tab');
+    await expect(top.locator('.rail-issue')).toHaveText('Issue 14');
+    await expect(undoToast(page, 'Number: Issue 14')).toBeVisible();
+
+    // Its date in the world, chosen with the period picker.
+    await expect(issue.getByText('Not set', { exact: true })).toBeVisible();
+    await issue.getByRole('button', { name: 'Set the date' }).click();
+    const dialog = page.getByRole('dialog', { name: 'The date of this issue' });
+    const year = dialog.getByRole('spinbutton', { name: 'Year' });
+    await expect(year).toBeVisible();
+    await year.fill('1347');
+    await year.press('Tab');
+    await dialog.getByRole('button', { name: /^14 Reaping 1347/ }).click();
+    expect(await new AxeBuilder({ page }).include('dialog').analyze()).toHaveProperty(
+      'violations',
+      [],
+    );
+    await dialog.getByRole('button', { name: 'Save the date' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(issue.getByText('14 Reaping 1347', { exact: true })).toBeVisible();
+    await expect(issue.getByRole('button', { name: 'Change the date' })).toBeFocused();
+    await expect(undoToast(page, 'Date: 14 Reaping 1347')).toBeVisible();
+    expect(
+      await new AxeBuilder({ page }).include('[data-section="issue"]').analyze(),
+    ).toHaveProperty('violations', []);
+
+    // On its own page, the number under its title; in Read, the dateline under its name.
+    await railRow(page, 'One page book').click();
+    await expect(page.locator('.work-meta .work-issue')).toHaveText('Issue 14');
+    await page.keyboard.press('ControlOrMeta+e');
+    await expect(page.locator('.work')).toHaveAttribute('data-mode', 'read');
+    const dated = page.locator('.read-dateline');
+    await expect(dated).toHaveText('No. 14 · 14 Reaping 1347');
+    await expect(dated).toHaveCSS('font-variant-caps', 'all-small-caps');
+    // The Newspaper look sets it under the masthead, between rules.
+    await page.keyboard.press('ControlOrMeta+e');
+    await expect(page.locator('.work')).toHaveAttribute('data-mode', 'write');
+    await more(page, 'Look…');
+    const sheet = page.getByRole('dialog', { name: 'Look' });
+    await sheet.getByRole('radio', { name: /^Newspaper/ }).check();
+    await sheet.getByRole('button', { name: 'Use this look', exact: true }).click();
+    await expect(page.locator('.work')).toHaveAttribute('data-look', 'newspaper');
+    await page.keyboard.press('ControlOrMeta+e');
+    await expect(page.locator('.work')).toHaveAttribute('data-mode', 'read');
+    await expect(dated).toHaveText('No. 14 · 14 Reaping 1347');
+    // The style is read again until it holds: the part drawn before may still be on the page.
+    await expect(dated).toHaveCSS('border-bottom-style', 'solid');
+    // The export says it too: in its preview and under the title in Markdown (ADR 0545, D3).
+    await openDetails(page);
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const exporting = page.getByRole('dialog', { name: 'Export' });
+    await exporting.getByRole('button', { name: 'Preview saved writing' }).click();
+    await expect(exporting.locator('.read-dateline')).toHaveText('No. 14 · 14 Reaping 1347');
+    const downloading = page.waitForEvent('download');
+    await exporting.getByRole('button', { name: 'Download Markdown' }).click();
+    const { readFileSync } = await import('node:fs');
+    expect(readFileSync(await (await downloading).path(), 'utf8')).toMatch(
+      /^# One page book\n\n\*No\. 14 · 14 Reaping 1347\*\n\n/,
+    );
+    await exporting.getByRole('button', { name: 'Close' }).click();
+    await expect(exporting).toHaveCount(0);
+
+    // The next issue: numbered on, opened at its date, saying what it shares and copies.
+    await topMenu('New issue from this one');
+    // The issue is made, its pieces copied, and its page loaded: a whole page load.
+    await expect(page.getByRole('heading', { name: 'Contents and numbering' })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.getByRole('button', { name: 'Set the date' })).toBeFocused();
+    await expect(page.locator('[data-section="issue"] .settings-arrival')).toHaveText(
+      'Copied: 2 pieces, which you can change without touching Issue 14. It starts private. Set its date here.',
+    );
+    await expect(
+      page.locator('[data-section="issue"]').getByRole('spinbutton', { name: 'Number' }),
+    ).toHaveValue('15');
+    // Named for its number, it doesn't say it twice.
+    await expect(page.locator('.rail-root .t')).toHaveText('Issue 15');
+    await expect(page.locator('.rail-root .rail-issue')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a part says who wrote it, in the world, from a chip under its title, and Read says so', async ({
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const { page, context, tenant, owner } = await world(browser);
+  try {
+    await ok(
+      owner.POST('/tenants/{tenant_id}/entities', {
+        params: { path: { tenant_id: tenant.id } },
+        body: { name: 'Orlea Vint', slug: 'orlea-vint', kinds: ['being'], parents: [] },
+      }),
+    );
+    const text = await bookWith(page, tenant.id, ['North', 'South']);
+    await railRow(page, 'North').click();
+    await text.fill('North road. North ford.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    // No byline yet: the chip says how to add one.
+    const chip = page.locator('.work-meta').getByRole('button', { name: 'Add a byline' });
+    await expect(chip).toBeVisible();
+    await chip.click();
+    const menu = page.getByRole('menu', { name: 'Byline' });
+    await expect(menu).toContainText('Who wrote it, in the world');
+    await menu.getByText('Find an entry…', { exact: true }).click();
+    const picker = page.getByRole('dialog', { name: 'Who wrote it, in the world' });
+    await picker.getByRole('searchbox').fill('Orlea');
+    await picker.getByRole('button', { name: /Orlea Vint/ }).click();
+    const signed = page.locator('.byline-chip');
+    await expect(signed).toHaveText('by Orlea Vint');
+    await expect(undoToast(page, 'Byline: Orlea Vint')).toBeVisible();
+    // A name that is no entry.
+    await signed.click();
+    await menu.getByText('Type a name…', { exact: true }).click();
+    const named = page.getByRole('dialog', { name: 'A name that is no entry' });
+    await named.getByRole('textbox', { name: 'Name' }).fill('  A friend   of the paper ');
+    await named.getByRole('button', { name: 'Add byline' }).click();
+    await expect(signed).toHaveText('by Orlea Vint and A friend of the paper');
+    // In order, and moved; Undo moves it back, here and on the server.
+    await signed.click();
+    await menu.getByText('Move “A friend of the paper” up', { exact: true }).click();
+    await expect(signed).toHaveText('by A friend of the paper and Orlea Vint');
+    await undoToast(page, 'Moved “A friend of the paper” up').click();
+    await expect(signed).toHaveText('by Orlea Vint and A friend of the paper');
+    await page.reload();
+    await expect(signed).toHaveText('by Orlea Vint and A friend of the paper');
+    // Another part of the work offers the entries its bylines name first.
+    await railRow(page, 'South').click();
+    await expect(page.locator('.byline-chip')).toHaveText('Add a byline');
+    await page.locator('.byline-chip').click();
+    await menu.getByText('Orlea Vint', { exact: true }).click();
+    await expect(page.locator('.byline-chip')).toHaveText('by Orlea Vint');
+    // Read sets them under each part's title, in the look's way.
+    await railRow(page, 'One page book').click();
+    await page.keyboard.press('ControlOrMeta+e');
+    const article = page.locator('article');
+    const lines = article.locator('.read-byline');
+    await expect(lines).toHaveText(['by Orlea Vint and A friend of the paper', 'by Orlea Vint']);
+    expect(await lines.first().evaluate((p) => getComputedStyle(p).fontStyle)).toBe('italic');
+    expect(await new AxeBuilder({ page }).include('article').analyze()).toHaveProperty(
+      'violations',
+      [],
+    );
+    // An entry's name opens its card, which lists what it wrote.
+    await lines.first().getByRole('button', { name: 'Orlea Vint' }).click();
+    const card = page.getByRole('dialog', { name: 'Orlea Vint' });
+    const wrote = card.getByRole('list', { name: 'Wrote' });
+    await expect(wrote.getByRole('listitem')).toHaveCount(2);
+    await expect(wrote).toContainText('North in One page book');
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    // Tome: small capitals, centred, and the chapter's first letter is still dropped.
+    await more(page, 'Look…');
+    const sheet = page.getByRole('dialog', { name: 'Look' });
+    await sheet.getByRole('radio', { name: /^Tome/ }).check();
+    await sheet.getByRole('button', { name: 'Use this look', exact: true }).click();
+    await expect(page.locator('.work')).toHaveAttribute('data-look', 'tome');
+    expect(await lines.first().evaluate((p) => getComputedStyle(p).textAlign)).toBe('center');
+    expect(
+      await article
+        .locator('h2 + .read-byline + section > p')
+        .first()
+        .evaluate((p) => getComputedStyle(p, '::first-letter').float),
+    ).toBe('left');
+    // In print, too, with the rail open beside it on screen.
+    await page.emulateMedia({ media: 'print' });
+    await expect(lines.first()).toBeVisible();
+    expect(await article.evaluate((a) => a.getBoundingClientRect().width)).toBeGreaterThan(300);
+    await page.emulateMedia({ media: 'screen' });
+    // No byline takes them all away.
+    await page.keyboard.press('ControlOrMeta+e');
+    await railRow(page, 'North').click();
+    await page.locator('.byline-chip').click();
+    await menu.getByText('No byline', { exact: true }).click();
+    await expect(page.locator('.byline-chip')).toHaveText('Add a byline');
+    await expect(undoToast(page, 'No byline')).toBeVisible();
   } finally {
     await context.close();
   }

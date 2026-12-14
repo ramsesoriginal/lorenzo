@@ -91,6 +91,7 @@ from lorenzo_api.models import (
     Knowledge,
     LivedBefore,
     LocationPart,
+    ManuscriptByline,
     MapPlacement,
     Ownership,
     Payload,
@@ -946,7 +947,12 @@ class _Planner:
                 if book is None:
                     raise InvalidRepositoryUpdateError(detail="Copy the Book before its Edition.")
                 self.rows["edition"].append(
-                    {"entity_id": new, "tenant_id": tenant_id, "book_entity_id": book}
+                    {
+                        "entity_id": new,
+                        "tenant_id": tenant_id,
+                        "book_entity_id": book,
+                        "issue_number": c.edition_numbers.get(e),
+                    }
                 )
             if "scene" in kinds:
                 source_period = c.scenes.get(e)
@@ -1558,6 +1564,35 @@ class _Planner:
                         "entity_id": self.local["entity"][source_id],
                         "tenant_id": tenant_id,
                         "look": look,
+                    }
+                )
+        for source_id, slot in c.manuscript_slots.items():
+            if copies("entity", source_id):
+                self.rows["manuscript_slot"].append(
+                    {
+                        "entity_id": self.local["entity"][source_id],
+                        "tenant_id": tenant_id,
+                        "slot": slot,
+                    }
+                )
+        for source_id, bylines in c.manuscript_bylines.items():
+            if not copies("entity", source_id):
+                continue
+            for position, byline in enumerate(bylines):
+                named = self._local(c, "entity", byline["entity"]) if byline["entity"] else None
+                if byline["entity"] and named is None:
+                    # As a telling's viewpoint: the entry a byline names comes with it (ADR 0564).
+                    raise InvalidRepositoryUpdateError(
+                        detail="Copy this part together with the entries its bylines name."
+                    )
+                self.rows["manuscript_byline"].append(
+                    {
+                        "id": uuid.uuid4(),
+                        "entity_id": self.local["entity"][source_id],
+                        "tenant_id": tenant_id,
+                        "position": position,
+                        "named_entity_id": named,
+                        "name": byline["name"],
                     }
                 )
         for source_id, settings in c.manuscript_numbering.items():
@@ -2947,6 +2982,18 @@ async def forget_copy(
                 detail="Local tellings still reference this repository copy."
             )
         if await session.scalar(
+            select(ManuscriptByline.id)
+            .where(
+                ManuscriptByline.tenant_id == t,
+                ManuscriptByline.entity_id.not_in(entities),
+                ManuscriptByline.named_entity_id.in_(entities),
+            )
+            .limit(1)
+        ):
+            raise EntityKindInUseError(
+                detail="Local bylines still name entries of this repository copy."
+            )
+        if await session.scalar(
             select(CarrierCoverage.id)
             .where(
                 CarrierCoverage.tenant_id == t,
@@ -3631,6 +3678,13 @@ async def forget_copy(
         await session.execute(
             delete(SceneTelling).where(
                 SceneTelling.tenant_id == t, SceneTelling.entity_id.in_(entities)
+            )
+        )
+        # A byline naming a purged entry is on a purged part (refused above otherwise). It goes
+        # first: the entry it names may be deleted before the part it is on (ADR 0564).
+        await session.execute(
+            delete(ManuscriptByline).where(
+                ManuscriptByline.tenant_id == t, ManuscriptByline.named_entity_id.in_(entities)
             )
         )
         await session.execute(

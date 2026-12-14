@@ -33,6 +33,33 @@ describe('Markdown out', () => {
     expect(md).not.toContain('[^a]');
   });
 
+  it('writes a byline as an italic line, its words taken literally (ADR 0564)', () => {
+    const md = toMarkdown([
+      { kind: 'heading', depth: 2, text: 'Whispers' },
+      { kind: 'byline', text: 'by Orlea *the* Vint_ and [Tam]' },
+      { kind: 'text', content: 'Gossip.' },
+    ]);
+    expect(md).toBe('## Whispers\n\n*by Orlea \\*the\\* Vint\\_ and \\[Tam\\]*\n\nGossip.\n');
+  });
+
+  it('writes an issue’s dateline as an italic line under its title (ADR 0545)', () => {
+    const md = toMarkdown([
+      { kind: 'heading', depth: 1, text: 'The Crier' },
+      { kind: 'dateline', text: 'No. 14 · 14 Reaping 1347' },
+      { kind: 'text', content: 'News.' },
+    ]);
+    expect(md).toBe('# The Crier\n\n*No. 14 · 14 Reaping 1347*\n\nNews.\n');
+  });
+
+  it('leaves a piece’s slot out: it is the Newspaper look’s (ADR 0544)', () => {
+    const md = toMarkdown([
+      { kind: 'piece', slot: 'lead' },
+      { kind: 'heading', depth: 2, text: 'Fire' },
+      { kind: 'text', content: 'Smoke.' },
+    ]);
+    expect(md).toBe('## Fire\n\nSmoke.\n');
+  });
+
   it('leaves a single text as it is', () => {
     expect(toMarkdown([{ kind: 'text', content: 'One[^x].\n\n[^x]: n' }])).toContain('[^x]');
   });

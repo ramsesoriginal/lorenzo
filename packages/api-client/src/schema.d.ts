@@ -3104,6 +3104,89 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/writing/entries/{id}/slot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change Slot
+         * @description Where a part placed in an Edition sits on the Newspaper look's page (ADR 0544). Column
+         *     removes the setting.
+         */
+        put: operations["change_slot"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/writing/entries/{id}/issue-number": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change Issue Number
+         * @description An Edition's own number, "Issue 14" (ADR 0545); null takes it away.
+         */
+        put: operations["change_issue_number"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/writing/entries/{id}/bylines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change Bylines
+         * @description Who wrote a part, in the world, in order (ADR 0564). The list replaces the bylines the
+         *     author can see; one naming an entry they can't see stays where it was.
+         */
+        put: operations["change_bylines"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/writing/bylines/{entity_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Signed By
+         * @description What an entry wrote in this library, as far as the reader can see: the parts whose
+         *     bylines name it, for its card's "Wrote" (ADR 0564).
+         */
+        get: operations["signed_by"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/writing/biographies": {
         parameters: {
             query?: never;
@@ -9414,6 +9497,22 @@ export interface components {
             item?: components["schemas"]["ItemOut"] | null;
             problem?: components["schemas"]["ProblemOut"] | null;
         };
+        /**
+         * Byline
+         * @description One byline as a reader sees it: an entry it names, with the entry's current name, or a
+         *     name typed for it (no `entity_id`).
+         */
+        Byline: {
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Name */
+            name: string;
+        };
+        /** Bylines */
+        Bylines: {
+            /** Bylines */
+            bylines: components["schemas"]["NewByline"][];
+        };
         /** CalendarCreate */
         CalendarCreate: {
             /** Id */
@@ -12192,6 +12291,13 @@ export interface components {
             }[] | null;
             /** Passages */
             passages?: components["schemas"]["ExportPassage"][];
+            /** Bylines */
+            bylines?: components["schemas"]["Byline"][];
+            /** Slot */
+            slot?: ("lead" | "box" | "full") | null;
+            /** Issue Number */
+            issue_number?: number | null;
+            issue_date?: components["schemas"]["IssueDate"] | null;
         };
         /**
          * ExportPassage
@@ -13468,6 +13574,24 @@ export interface components {
          */
         InviteRole: "player" | "gm" | "author" | "orga";
         /**
+         * IssueDate
+         * @description An Edition's in-world date: the period, in its calendar's own words (ADR 0545).
+         */
+        IssueDate: {
+            /**
+             * Entity Id
+             * Format: uuid
+             */
+            entity_id: string;
+            /** Name */
+            name: string;
+        };
+        /** IssueNumber */
+        IssueNumber: {
+            /** Issue Number */
+            issue_number: number | null;
+        };
+        /**
          * ItemCreate
          * @description POST /items - see ADR 0032/RFC 0005. Creates Entity + Item + one
          *     EntityPrototype row per id in prototype_ids, one transaction.
@@ -14279,7 +14403,7 @@ export interface components {
              * Look
              * @enum {string}
              */
-            look: "plain" | "book" | "tome" | "scroll";
+            look: "plain" | "book" | "tome" | "scroll" | "newspaper";
         };
         /**
          * MadePrivateOut
@@ -15074,6 +15198,16 @@ export interface components {
              */
             first_edition_id?: string;
         };
+        /**
+         * NewByline
+         * @description An entry the byline names, or a name typed for it that is no entry.
+         */
+        NewByline: {
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Name */
+            name?: string | null;
+        };
         /** NewEdition */
         NewEdition: {
             /**
@@ -15088,6 +15222,8 @@ export interface components {
              * Format: uuid
              */
             source_edition_id: string;
+            /** Issue Number */
+            issue_number?: number | null;
         };
         /** NewManuscript */
         NewManuscript: {
@@ -15409,6 +15545,13 @@ export interface components {
             version: string;
             /** Texts */
             texts: components["schemas"]["OutlineText"][];
+            /**
+             * Bylines
+             * @default []
+             */
+            bylines: components["schemas"]["Byline"][];
+            /** Slot */
+            slot?: ("lead" | "box" | "full") | null;
         };
         /** OutlineOrder */
         OutlineOrder: {
@@ -19241,6 +19384,37 @@ export interface components {
             /** Entity Ids */
             entity_ids: string[];
         };
+        /**
+         * SignedPart
+         * @description A part whose bylines name an entry, with the works it stands in, top first.
+         */
+        SignedPart: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "book" | "edition" | "chapter" | "scene" | "scene_telling" | "biography" | "carrier";
+            /**
+             * Path
+             * @default []
+             */
+            path: components["schemas"]["PathStep"][];
+        };
+        /** Slot */
+        Slot: {
+            /**
+             * Slot
+             * @enum {string}
+             */
+            slot: "lead" | "column" | "box" | "full";
+        };
         /** SocialWebCreate */
         SocialWebCreate: {
             /**
@@ -21021,7 +21195,17 @@ export interface components {
              * @default plain
              * @enum {string}
              */
-            look: "plain" | "book" | "tome" | "scroll";
+            look: "plain" | "book" | "tome" | "scroll" | "newspaper";
+            /**
+             * Bylines
+             * @default []
+             */
+            bylines: components["schemas"]["Byline"][];
+            /** Slot */
+            slot?: ("lead" | "box" | "full") | null;
+            /** Issue Number */
+            issue_number?: number | null;
+            issue_date?: components["schemas"]["IssueDate"] | null;
             /**
              * Joined
              * @default false
@@ -32595,6 +32779,288 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WritingEntry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    change_slot: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+            };
+            path: {
+                tenant_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Slot"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingEntry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    change_issue_number: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+            };
+            path: {
+                tenant_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssueNumber"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingEntry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    change_bylines: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+            };
+            path: {
+                tenant_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Bylines"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingEntry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    signed_by: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedPart"][];
                 };
             };
             /** @description Validation Error */

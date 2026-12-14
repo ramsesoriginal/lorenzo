@@ -75,12 +75,14 @@ from lorenzo_api.models import (
     LivedBefore,
     Location,
     LocationPart,
+    ManuscriptByline,
     ManuscriptContents,
     ManuscriptLook,
     ManuscriptNumbering,
     ManuscriptPassage,
     ManuscriptPlacement,
     ManuscriptRedirect,
+    ManuscriptSlot,
     Map,
     MapLayer,
     MapPlacement,
@@ -842,7 +844,9 @@ async def seed_every_content_table(
         ]
     )
     await session.flush()
-    session.add(Edition(entity_id=edition.id, book_entity_id=book.id, tenant_id=tenant_id))
+    session.add(
+        Edition(entity_id=edition.id, book_entity_id=book.id, tenant_id=tenant_id, issue_number=14)
+    )
     session.add(
         ManuscriptContents(entity_id=edition.id, tenant_id=tenant_id, settings={"enabled": True})
     )
@@ -850,6 +854,18 @@ async def seed_every_content_table(
         ManuscriptNumbering(entity_id=edition.id, tenant_id=tenant_id, settings={"enabled": True})
     )
     session.add(ManuscriptLook(entity_id=edition.id, tenant_id=tenant_id, look="tome"))
+    session.add_all(
+        [
+            ManuscriptByline(
+                entity_id=chapter.id, tenant_id=tenant_id, position=0, named_entity_id=book.id
+            ),
+            ManuscriptByline(
+                entity_id=chapter.id, tenant_id=tenant_id, position=1, name="The Editor"
+            ),
+        ]
+    )
+    # The chapter is placed in the edition below, so its slot counts (ADR 0544).
+    session.add(ManuscriptSlot(entity_id=chapter.id, tenant_id=tenant_id, slot="lead"))
     await session.flush()
     session.add(
         ManuscriptPlacement(

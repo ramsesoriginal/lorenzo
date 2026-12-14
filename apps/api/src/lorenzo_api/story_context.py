@@ -11,6 +11,7 @@ from lorenzo_api.exceptions import EntityKindInUseError
 from lorenzo_api.models import (
     Being,
     Fact,
+    ManuscriptByline,
     SceneBeing,
     SceneEvent,
     SceneFact,
@@ -69,6 +70,14 @@ async def require_no_context_references(
         .limit(1)
     ):
         raise EntityKindInUseError(detail="Remove the Scene telling reference first.")
+    if await session.scalar(
+        select(ManuscriptByline.id)
+        .where(
+            ManuscriptByline.tenant_id == tenant_id, ManuscriptByline.named_entity_id == entity_id
+        )
+        .limit(1)
+    ):
+        raise EntityKindInUseError(detail="Remove this entry from the bylines that name it first.")
     for binding in [*SCENE_REFERENCES.values(), *SESSION_REFERENCES.values()]:
         if (
             await session.scalar(

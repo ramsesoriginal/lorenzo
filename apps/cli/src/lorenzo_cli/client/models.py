@@ -329,6 +329,11 @@ class BulkReparentPrototypeRequest(BaseModel):
     item_ids: list[UUID] | None = Field(None, title="Item Ids")
 
 
+class Byline(BaseModel):
+    entity_id: UUID | None = Field(None, title="Entity Id")
+    name: str = Field(..., title="Name")
+
+
 class CalendarDate(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -1369,6 +1374,12 @@ class EventSummary(BaseModel):
     participants: list[str] | None = Field(None, title="Participants")
 
 
+class Slot(StrEnum):
+    lead = "lead"
+    box = "box"
+    full = "full"
+
+
 class ExportPassageReaders(BaseModel):
     everyone: bool = Field(..., title="Everyone")
     entries: list[UUID] | None = Field(None, title="Entries")
@@ -1755,6 +1766,15 @@ class InviteRole(StrEnum):
     orga = "orga"
 
 
+class IssueDate(BaseModel):
+    entity_id: UUID = Field(..., title="Entity Id")
+    name: str = Field(..., title="Name")
+
+
+class IssueNumber(BaseModel):
+    issue_number: conint(ge=1, le=1000000) | None = Field(..., title="Issue Number")
+
+
 class ItemCreate(BaseModel):
     id: UUID | None = Field(None, title="Id")
     name: str = Field(..., title="Name")
@@ -2087,6 +2107,7 @@ class Look1(StrEnum):
     book = "book"
     tome = "tome"
     scroll = "scroll"
+    newspaper = "newspaper"
 
 
 class Look(BaseModel):
@@ -2367,10 +2388,16 @@ class NewBook(BaseModel):
     first_edition_id: UUID | None = Field(None, title="First Edition Id")
 
 
+class NewByline(BaseModel):
+    entity_id: UUID | None = Field(None, title="Entity Id")
+    name: constr(max_length=200) | None = Field(None, title="Name")
+
+
 class NewEdition(BaseModel):
     id: UUID | None = Field(None, title="Id")
     name: constr(min_length=1, max_length=300) = Field(..., title="Name")
     source_edition_id: UUID = Field(..., title="Source Edition Id")
+    issue_number: conint(ge=1, le=1000000) | None = Field(None, title="Issue Number")
 
 
 class NewManuscript(BaseModel):
@@ -4068,6 +4095,34 @@ class ShowcaseUpdate(BaseModel):
     entity_ids: list[UUID] = Field(..., max_length=100, title="Entity Ids")
 
 
+class Kind47(StrEnum):
+    book = "book"
+    edition = "edition"
+    chapter = "chapter"
+    scene = "scene"
+    scene_telling = "scene_telling"
+    biography = "biography"
+    carrier = "carrier"
+
+
+class SignedPart(BaseModel):
+    id: UUID = Field(..., title="Id")
+    name: str = Field(..., title="Name")
+    kind: Kind47 = Field(..., title="Kind")
+    path: list[PathStep] | None = Field([], title="Path", validate_default=True)
+
+
+class Slot3(StrEnum):
+    lead = "lead"
+    column = "column"
+    box = "box"
+    full = "full"
+
+
+class Slot2(BaseModel):
+    slot: Slot3 = Field(..., title="Slot")
+
+
 class Layout(StrEnum):
     circle = "circle"
     radial = "radial"
@@ -4095,7 +4150,7 @@ class SocialWebCreate(BaseModel):
     is_public: bool | None = Field(False, title="Is Public")
 
 
-class Kind47(StrEnum):
+class Kind48(StrEnum):
     item = "item"
     item_instance = "item_instance"
     being = "being"
@@ -4133,7 +4188,7 @@ class SocialWebOut(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
     slug: str | None = Field(None, title="Slug")
-    kinds: list[Kind47] = Field(..., title="Kinds")
+    kinds: list[Kind48] = Field(..., title="Kinds")
     layout: str = Field(..., title="Layout")
     layout_seed: int = Field(..., title="Layout Seed")
     theme_hint: str | None = Field(..., title="Theme Hint")
@@ -4429,7 +4484,7 @@ class TagValueOut(BaseModel):
     value: bool | None = Field(..., title="Value")
 
 
-class Kind49(StrEnum):
+class Kind50(StrEnum):
     book = "book"
     edition = "edition"
     chapter = "chapter"
@@ -4439,7 +4494,7 @@ class Kind49(StrEnum):
 class TellingPlace(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
-    kind: Kind49 = Field(..., title="Kind")
+    kind: Kind50 = Field(..., title="Kind")
 
 
 class TemplateCellOut(BaseModel):
@@ -4496,7 +4551,7 @@ class RequiredKind(StrEnum):
     session = "session"
 
 
-class Kind50(StrEnum):
+class Kind51(StrEnum):
     stats = "stats"
     information = "information"
     held = "held"
@@ -4703,7 +4758,7 @@ class UnprovenKindOut(BaseModel):
     kinds: list[str] = Field(..., title="Kinds")
 
 
-class Kind53(StrEnum):
+class Kind54(StrEnum):
     entity = "entity"
     stat_group = "stat_group"
     stat_definition = "stat_definition"
@@ -4796,7 +4851,7 @@ class WhereaboutsOut(BaseModel):
     place: PlaceOut | None = None
 
 
-class Kind54(StrEnum):
+class Kind55(StrEnum):
     book = "book"
     edition = "edition"
     chapter = "chapter"
@@ -4811,12 +4866,19 @@ class Look2(StrEnum):
     book = "book"
     tome = "tome"
     scroll = "scroll"
+    newspaper = "newspaper"
+
+
+class Slot4(StrEnum):
+    lead = "lead"
+    box = "box"
+    full = "full"
 
 
 class WritingEntry(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
-    kind: Kind54 = Field(..., title="Kind")
+    kind: Kind55 = Field(..., title="Kind")
     book_id: UUID | None = Field(None, title="Book Id")
     parent_id: UUID | None = Field(None, title="Parent Id")
     scene_id: UUID | None = Field(None, title="Scene Id")
@@ -4825,6 +4887,10 @@ class WritingEntry(BaseModel):
     uses_scene_manuscript: bool | None = Field(False, title="Uses Scene Manuscript")
     shows_title: bool | None = Field(True, title="Shows Title")
     look: Look2 | None = Field("plain", title="Look")
+    bylines: list[Byline] | None = Field([], title="Bylines", validate_default=True)
+    slot: Slot4 | None = Field(None, title="Slot")
+    issue_number: int | None = Field(None, title="Issue Number")
+    issue_date: IssueDate | None = None
     joined: bool | None = Field(False, title="Joined")
     joined_destination: JoinedDestination | None = None
     editions: list[ManuscriptSummary] | None = Field([], title="Editions", validate_default=True)
@@ -4941,6 +5007,10 @@ class BulkMoveContainerRequest(BaseModel):
     override: bool | None = Field(False, title="Override")
     lift_binding: bool | None = Field(False, title="Lift Binding")
     merge_identical: bool | None = Field(False, title="Merge Identical")
+
+
+class Bylines(BaseModel):
+    bylines: list[NewByline] = Field(..., max_length=50, title="Bylines")
 
 
 class CalendarDefinitionInput(BaseModel):
@@ -5731,6 +5801,8 @@ class OutlineEntryTexts(BaseModel):
     parent_id: UUID | None = Field(..., title="Parent Id")
     version: str = Field(..., title="Version")
     texts: list[OutlineText] = Field(..., title="Texts")
+    bylines: list[Byline] | None = Field([], title="Bylines", validate_default=True)
+    slot: Slot | None = Field(None, title="Slot")
 
 
 class OutlineTextsPage(BaseModel):
@@ -6268,7 +6340,7 @@ class SocialWebDetail(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
     slug: str | None = Field(None, title="Slug")
-    kinds: list[Kind47] = Field(..., title="Kinds")
+    kinds: list[Kind48] = Field(..., title="Kinds")
     layout: str = Field(..., title="Layout")
     layout_seed: int = Field(..., title="Layout Seed")
     theme_hint: str | None = Field(..., title="Theme Hint")
@@ -6373,7 +6445,7 @@ class TemplateFeatureGroupOut(BaseModel):
 
 
 class TemplateSlotIn(BaseModel):
-    kind: Kind50 = Field(..., title="Kind")
+    kind: Kind51 = Field(..., title="Kind")
     label: constr(min_length=1, max_length=200) | None = Field(None, title="Label")
     stat_group_id: UUID | None = Field(None, title="Stat Group Id")
     stats: list[TemplateStatIn] | None = Field(None, max_length=200, title="Stats")
@@ -6387,7 +6459,7 @@ class TemplateSlotIn(BaseModel):
 class TemplateSlotOut(BaseModel):
     id: UUID = Field(..., title="Id")
     position: int = Field(..., title="Position")
-    kind: Kind50 = Field(..., title="Kind")
+    kind: Kind51 = Field(..., title="Kind")
     label: str | None = Field(..., title="Label")
     stat_group_id: UUID | None = Field(..., title="Stat Group Id")
     stats: list[TemplateSlotStatOut] = Field(..., title="Stats")
@@ -6398,7 +6470,7 @@ class TemplateSlotOut(BaseModel):
 
 class TemplateViewSlotOut(BaseModel):
     position: int = Field(..., title="Position")
-    kind: Kind50 = Field(..., title="Kind")
+    kind: Kind51 = Field(..., title="Kind")
     label: str | None = Field(..., title="Label")
     stats: list[TemplateStatOut] | None = Field(None, title="Stats")
     information: list[InformationOut] | None = Field(None, title="Information")
@@ -6416,7 +6488,7 @@ class TenantCreate(BaseModel):
 
 
 class UpdateActionIn(BaseModel):
-    kind: Kind53 = Field(..., title="Kind")
+    kind: Kind54 = Field(..., title="Kind")
     source_id: UUID = Field(..., title="Source Id")
     action: Action2 = Field(..., title="Action")
     keep_local: list[str] | None = Field(None, title="Keep Local")
@@ -6675,6 +6747,10 @@ class ExportEntry(BaseModel):
     contents_settings: dict[str, Any] | None = Field(None, title="Contents Settings")
     contents: list[dict[str, Any]] | None = Field(None, title="Contents")
     passages: list[ExportPassage] | None = Field(None, title="Passages")
+    bylines: list[Byline] | None = Field(None, title="Bylines")
+    slot: Slot | None = Field(None, title="Slot")
+    issue_number: int | None = Field(None, title="Issue Number")
+    issue_date: IssueDate | None = None
 
 
 class ExportSnapshot(BaseModel):

@@ -3,7 +3,7 @@
 import hashlib
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, Header, Response
 from fastapi_pagination import Page
@@ -31,23 +31,29 @@ from lorenzo_api.exceptions import (
     InvalidKindRequestError,
     PreconditionFailedError,
 )
-from lorenzo_api.information_visibility import resolve_information_visibility
+from lorenzo_api.information_visibility import InformationVisibility, resolve_information_visibility
+from lorenzo_api.manuscript_bylines import CARRY_BYLINES, Byline, bylines_of, seen
+from lorenzo_api.manuscript_bylines import named as named_by
 from lorenzo_api.manuscript_passages import PASSAGE, Passage, passages_of
 from lorenzo_api.manuscript_redirects import require_unjoined
 from lorenzo_api.models import (
     Being,
     Book,
+    CalendarPeriod,
     Carrier,
     Chapter,
     Edition,
     Entity,
+    EntryCalendarPeriod,
     Information,
+    ManuscriptByline,
     ManuscriptContents,
     ManuscriptLook,
     ManuscriptNumbering,
     ManuscriptPassage,
     ManuscriptPlacement,
     ManuscriptRedirect,
+    ManuscriptSlot,
     Payload,
     PayloadDescription,
     PayloadDocument,
@@ -78,6 +84,15 @@ class NewBook(NewManuscript):
 
 class NewEdition(NewManuscript):
     source_edition_id: uuid.UUID
+    # The new issue's number; by default the source's plus one, if it has one (ADR 0545).
+    issue_number: int | None = Field(default=None, ge=1, le=1_000_000)
+
+
+class IssueDate(BaseModel):
+    """An Edition's in-world date: the period, in its calendar's own words (ADR 0545)."""
+
+    entity_id: uuid.UUID
+    name: str
 
 
 class Element(BaseModel):
@@ -130,7 +145,16 @@ class WritingEntry(BaseModel):
     shows_title: bool = True
     # How Read and print show the work: an Edition's, or a Chapter's or Scene's that stands alone
     # (ADR 0553). A part inside a work is shown in its work's look, and says Plain here.
-    look: Literal["plain", "book", "tome", "scroll"] = "plain"
+    look: Literal["plain", "book", "tome", "scroll", "newspaper"] = "plain"
+    # Who wrote it, in the world, in order, as far as the reader may see (ADR 0564).
+    bylines: list[Byline] = []
+    # Where a part placed in an Edition sits on the Newspaper look's page; null for Column, and
+    # for a part that isn't placed directly in an Edition (ADR 0544).
+    slot: Literal["lead", "box", "full"] | None = None
+    # An Edition's issue number and in-world date, the first of its dates the reader can see
+    # (ADR 0545). Null for any other part, and for an Edition without them.
+    issue_number: int | None = None
+    issue_date: IssueDate | None = None
     joined: bool = False
     joined_destination: JoinedDestination | None = None
     editions: list[ManuscriptSummary] = []
@@ -258,6 +282,46 @@ def passage_versions(passages: list[Passage]) -> list[object]:
     ]
 
 
+async def slot_of(
+    session: SessionDep, id: uuid.UUID, placement: ManuscriptPlacement | None
+) -> Literal["lead", "box", "full"] | None:
+    """A part's slot, if it is placed directly in an Edition; otherwise it has none (ADR 0544)."""
+    if placement is None or await session.get(Edition, placement.parent_entity_id) is None:
+        return None
+    row = await session.get(ManuscriptSlot, id)
+    return cast(Literal["lead", "box", "full"], row.slot) if row else None
+
+
+async def issue_date_of(
+    session: SessionDep, tenant_id: uuid.UUID, id: uuid.UUID, vis: InformationVisibility
+) -> IssueDate | None:
+    """An Edition's in-world date: the first of its dates the reader can see, in the order the
+    entry's dates are listed (ADR 0545)."""
+    row = (
+        await session.execute(
+            select(Entity.id, Entity.name)
+            .join(CalendarPeriod, CalendarPeriod.entity_id == Entity.id)
+            .join(
+                EntryCalendarPeriod,
+                EntryCalendarPeriod.period_entity_id == CalendarPeriod.entity_id,
+            )
+            .where(
+                EntryCalendarPeriod.entity_id == id,
+                EntryCalendarPeriod.tenant_id == tenant_id,
+                visible_entry_clause(vis, CalendarPeriod.entity_id),
+            )
+            .order_by(
+                CalendarPeriod.calendar_entity_id,
+                CalendarPeriod.year,
+                CalendarPeriod.segment,
+                CalendarPeriod.day,
+            )
+            .limit(1)
+        )
+    ).first()
+    return IssueDate(entity_id=row[0], name=row[1]) if row else None
+
+
 async def result(
     session: SessionDep, tenant_id: uuid.UUID, id: uuid.UUID, user: CurrentUser, response: Response
 ) -> WritingEntry:
@@ -282,6 +346,8 @@ async def result(
         named.add(book_id)
     if redirect:
         named |= {x for x in (redirect.destination_id, redirect.child_id) if x}
+    own_bylines = (await bylines_of(session, tenant_id, [id]))[id]
+    named |= named_by(own_bylines)
     # The way up to the work, its own parent first.
     above: list[uuid.UUID] = []
     up = placement.parent_entity_id if placement else None
@@ -303,6 +369,8 @@ async def result(
     visible = set(names)
     look_row = await session.get(ManuscriptLook, id)
     look = look_row.look if look_row else "plain"
+    slot = await slot_of(session, id, placement)
+    issue_date = await issue_date_of(session, tenant_id, id, vis) if edition else None
     source_id = telling.scene_entity_id if telling and telling.uses_scene_manuscript else id
     if source_id in visible:
         info, payloads = await manuscript_payloads(session, tenant_id, source_id)
@@ -437,6 +505,10 @@ async def result(
         uses_scene_manuscript=bool(telling and telling.uses_scene_manuscript),
         shows_title=telling.shows_title if telling else True,
         look=look,
+        slot=slot,
+        issue_number=edition.issue_number if edition else None,
+        issue_date=issue_date,
+        bylines=seen(own_bylines, names),
         parent_id=placement.parent_entity_id
         if placement and placement.parent_entity_id in visible
         else None,
@@ -713,7 +785,14 @@ async def duplicate_edition(
         )
         source_telling = await session.get(SceneTelling, source_id)
         session.add(
-            Edition(entity_id=target, tenant_id=tenant_id, book_entity_id=source.book_entity_id)
+            Edition(
+                entity_id=target,
+                tenant_id=tenant_id,
+                book_entity_id=source.book_entity_id,
+                # A new issue follows the one it is made from (ADR 0545).
+                issue_number=body.issue_number
+                or (source.issue_number + 1 if source.issue_number else None),
+            )
             if source_id == body.source_edition_id
             else SceneTelling(
                 entity_id=target,
@@ -733,10 +812,25 @@ async def duplicate_edition(
                     entity_id=target, tenant_id=tenant_id, settings=presentation.settings.copy()
                 )
             )
+        for byline in (await bylines_of(session, tenant_id, [source_id]))[source_id]:
+            # A copied part keeps who wrote it (ADR 0564).
+            session.add(
+                ManuscriptByline(
+                    tenant_id=tenant_id,
+                    entity_id=target,
+                    position=byline.position,
+                    named_entity_id=byline.named_entity_id,
+                    name=byline.name,
+                )
+            )
         look = await session.get(ManuscriptLook, source_id)
         if look:
             # A duplicated Edition keeps its look (ADR 0553).
             session.add(ManuscriptLook(entity_id=target, tenant_id=tenant_id, look=look.look))
+        kept = await session.get(ManuscriptSlot, source_id)
+        if kept:
+            # A copied piece keeps its place on the page (ADR 0544).
+            session.add(ManuscriptSlot(entity_id=target, tenant_id=tenant_id, slot=kept.slot))
         numbering = await session.get(ManuscriptNumbering, source_id)
         if numbering:
             session.add(
@@ -942,7 +1036,7 @@ async def change_title(
 
 
 class Look(BaseModel):
-    look: Literal["plain", "book", "tome", "scroll"]
+    look: Literal["plain", "book", "tome", "scroll", "newspaper"]
 
 
 @router.put("/entries/{id}/look")
@@ -967,6 +1061,9 @@ async def change_look(
         raise InvalidKindRequestError(
             detail="Choose the look of an Edition, or of a Chapter or Scene that stands alone."
         )
+    if body.look == "newspaper" and kind != "edition":
+        # The Newspaper look lays out an Edition's pieces; a part on its own has none (ADR 0544).
+        raise InvalidKindRequestError(detail="The Newspaper look is for an Edition.")
     current = await result(session, tenant_id, id, user, response)
     if if_match is None:
         raise EventOrderPreconditionRequiredError(detail="Read the work before changing its look.")
@@ -986,6 +1083,241 @@ async def change_look(
     await session.commit()
     await set_tenant_rls_context(session, tenant_id)
     return await result(session, tenant_id, id, user, response)
+
+
+class Slot(BaseModel):
+    slot: Literal["lead", "column", "box", "full"]
+
+
+@router.put("/entries/{id}/slot")
+async def change_slot(
+    tenant_id: uuid.UUID,
+    id: uuid.UUID,
+    body: Slot,
+    response: Response,
+    session: SessionDep,
+    user: CurrentUser,
+    if_match: Annotated[str | None, Header()] = None,
+) -> WritingEntry:
+    """Where a part placed in an Edition sits on the Newspaper look's page (ADR 0544). Column
+    removes the setting."""
+    await author(session, tenant_id, user)
+    row = await entry(session, tenant_id, id, user, lock=True)
+    placed = await session.get(ManuscriptPlacement, id)
+    if placed is None or await session.get(Edition, placed.parent_entity_id) is None:
+        raise InvalidKindRequestError(
+            detail="A slot is a place on an issue's page: place this part in an Edition first."
+        )
+    current = await result(session, tenant_id, id, user, response)
+    if if_match is None:
+        raise EventOrderPreconditionRequiredError(detail="Read the part before changing its slot.")
+    if if_match != current.version:
+        raise PreconditionFailedError(detail="This part changed. Read it again.")
+    if (current.slot or "column") == body.slot:
+        return current
+    await session.execute(
+        delete(ManuscriptSlot).where(
+            ManuscriptSlot.tenant_id == tenant_id, ManuscriptSlot.entity_id == id
+        )
+    )
+    if body.slot != "column":
+        session.add(ManuscriptSlot(entity_id=id, tenant_id=tenant_id, slot=body.slot))
+    row.updated_at = datetime.now(UTC)
+    row.updated_by = user.id
+    await session.commit()
+    await set_tenant_rls_context(session, tenant_id)
+    return await result(session, tenant_id, id, user, response)
+
+
+class IssueNumber(BaseModel):
+    issue_number: int | None = Field(ge=1, le=1_000_000)
+
+
+@router.put("/entries/{id}/issue-number")
+async def change_issue_number(
+    tenant_id: uuid.UUID,
+    id: uuid.UUID,
+    body: IssueNumber,
+    response: Response,
+    session: SessionDep,
+    user: CurrentUser,
+    if_match: Annotated[str | None, Header()] = None,
+) -> WritingEntry:
+    """An Edition's own number, "Issue 14" (ADR 0545); null takes it away."""
+    await author(session, tenant_id, user)
+    row = await entry(session, tenant_id, id, user, lock=True)
+    edition = await session.get(Edition, id)
+    if edition is None:
+        raise InvalidKindRequestError(detail="Only an Edition has an issue number.")
+    current = await result(session, tenant_id, id, user, response)
+    if if_match is None:
+        raise EventOrderPreconditionRequiredError(
+            detail="Read the Edition before changing its number."
+        )
+    if if_match != current.version:
+        raise PreconditionFailedError(detail="This Edition changed. Read it again.")
+    if edition.issue_number == body.issue_number:
+        return current
+    edition.issue_number = body.issue_number
+    row.updated_at = datetime.now(UTC)
+    row.updated_by = user.id
+    await session.commit()
+    await set_tenant_rls_context(session, tenant_id)
+    return await result(session, tenant_id, id, user, response)
+
+
+class NewByline(BaseModel):
+    """An entry the byline names, or a name typed for it that is no entry."""
+
+    entity_id: uuid.UUID | None = None
+    name: str | None = Field(default=None, max_length=200)
+
+
+class Bylines(BaseModel):
+    bylines: list[NewByline] = Field(max_length=50)
+
+
+@router.put("/entries/{id}/bylines")
+async def change_bylines(
+    tenant_id: uuid.UUID,
+    id: uuid.UUID,
+    body: Bylines,
+    response: Response,
+    session: SessionDep,
+    user: CurrentUser,
+    if_match: Annotated[str | None, Header()] = None,
+) -> WritingEntry:
+    """Who wrote a part, in the world, in order (ADR 0564). The list replaces the bylines the
+    author can see; one naming an entry they can't see stays where it was."""
+    await author(session, tenant_id, user)
+    row = await entry(session, tenant_id, id, user, lock=True)
+    if await writing_kind(session, id) not in CARRY_BYLINES:
+        raise InvalidKindRequestError(
+            detail="Only a Scene, a Chapter or a Carrier says who wrote it."
+        )
+    current = await result(session, tenant_id, id, user, response)
+    if if_match is None:
+        raise EventOrderPreconditionRequiredError(
+            detail="Read the part before changing its bylines."
+        )
+    if if_match != current.version:
+        raise PreconditionFailedError(detail="This part changed. Read it again.")
+    wanted: list[tuple[uuid.UUID | None, str | None]] = []
+    for byline in body.bylines:
+        if byline.entity_id is not None:
+            wanted.append((byline.entity_id, None))
+            continue
+        typed = (byline.name or "").strip()
+        if not typed:
+            raise InvalidKindRequestError(detail="Name an entry, or type a name.")
+        wanted.append((None, typed))
+    entries = {x for x, _ in wanted if x is not None}
+    if entries:
+        vis = await resolve_information_visibility(session, tenant_id=tenant_id, user_id=user.id)
+        readable = set(
+            await session.scalars(
+                select(Entity.id).where(
+                    Entity.tenant_id == tenant_id,
+                    Entity.id.in_(entries),
+                    visible_entry_clause(vis, Entity.id),
+                )
+            )
+        )
+        if entries - readable:
+            raise EntityNotFoundError(detail="Choose an entry you can read.")
+    # What the author can't see stays, at the place it had (ADR 0564).
+    visible_now = {b.entity_id for b in current.bylines if b.entity_id}
+    rows = (await bylines_of(session, tenant_id, [id]))[id]
+    hidden = [
+        (index, (r.named_entity_id, r.name))
+        for index, r in enumerate(rows)
+        if r.named_entity_id is not None and r.named_entity_id not in visible_now
+    ]
+    for index, kept in hidden:
+        wanted.insert(min(index, len(wanted)), kept)
+    if [(r.named_entity_id, r.name) for r in rows] == wanted:
+        return current
+    await session.execute(
+        delete(ManuscriptByline).where(
+            ManuscriptByline.tenant_id == tenant_id, ManuscriptByline.entity_id == id
+        )
+    )
+    await session.flush()
+    for position, (named_id, written) in enumerate(wanted):
+        session.add(
+            ManuscriptByline(
+                tenant_id=tenant_id,
+                entity_id=id,
+                position=position,
+                named_entity_id=named_id,
+                name=written,
+            )
+        )
+    row.updated_at = datetime.now(UTC)
+    row.updated_by = user.id
+    await session.commit()
+    await set_tenant_rls_context(session, tenant_id)
+    return await result(session, tenant_id, id, user, response)
+
+
+class SignedPart(BaseModel):
+    """A part whose bylines name an entry, with the works it stands in, top first."""
+
+    id: uuid.UUID
+    name: str
+    kind: WritingKind
+    path: list[PathStep] = []
+
+
+@router.get("/bylines/{entity_id}")
+async def signed_by(
+    tenant_id: uuid.UUID, entity_id: uuid.UUID, session: SessionDep, user: CurrentUser
+) -> list[SignedPart]:
+    """What an entry wrote in this library, as far as the reader can see: the parts whose
+    bylines name it, for its card's "Wrote" (ADR 0564)."""
+    await require_tenant_participant(session, tenant_id=tenant_id, user=user)
+    await require_visible_entry(session, tenant_id=tenant_id, entity_id=entity_id, user_id=user.id)
+    vis = await resolve_information_visibility(session, tenant_id=tenant_id, user_id=user.id)
+    parts = list(
+        await session.execute(
+            select(Entity.id, Entity.name)
+            .join(ManuscriptByline, ManuscriptByline.entity_id == Entity.id)
+            .where(
+                Entity.tenant_id == tenant_id,
+                ManuscriptByline.tenant_id == tenant_id,
+                ManuscriptByline.named_entity_id == entity_id,
+                visible_entry_clause(vis, Entity.id),
+            )
+            .distinct()
+            .order_by(Entity.name, Entity.id)
+            .limit(200)
+        )
+    )
+    out: list[SignedPart] = []
+    for part_id, part_name in parts:
+        path: list[PathStep] = []
+        link = await session.get(ManuscriptPlacement, part_id)
+        seen_ids = {part_id}
+        while link is not None and link.parent_entity_id not in seen_ids and len(path) < 24:
+            up = link.parent_entity_id
+            seen_ids.add(up)
+            up_name = await session.scalar(
+                select(Entity.name).where(
+                    Entity.tenant_id == tenant_id,
+                    Entity.id == up,
+                    visible_entry_clause(vis, Entity.id),
+                )
+            )
+            if up_name is None:
+                break
+            path.insert(0, PathStep(id=up, name=up_name, kind=await writing_kind(session, up)))
+            link = await session.get(ManuscriptPlacement, up)
+        out.append(
+            SignedPart(
+                id=part_id, name=part_name, kind=await writing_kind(session, part_id), path=path
+            )
+        )
+    return out
 
 
 @router.post("/biographies", status_code=201)

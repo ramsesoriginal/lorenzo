@@ -228,6 +228,19 @@ export const STORAGE_KEYS: StorageEntry[] = [
     files: ['apps/writing/src/lib/blocks.ts'],
   },
   {
+    key: 'lorenzo:writing:new-issue',
+    store: 'sessionStorage',
+    purpose: bi(
+      'Hält in diesem Tab fest, was „Neue Ausgabe daraus“ über die eben angelegte Ausgabe sagt (ihren Namen und wie viele Teile geteilt oder kopiert wurden), bis die Ausgabe sich öffnet und es einmal anzeigt. Enthält keinen Text.',
+      'Keeps in this tab what “New issue from this one” says about the issue it just made (its name and how many parts were shared or copied), until that issue opens and shows it once. Contains no text.',
+    ),
+    lasts: bi(
+      'Bis die neue Ausgabe sich öffnet, längstens bis der Tab geschlossen wird',
+      'Until the new issue opens, at most until the tab is closed',
+    ),
+    files: ['apps/writing/src/lib/issue.ts'],
+  },
+  {
     key: 'lorenzo:writing-timer:*',
     store: 'sessionStorage',
     purpose: bi(

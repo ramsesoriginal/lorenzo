@@ -10,6 +10,8 @@ export type OutlineTexts = {
   version: string;
   /** A text inside a restricted passage carries its passage's id (ADR 0546). */
   texts: { payload_id: string; content: string; passage_id?: string | null }[];
+  /** Who wrote the part, in the world, as far as the reader can see (ADR 0564). */
+  bylines?: { entity_id?: string | null; name: string }[];
 };
 
 export type RailRow = {

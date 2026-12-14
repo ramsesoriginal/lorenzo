@@ -4,29 +4,11 @@
 // its search, the selected words to begin with; Enter takes the first. The link is written into
 // the text as typing is, so Undo takes it back.
 import { closeDialog, fadeOnDismiss, openDialog } from '@lorenzo/app-shell';
-import { kindLabel } from '@lorenzo/entry-preview';
 import type { Editor } from '@lorenzo/lorenzoscript-editor';
 import { client, unwrap } from './api';
-import { BRANDING_CSS_URL } from './config';
+import { el } from './entry-dialog';
+import { entrySearch, entrySearchParts } from './entry-picker';
 import { linked, trimmed } from './link-words';
-import { kindIcon } from './mention-links';
-
-const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = '') => {
-  const node = document.createElement(tag);
-  node.textContent = text;
-  if (className) node.className = className;
-  return node;
-};
-
-const svg = (name: string) => {
-  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  icon.setAttribute('class', 'icon');
-  icon.setAttribute('aria-hidden', 'true');
-  use.setAttribute('href', `${BRANDING_CSS_URL}/icons.svg#icon-${name}`);
-  icon.append(use);
-  return icon;
-};
 
 export function linkReview(
   tenant: string,
@@ -47,16 +29,8 @@ export function linkReview(
     const heading = el('h2', words ? `Link “${words}”` : 'Link to a person, a place or a thing');
     heading.id = `link-${crypto.randomUUID()}`;
     dialog.setAttribute('aria-labelledby', heading.id);
-    const search = el('input', '', 'text-input');
-    search.type = 'search';
+    const { search, list, status } = entrySearchParts();
     search.value = words;
-    search.placeholder = 'Search people, places and things';
-    search.setAttribute('aria-label', 'Search people, places and things');
-    const list = el('div', '', 'stack-tight link-picks');
-    list.setAttribute('role', 'group');
-    list.setAttribute('aria-label', 'Entries');
-    const status = el('p', '', 'caption');
-    status.setAttribute('role', 'status');
     const row = el('div', '', 'row');
     const cancel = el('button', 'Cancel', 'btn btn-secondary');
     cancel.type = 'button';
@@ -96,51 +70,11 @@ export function linkReview(
       options.linked?.(words ? `“${words}” is ${entry.name}` : `Linked ${entry.name}`);
     };
 
-    let serial = 0;
-    const find = async () => {
-      const mine = ++serial;
-      const q = search.value.trim();
-      status.textContent = 'Finding entries…';
-      try {
-        const found = await unwrap(
-          await client.GET('/tenants/{tenant_id}/entities', {
-            params: { path, query: { ...(q ? { q } : {}), page: 1, size: 20 } },
-          }),
-        );
-        if (mine !== serial) return;
-        list.replaceChildren();
-        for (const entry of found.items) {
-          const choose = el('button', '', 'btn btn-text link-pick');
-          choose.type = 'button';
-          choose.dataset.pick = entry.id;
-          choose.append(
-            svg(kindIcon(entry.kinds)),
-            el('span', entry.name, 'grow'),
-            el('span', kindLabel(entry.kinds), 'caption'),
-          );
-          choose.addEventListener('click', () => {
-            pick(entry.id).catch((error) => {
-              status.textContent =
-                error instanceof Error ? error.message : 'The entry could not be read.';
-            });
-          });
-          list.append(choose);
-        }
-        status.textContent = found.items.length
-          ? ''
-          : q
-            ? `Nothing is called “${q}” yet.`
-            : 'No people, places or things yet.';
-      } catch (error) {
-        if (mine === serial)
-          status.textContent =
-            error instanceof Error ? error.message : 'The entries could not be read.';
-      }
-    };
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    search.addEventListener('input', () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => void find(), 200);
+    const searching = entrySearch(tenant, { search, list, status }, (entry) => {
+      pick(entry.id).catch((error) => {
+        status.textContent =
+          error instanceof Error ? error.message : 'The entry could not be read.';
+      });
     });
     // Escape closes, even from the search, where the browser would only empty it.
     search.addEventListener('keydown', (event) => {
@@ -160,7 +94,7 @@ export function linkReview(
       if (event.key === 'Escape') event.stopPropagation();
     });
     dialog.addEventListener('close', () => {
-      clearTimeout(timer);
+      searching.stop();
       dialog.remove();
       // Back in the text, the words still selected.
       if (!done) editor.select(start, end);
@@ -168,7 +102,7 @@ export function linkReview(
     openDialog(dialog);
     search.focus();
     search.select();
-    void find();
+    void searching.find();
   }
 
   return { open };

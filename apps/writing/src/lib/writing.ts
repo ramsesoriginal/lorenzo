@@ -30,6 +30,7 @@ import {
   undoSplit,
 } from './blocks';
 import { renameEntry } from './book';
+import { bylineChip, CARRIES_BYLINES } from './bylines';
 import {
   compositionScreen,
   editorOf,
@@ -60,6 +61,7 @@ import {
   standsBefore,
   stepTo,
 } from './insets';
+import { issueBeside } from './issue-words';
 import { linkReview } from './link-review';
 import { countSources } from './manuscript-count';
 import { exportControls } from './manuscript-export';
@@ -95,6 +97,7 @@ import {
   savedLayout,
   savedMarkup,
 } from './shelf-list';
+import { isPiece, slotChip } from './slots';
 import {
   STYLE_LABELS,
   STYLES,
@@ -644,7 +647,11 @@ async function manuscript(
   const drawer = element('aside', '', 'side-drawer');
   drawer.id = 'side-views';
   drawer.setAttribute('aria-label', 'Details');
-  drawer.dataset.open = 'false';
+  drawer.dataset.part = part;
+  // A part drawn again in place, as when a read answers otherwise (ADR 0556), keeps Details as the
+  // writer left it: the drawer it replaces is still on the page until this one is.
+  const before = host.querySelector<HTMLElement>(':scope > .work-frame > .side-drawer');
+  drawer.dataset.open = String(before?.dataset.part === part && before.dataset.open === 'true');
   let openedFrom: HTMLElement | null = null;
   const showDetails = (open: boolean, focus?: HTMLElement | null) => {
     drawer.dataset.open = String(open);
@@ -692,6 +699,50 @@ async function manuscript(
   if (number) meta.append(element('span', number), element('span', '·'), metaWords);
   else meta.append(metaWords);
   meta.lastElementChild?.previousElementSibling?.setAttribute('aria-hidden', 'true');
+  // An issue's own number, before its words (ADR 0545).
+  const issue =
+    writingEntry.kind === 'edition'
+      ? issueBeside(writingEntry.name, writingEntry.issue_number)
+      : '';
+  if (issue) {
+    const dot = element('span', '·');
+    dot.setAttribute('aria-hidden', 'true');
+    meta.prepend(element('span', issue, 'work-issue'), dot);
+  }
+  // And who wrote it, in the world: a chip that opens the Byline menu (ADR 0564).
+  const partOutline = telling ? await outlineOf(tenant, telling.id) : writingEntry;
+  if (CARRIES_BYLINES.has(partOutline.kind)) {
+    const dot = element('span', '·');
+    dot.setAttribute('aria-hidden', 'true');
+    meta.append(
+      dot,
+      bylineChip({
+        tenant,
+        part,
+        work: partOutline.path[0]?.id ?? part,
+        bylines: partOutline.bylines,
+        done: (title, undo) => page.done(title, undo),
+        failed: (text) => shell?.toast({ kind: 'error', title: text }),
+      }),
+    );
+  }
+  // And, for a piece of an issue, its place on the page (ADR 0544).
+  const edition = partOutline.path.at(-1);
+  if (edition && isPiece(partOutline.path)) {
+    const dot = element('span', '·');
+    dot.setAttribute('aria-hidden', 'true');
+    meta.append(
+      dot,
+      slotChip({
+        tenant,
+        part,
+        edition: edition.id,
+        slot: partOutline.slot,
+        done: (title, undo) => page.done(title, undo),
+        failed: (text) => shell?.toast({ kind: 'error', title: text }),
+      }),
+    );
+  }
   // A telling written in its Scene's text says so under its title (the prototype's shared line).
   const shared = element('p', '', 'work-shared');
   if (telling) {
