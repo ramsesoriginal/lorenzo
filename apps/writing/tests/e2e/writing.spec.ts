@@ -6100,6 +6100,7 @@ test('a new account sees the mascot and Write a book, which opens Chapter 1 read
       /^A character’s account:/,
       'Import Markdown or Word files',
       'Import a folder of Markdown or Word files',
+      'Import a Writing archive (.zip)',
     ]);
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Write a book', exact: true }).click();
