@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorenzo_api import dice
 from lorenzo_api.activity_log import record_activity
-from lorenzo_api.entity_kinds import feature_is_held, inventory_items_inherit
+from lorenzo_api.entity_kinds import KIND_WORDS, feature_is_held, inventory_items_inherit
 from lorenzo_api.exceptions import (
     InvalidRepositoryUpdateError,
     RepositoryCopyNeedsChoicesError,
@@ -94,14 +94,15 @@ from lorenzo_api.models import (
     TenantKind,
 )
 from lorenzo_api.models.calendar import Calendar
-from lorenzo_api.models.calendar_period import StoryEvent
+from lorenzo_api.models.calendar_period import CalendarPeriod, StoryEvent
 from lorenzo_api.models.carrier import Carrier
 from lorenzo_api.models.clock import Clock
 from lorenzo_api.models.fact import EntityAudience, Fact
-from lorenzo_api.models.manuscript import Book, Chapter
-from lorenzo_api.models.story_session import Scene
+from lorenzo_api.models.manuscript import Book, Chapter, Edition, SceneTelling
+from lorenzo_api.models.story_session import Scene, SceneAppearance
 from lorenzo_api.repository_access import reading_repository_held
 from lorenzo_api.repository_content import (
+    PARENT_KEYS,
     Content,
     Namer,
     attachments_of,
@@ -203,9 +204,18 @@ _MARKER_MODELS: dict[str, Any] = {
     # Structural kinds whose snapshot carries what they rest on (ADR 0560).
     "calendar": Calendar,
     "social_web": SocialWeb,
+    # And those whose snapshot carries the entry they rest on (the 2026-12-14 addenda of ADR 0560
+    # and ADR 0563), translated to the library's own copy of it.
+    "calendar_period": CalendarPeriod,
+    "observance": CalendarObservance,
+    "edition": Edition,
+    "scene_telling": SceneTelling,
+    "scene_appearance": SceneAppearance,
 }
 # Of those, the ones that carry the entry audience: an entry that gains one keeps its audience
 # (ADR 0561), as the kind route has it, so one with no row gets an open one.
+# The kinds that rest on another entry, which their snapshot names (`PARENT_KEYS`).
+_RESTING_KINDS = frozenset(PARENT_KEYS.values())
 _OPEN_AUDIENCE_KINDS = frozenset(
     {
         "fact",
@@ -219,6 +229,11 @@ _OPEN_AUDIENCE_KINDS = frozenset(
         "relationship",
         "calendar",
         "social_web",
+        "calendar_period",
+        "observance",
+        "edition",
+        "scene_telling",
+        "scene_appearance",
     }
 )
 
@@ -353,6 +368,12 @@ def _scalar(name: str, label: str | None, base: Any, upstream: Any, local: Any) 
     return FieldChange(name, label, state, base, upstream, local)
 
 
+def _unknown(base: dict[str, Any], key: str) -> bool:
+    """Whether `key` is what a structural kind rests on, missing from a snapshot taken before it
+    was carried while the entry already had the kind: unknown, so never a change."""
+    return key in PARENT_KEYS and key not in base and PARENT_KEYS[key] in (base.get("kinds") or [])
+
+
 def diff(
     base: dict[str, Any], upstream: dict[str, Any], local: dict[str, Any], labels: dict[str, str]
 ) -> list[FieldChange]:
@@ -361,6 +382,8 @@ def diff(
     named `stats:<origin id>`."""
     changes: list[FieldChange] = []
     for key in sorted(set(base) | set(upstream)):
+        if _unknown(base, key):
+            continue
         b, u, loc = base.get(key), upstream.get(key), local.get(key)
         if key in _SETS:
             bs, us, ls = set(b or []), set(u or []), set(loc or [])
@@ -510,6 +533,13 @@ def mentioned(change: FieldChange) -> list[tuple[str, str]]:
         found += [("stat_definition", value) for value in values if isinstance(value, str)]
     elif change.field == "stat_group":
         found += [("stat_group", value) for value in values if isinstance(value, str)]
+    elif change.field in PARENT_KEYS:
+        # What a structural kind rests on: an entry, or a period's calendar and parent.
+        for value in values:
+            refs = (
+                [value.get("calendar"), value.get("parent")] if isinstance(value, dict) else [value]
+            )
+            found += [("entity", ref) for ref in refs if isinstance(ref, str)]
     elif change.field in ("root", "ancestor"):
         found += [("entity", value) for value in values if isinstance(value, str)]
     elif change.field.partition(":")[0] in _KEYED:
@@ -903,10 +933,21 @@ class _Applier:
     async def _entity(self, row: RowChange, change: FieldChange) -> bool:
         e, t, s = row.local_id, self.tenant_id, self.session
         name = change.field
+        if name in (
+            "calendar_period",
+            "observance_calendar",
+            "edition_book",
+            "scene_telling_scene",
+            "scene_appearance_scene",
+        ):
+            return await self._resting(row, change)
         if name == "observance_rule":
             from lorenzo_calendar import CalendarDefinition, RecurrenceRule, validate_recurrence
 
             observance = await s.get(CalendarObservance, e)
+            if observance is None and change.upstream is None:
+                # The kind went with this update.
+                return True
             if observance is None:
                 self.skip(row, name, "The local entry is no longer an observance")
                 return False
@@ -2002,6 +2043,12 @@ class _Applier:
                         self.skip(row, "kinds", error.reason)
                         ok = False
                         continue
+                if kind in _RESTING_KINDS:
+                    rests_on = await self._rests_on(row, kind, e)
+                    if rests_on is None:
+                        ok = False
+                        continue
+                    values.update(rests_on)
                 await s.execute(insert(_MARKER_MODELS[kind]).values(**values))
                 if kind in _OPEN_AUDIENCE_KINDS and await s.get(EntityAudience, e) is None:
                     s.add(EntityAudience(entity_id=e, tenant_id=t, is_public=True))
@@ -2034,6 +2081,166 @@ class _Applier:
             "end_a": end_a,
             "end_b": end_b,
             "one_way": True if upstream.get("one_way") else None,
+        }
+
+    async def _resting(self, row: RowChange, change: FieldChange) -> bool:
+        """What a structural kind rests on, changed upstream. Taken with the kind when the update
+        adds it (`_rests_on`), so here it is done once the library's row says the same. An
+        Edition's Book and a Scene telling's or appearance's Scene follow, as their own routes
+        move them; a calendar period's date and an observance's calendar are the library's own
+        to change."""
+        e, s = row.local_id, self.session
+        kind = PARENT_KEYS[change.field]
+        marker = await s.get(_MARKER_MODELS[kind], e)
+        words = KIND_WORDS[kind]
+        if marker is None:
+            if change.upstream is None:
+                # The kind went with this update.
+                return True
+            self.skip(row, change.field, f"It is not a {words} here yet")
+            return False
+        if change.upstream is None:
+            # The kind stays here, because the library kept it.
+            self.skip(row, change.field, f"It is still a {words} here")
+            return False
+        if kind == "calendar_period":
+            up = change.upstream
+            wanted = (
+                self.resolve("entity", up["calendar"]),
+                up["year"],
+                up["segment"],
+                up["day"],
+                self.resolve("entity", up["parent"]) if up["parent"] else None,
+            )
+            held = (
+                marker.calendar_entity_id,
+                marker.year,
+                marker.segment,
+                marker.day,
+                marker.parent_entity_id,
+            )
+            if wanted != held:
+                self.skip(row, change.field, "A calendar period's date is changed here itself")
+                return False
+            return True
+        target = self.resolve("entity", change.upstream)
+        if kind == "observance":
+            if target != marker.calendar_entity_id:
+                self.skip(row, change.field, "An observance's calendar is changed here itself")
+                return False
+            return True
+        model, column = (
+            (Book, "book_entity_id") if kind == "edition" else (Scene, "scene_entity_id")
+        )
+        if (
+            target is None
+            or (kind == "edition" and target == e)
+            or await s.get(model, target) is None
+        ):
+            self.skip(row, change.field, f"Copy the {model.__name__} it rests on first")
+            return False
+        setattr(marker, column, target)
+        await s.flush()
+        return True
+
+    async def _rests_on(self, row: RowChange, kind: str, e: uuid.UUID) -> dict[str, Any] | None:
+        """The columns of a calendar period, observance, Edition, Scene telling or Scene
+        appearance an update adds to an entry: what it rests on, translated to the library's own
+        copy (the 2026-12-14 addenda of ADR 0560 and ADR 0563). None, the skip said, when that copy
+        is not here yet or the library cannot hold the kind as the repository does."""
+        s, t = self.session, self.tenant_id
+        upstream = row.upstream
+
+        def local(ref: Any) -> uuid.UUID | None:
+            return self.resolve("entity", ref) if isinstance(ref, str) else None
+
+        if kind in ("edition", "scene_telling", "scene_appearance"):
+            model, words, key = {
+                "edition": (Book, "Book", "edition_book"),
+                "scene_telling": (Scene, "Scene", "scene_telling_scene"),
+                "scene_appearance": (Scene, "Scene", "scene_appearance_scene"),
+            }[kind]
+            target = local(upstream.get(key))
+            if target is None or (kind == "edition" and target == e):
+                self.skip(row, "kinds", f"Copy the {words} it rests on first")
+                return None
+            if await s.get(model, target) is None:
+                self.skip(row, "kinds", f"The entry it rests on is no {words} here")
+                return None
+            if kind == "edition":
+                return {"book_entity_id": target}
+            if kind == "scene_appearance":
+                # No Session, as a copy carries it (ADR 0563).
+                return {"scene_entity_id": target, "session_entity_id": None, "position": 0}
+            return {"scene_entity_id": target}
+
+        from lorenzo_calendar import (
+            CalendarDate,
+            CalendarDefinition,
+            RecurrenceRule,
+            segment_for,
+            validate_recurrence,
+        )
+        from pydantic import ValidationError
+
+        period = upstream.get("calendar_period") or {}
+        calendar_ref = (
+            period.get("calendar")
+            if kind == "calendar_period"
+            else upstream.get("observance_calendar")
+        )
+        calendar_id = local(calendar_ref)
+        if calendar_id is None:
+            self.skip(row, "kinds", "Copy the calendar it rests on first")
+            return None
+        # Locked as the calendar's own routes lock it.
+        calendar = await s.scalar(
+            select(Calendar)
+            .where(Calendar.entity_id == calendar_id, Calendar.tenant_id == t)
+            .with_for_update()
+        )
+        if calendar is None:
+            self.skip(row, "kinds", "The entry it rests on is no calendar here")
+            return None
+        definition = CalendarDefinition.model_validate(calendar.definition)
+        if kind == "observance":
+            try:
+                rule = RecurrenceRule.model_validate(upstream.get("observance_rule"))
+                validate_recurrence(definition, rule)
+            except ValidationError, ValueError:
+                self.skip(row, "kinds", "This rule does not fit the local calendar definition")
+                return None
+            return {"calendar_entity_id": calendar_id, "rule": rule.model_dump(mode="json")}
+        year, segment, day = period.get("year"), period.get("segment"), period.get("day")
+        parent_id = None
+        if period.get("parent"):
+            parent_id = local(period["parent"])
+            if parent_id is None or await s.get(CalendarPeriod, parent_id) is None:
+                self.skip(row, "kinds", "Copy the calendar period it rests on first")
+                return None
+        if segment is not None:
+            try:
+                segment_for(definition, CalendarDate(year=year, segment=segment, day=day or 1))
+            except ValueError:
+                self.skip(row, "kinds", "This date does not exist in the local calendar")
+                return None
+        if await s.scalar(
+            select(func.count()).where(
+                CalendarPeriod.tenant_id == t,
+                CalendarPeriod.calendar_entity_id == calendar_id,
+                CalendarPeriod.year == year,
+                CalendarPeriod.segment.is_not_distinct_from(segment),
+                CalendarPeriod.day.is_not_distinct_from(day),
+            )
+        ):
+            self.skip(row, "kinds", "This date already has its calendar period here")
+            return None
+        return {
+            "calendar_entity_id": calendar_id,
+            "year": year,
+            "segment": segment,
+            "day": day,
+            "parent_entity_id": parent_id,
         }
 
     # stat group -------------------------------------------------------------
@@ -2318,6 +2525,10 @@ def _next_snapshot(row: RowChange, failed: set[str], kept: set[str]) -> dict[str
                 snapshot[key].pop(sub, None)
         else:
             snapshot[key] = row.base.get(key)
+    # A key an older snapshot lacks stays unknown, not taken: it was never offered.
+    for key in PARENT_KEYS:
+        if _unknown(row.base, key):
+            snapshot.pop(key, None)
     return snapshot
 
 
