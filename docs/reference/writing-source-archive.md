@@ -2,7 +2,9 @@
 
 Writing's **Download LorenzoScript** produces a ZIP for one authorized, saved composition
 ([ADR 0478](../adr/0478-manuscript-export-snapshots.md)). It is source for an author to retain or
-process, not a library backup and not an import contract.
+process, not a library backup. Writing imports it back as a new copy: on Home as a new work, or
+an Edition's archive into a Book as its newest Edition
+([ADR 0565](../adr/0565-a-writing-archive-comes-back-in.md)).
 
 `manifest.json` is UTF-8 JSON. `format` is `lorenzo-writing/1`; `root_id` identifies the selected
 entry and `version` identifies this content snapshot. `entries` and `payloads` are identity maps
@@ -19,7 +21,9 @@ A coverage element has its own stable `id`. Multiple references intentionally re
 entry or payload in the reading; the ZIP stores each payload only once. An exported partial target
 contains only selected elements unless another reference selects the complete target. A shared
 telling has `uses_scene_manuscript: true` and reuses its permitted payload IDs. World identities
-outside the selected graph are omitted. A joined source retains its guarded `joined_destination`
+outside the selected graph are omitted, except that an Author's export keeps a telling's
+`scene_entity_id` and `viewpoint_entity_id` when the exporter can read them, so an import can find
+them again; a reviewer's export leaves them out. A joined source retains its guarded `joined_destination`
 reference without implicitly including that destination's text.
 
 Each payload records `id`, `information_id`, `kind`, `sha256` and a generated `path`.
@@ -28,8 +32,9 @@ line endings and any authored BOM. `locale` retains the source locale. Picture p
 `pictures/<UUID>.<extension>`: unchanged original bytes with `media_type`. Hashes cover those
 file bytes. Unknown image extensions use `.bin`; `media_type` remains authoritative.
 
-Entries retain names, kinds, ordered elements, available numbering/contents settings and their
-reader-scoped presentation. `number` is the displayed Chapter number; `contents` contains ordered
+Entries retain names, kinds, ordered elements, available numbering/contents settings, their `look`
+(`book`, `tome`, `scroll` or `newspaper`; null is Plain) and their reader-scoped presentation. For
+an Edition, `book_name` is the name of its Book, except in a reviewer's export. `number` is the displayed Chapter number; `contents` contains ordered
 `id`, `label`, `depth` rows. Null settings mean no explicit settings row. Generated numbering and
 contents are not inserted into the authored source files. Footnotes and LorenzoScript headings
 remain local to their text payload; a rendering should scope their DOM IDs per occurrence.
