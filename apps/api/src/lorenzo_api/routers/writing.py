@@ -5,7 +5,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Literal, cast
 
-from fastapi import APIRouter, Depends, Header, Response
+from fastapi import APIRouter, Depends, Header, Query, Response
 from fastapi_pagination import Page
 from fastapi_pagination.ext.sqlalchemy import apaginate
 from pydantic import BaseModel, ConfigDict, Field
@@ -32,6 +32,8 @@ from lorenzo_api.exceptions import (
     PreconditionFailedError,
 )
 from lorenzo_api.information_visibility import InformationVisibility, resolve_information_visibility
+from lorenzo_api.lorenzoscript import rename_parts
+from lorenzo_api.manuscript_alternatives import may_write_work
 from lorenzo_api.manuscript_bylines import CARRY_BYLINES, Byline, bylines_of, seen
 from lorenzo_api.manuscript_bylines import named as named_by
 from lorenzo_api.manuscript_passages import PASSAGE, Passage, passages_of
@@ -44,8 +46,11 @@ from lorenzo_api.models import (
     Chapter,
     Edition,
     Entity,
+    EntityAudience,
+    EntityKnowledge,
     EntryCalendarPeriod,
     Information,
+    ManuscriptAlternatives,
     ManuscriptByline,
     ManuscriptContents,
     ManuscriptLook,
@@ -64,6 +69,7 @@ from lorenzo_api.models import (
     Tenant,
     WritingBiography,
 )
+from lorenzo_api.read_as import AS_DESCRIPTION, WorkReader, list_work_readers, read_as_reader
 from lorenzo_api.routers.story_sessions import create_entry
 
 router = APIRouter(
@@ -97,12 +103,16 @@ class IssueDate(BaseModel):
 
 class Element(BaseModel):
     id: uuid.UUID
-    kind: Literal["payload", "chapter", "scene_telling", "coverage", "passage"]
+    kind: Literal["payload", "chapter", "scene_telling", "coverage", "passage", "alternatives"]
     name: str | None = None
     target_id: uuid.UUID | None = None
     payload_id: uuid.UUID | None = None
     # A restricted passage's blocks, in its own order (ADR 0546). Its `id` is its Information.
     payloads: list[uuid.UUID] = []
+    # A slot of alternatives (ADR 0566): its tellings the reader sees, in order, and the one used.
+    # Whoever can't write the work sees the used one alone.
+    alternatives: list[uuid.UUID] = []
+    chosen_id: uuid.UUID | None = None
 
 
 class ManuscriptSummary(BaseModel):
@@ -118,7 +128,7 @@ class JoinedDestination(BaseModel):
 
 
 WritingKind = Literal[
-    "book", "edition", "chapter", "scene", "scene_telling", "biography", "carrier"
+    "book", "edition", "chapter", "scene", "scene_telling", "biography", "carrier", "alternatives"
 ]
 
 
@@ -155,6 +165,8 @@ class WritingEntry(BaseModel):
     # (ADR 0545). Null for any other part, and for an Edition without them.
     issue_number: int | None = None
     issue_date: IssueDate | None = None
+    # A slot of alternatives: the telling that is used (ADR 0566). Null for any other part.
+    chosen_id: uuid.UUID | None = None
     joined: bool = False
     joined_destination: JoinedDestination | None = None
     editions: list[ManuscriptSummary] = []
@@ -240,6 +252,27 @@ async def children(
     )
 
 
+async def chapter_and_slot(
+    session: SessionDep, id: uuid.UUID
+) -> tuple[Chapter, ManuscriptAlternatives | None] | None:
+    """The Chapter ``id`` and, if it is a slot of alternatives, its slot row (ADR 0566).
+
+    One statement for both, so telling a slot from a Chapter costs a read nothing more.
+    """
+    found = (
+        await session.execute(
+            select(Chapter, ManuscriptAlternatives)
+            .outerjoin(
+                ManuscriptAlternatives,
+                (ManuscriptAlternatives.entity_id == Chapter.entity_id)
+                & (ManuscriptAlternatives.tenant_id == Chapter.tenant_id),
+            )
+            .where(Chapter.entity_id == id)
+        )
+    ).first()
+    return None if found is None else (found[0], found[1])
+
+
 async def writing_kind(session: SessionDep, id: uuid.UUID) -> WritingKind:
     kind: WritingKind
     if await session.get(Carrier, id):
@@ -248,8 +281,8 @@ async def writing_kind(session: SessionDep, id: uuid.UUID) -> WritingKind:
         kind = "book"
     elif await session.get(Edition, id):
         kind = "edition"
-    elif await session.get(Chapter, id):
-        kind = "chapter"
+    elif chapter := await chapter_and_slot(session, id):
+        kind = "chapter" if chapter[1] is None else "alternatives"
     elif await session.get(SceneTelling, id):
         kind = "scene_telling"
     elif await session.get(Scene, id):
@@ -360,6 +393,33 @@ async def result(
         named.add(book_id)
     if redirect:
         named |= {x for x in (redirect.destination_id, redirect.child_id) if x}
+    # Slots of alternatives among the children, and their tellings in order (ADR 0566).
+    # One statement for the part and its children; their tellings only where there is a slot.
+    slots_here = {
+        row.entity_id: row
+        for row in await session.scalars(
+            select(ManuscriptAlternatives).where(
+                ManuscriptAlternatives.tenant_id == tenant_id,
+                ManuscriptAlternatives.entity_id.in_(
+                    [id, *(link.child_entity_id for link in links)]
+                ),
+            )
+        )
+    }
+    alternatives = slots_here.pop(id, None)
+    child_slots = slots_here
+    slot_tellings: dict[uuid.UUID, list[uuid.UUID]] = {}
+    if child_slots:
+        for placed in await session.scalars(
+            select(ManuscriptPlacement)
+            .where(
+                ManuscriptPlacement.tenant_id == tenant_id,
+                ManuscriptPlacement.parent_entity_id.in_(child_slots),
+            )
+            .order_by(ManuscriptPlacement.position, ManuscriptPlacement.child_entity_id)
+        ):
+            slot_tellings.setdefault(placed.parent_entity_id, []).append(placed.child_entity_id)
+    named |= {telling for tellings in slot_tellings.values() for telling in tellings}
     own_bylines = (await bylines_of(session, tenant_id, [id]))[id]
     named |= named_by(own_bylines)
     # The way up to the work, its own parent first.
@@ -409,6 +469,25 @@ async def result(
                     if p.child_entity_id in visible
                 ],
                 *passage_versions(passages),
+                # Only where there are alternatives, so no other part's version changes.
+                *(
+                    [
+                        (
+                            alternatives.chosen_entity_id if alternatives else None,
+                            [
+                                (
+                                    slot,
+                                    child_slots[slot].chosen_entity_id,
+                                    [t for t in told if t in visible],
+                                )
+                                for slot, told in sorted(slot_tellings.items())
+                                if slot in visible
+                            ],
+                        )
+                    ]
+                    if alternatives or child_slots
+                    else []
+                ),
             )
         ).encode()
     ).hexdigest()
@@ -433,7 +512,15 @@ async def result(
                     id=link.child_entity_id,
                     kind="scene_telling"
                     if telling_ids and link.child_entity_id in telling_ids
+                    else "alternatives"
+                    if link.child_entity_id in child_slots
                     else "chapter",
+                    alternatives=[
+                        t for t in slot_tellings.get(link.child_entity_id, []) if t in visible
+                    ],
+                    chosen_id=child_slots[link.child_entity_id].chosen_entity_id
+                    if link.child_entity_id in child_slots
+                    else None,
                 ),
             )
             for link in links
@@ -522,6 +609,7 @@ async def result(
         slot=slot,
         issue_number=edition.issue_number if edition else None,
         issue_date=issue_date,
+        chosen_id=alternatives.chosen_entity_id if alternatives else None,
         bylines=seen(own_bylines, names),
         parent_id=placement.parent_entity_id
         if placement and placement.parent_entity_id in visible
@@ -538,9 +626,27 @@ async def result(
 
 @router.get("/entries/{id}")
 async def read_entry(
-    tenant_id: uuid.UUID, id: uuid.UUID, response: Response, session: SessionDep, user: CurrentUser
+    tenant_id: uuid.UUID,
+    id: uuid.UUID,
+    response: Response,
+    session: SessionDep,
+    user: CurrentUser,
+    as_: Annotated[str | None, Query(alias="as", description=AS_DESCRIPTION)] = None,
 ) -> WritingEntry:
+    if as_ is not None:
+        await read_as_reader(session, tenant_id, id, user, as_)
     return await result(session, tenant_id, id, user, response)
+
+
+@router.get("/entries/{id}/readers")
+async def read_work_readers(
+    tenant_id: uuid.UUID, id: uuid.UUID, response: Response, session: SessionDep, user: CurrentUser
+) -> list[WorkReader]:
+    """The readers `as` takes for this part (ADR 0569): everyone, the players, and the characters
+    and groups its Share names, with each group's members. Only for those who may write it."""
+    await entry(session, tenant_id, id, user)
+    response.headers["Cache-Control"] = "private, no-store"
+    return await list_work_readers(session, tenant_id, id, user)
 
 
 @router.post("/books", status_code=201)
@@ -610,8 +716,11 @@ async def arrange(
 ) -> WritingEntry:
     await author(session, tenant_id, user)
     row = await entry(session, tenant_id, id, user, lock=True)
-    if not await session.get(Edition, id) and not await session.get(Chapter, id):
-        raise InvalidKindRequestError(detail="Arrange an Edition or Chapter.")
+    alternatives: ManuscriptAlternatives | None = None
+    if not await session.get(Edition, id):
+        if not (chapter := await chapter_and_slot(session, id)):
+            raise InvalidKindRequestError(detail="Arrange an Edition or Chapter.")
+        alternatives = chapter[1]
     _, payloads = await manuscript_payloads(session, tenant_id, id, lock=True)
     passages = {x.id: x for x in await passages_of(session, tenant_id, id, lock=True)}
     current = await result(session, tenant_id, id, user, response)
@@ -652,6 +761,20 @@ async def arrange(
                 )
             above = await session.get(ManuscriptPlacement, ancestor)
             ancestor = above.parent_entity_id if above else None
+    if alternatives:
+        # A slot holds Scene tellings only, at least one, and keeps the one that is used
+        # (ADR 0566).
+        tellings = set(
+            await session.scalars(
+                select(SceneTelling.entity_id).where(SceneTelling.entity_id.in_(wanted))
+            )
+        )
+        if own or passages or wanted - tellings:
+            raise InvalidKindRequestError(detail="A set of alternatives holds Scenes only.")
+        if alternatives.chosen_entity_id not in ids:
+            raise InvalidKindRequestError(
+                detail="Choose another alternative before removing the one that is used."
+            )
     if ids == [el.id for el in current.elements]:
         return current
     # Unique payload positions use a disjoint temporary range before their final order.
@@ -786,6 +909,8 @@ async def duplicate_edition(
     mapping = {body.source_edition_id: body.id}
     payload_map: dict[uuid.UUID, uuid.UUID] = {}
     placements: list[ManuscriptPlacement] = []
+    # Each slot of alternatives copied, and the source telling it uses (ADR 0566).
+    slots: dict[uuid.UUID, uuid.UUID] = {}
     while pending:
         source_id = pending.pop()
         source_entry = await entry(session, tenant_id, source_id, user, lock=True)
@@ -845,6 +970,9 @@ async def duplicate_edition(
         if kept:
             # A copied piece keeps its place on the page (ADR 0544).
             session.add(ManuscriptSlot(entity_id=target, tenant_id=tenant_id, slot=kept.slot))
+        alternatives = await session.get(ManuscriptAlternatives, source_id)
+        if alternatives:
+            slots[target] = alternatives.chosen_entity_id
         numbering = await session.get(ManuscriptNumbering, source_id)
         if numbering:
             session.add(
@@ -871,6 +999,23 @@ async def duplicate_edition(
                 if link.before_payload_id
                 else None,
                 position=link.position,
+            )
+        )
+    await session.flush()
+    # The copy's own texts name its own parts (ADR 0568). A Scene's text, which every telling
+    # of it shares, still names the parts it named.
+    for copied in await session.scalars(
+        select(PayloadDescription).where(
+            PayloadDescription.payload_id.in_(payload_map.values()),
+            PayloadDescription.tenant_id == tenant_id,
+        )
+    ):
+        copied.content = rename_parts(copied.content, mapping)
+    for target, chosen in slots.items():
+        # A copied slot keeps its alternatives and the one it uses (ADR 0566).
+        session.add(
+            ManuscriptAlternatives(
+                entity_id=target, tenant_id=tenant_id, chosen_entity_id=mapping[chosen]
             )
         )
     await session.commit()
@@ -1042,6 +1187,277 @@ async def change_title(
     if telling.shows_title == body.shows_title:
         return current
     telling.shows_title = body.shows_title
+    row.updated_at = datetime.now(UTC)
+    row.updated_by = user.id
+    await session.commit()
+    await set_tenant_rls_context(session, tenant_id)
+    return await result(session, tenant_id, id, user, response)
+
+
+class NewAlternatives(BaseModel):
+    """A slot made from a telling in its place, with a second, new Scene told after it (ADR 0566).
+    The ids are the client's, so the call can be repeated."""
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4)
+    telling_id: uuid.UUID
+    scene_id: uuid.UUID = Field(default_factory=uuid.uuid4)
+    alternative_id: uuid.UUID = Field(default_factory=uuid.uuid4)
+    name: str = Field(min_length=1, max_length=300)
+
+
+class Chosen(BaseModel):
+    telling_id: uuid.UUID
+
+
+async def copy_outer_audience(
+    session: SessionDep, tenant_id: uuid.UUID, source: uuid.UUID, targets: list[uuid.UUID]
+) -> None:
+    """New entries made beside one are read by its readers, as Make a Scene's are (ADR 0378)."""
+    await session.flush()
+    outer = await session.get(EntityAudience, source)
+    grants = list(
+        await session.scalars(select(EntityKnowledge).where(EntityKnowledge.entity_id == source))
+    )
+    for target in targets:
+        target_outer = await session.get(EntityAudience, target)
+        assert target_outer is not None
+        target_outer.is_public = outer.is_public if outer else True
+        target_outer.shared_with_participants = outer.shared_with_participants if outer else False
+        for grant in grants:
+            session.add(
+                EntityKnowledge(
+                    tenant_id=tenant_id,
+                    entity_id=target,
+                    knower_entity_id=grant.knower_entity_id,
+                    knower_player_id=grant.knower_player_id,
+                )
+            )
+
+
+async def add_alternative(
+    session: SessionDep,
+    tenant_id: uuid.UUID,
+    body: NewAlternatives,
+    response: Response,
+    user: CurrentUser,
+) -> WritingEntry:
+    """A new Scene, with an empty text, told in the slot `body.id` after `body.telling_id`, read
+    by the slot's readers, as the slot's second was made (ADR 0566). It isn't chosen."""
+    if body.alternative_id == body.telling_id:
+        raise ClientIdUnavailableError(detail="That creation id is already in use.")
+    old = await session.get(SceneTelling, body.alternative_id)
+    if old:
+        placed = await session.get(ManuscriptPlacement, body.alternative_id)
+        made = await session.get(Entity, body.alternative_id)
+        if (
+            old.scene_entity_id != body.scene_id
+            or not placed
+            or placed.parent_entity_id != body.id
+            or not made
+            or made.created_by != user.id
+        ):
+            raise ClientIdUnavailableError(detail="That creation id is already in use.")
+        response.status_code = 200
+        return await result(session, tenant_id, body.id, user, response)
+    await entry(session, tenant_id, body.id, user, lock=True)
+    for new_id in (body.scene_id, body.alternative_id):
+        if await existing_in_tenant(session, Entity, new_id, tenant_id):
+            raise ClientIdUnavailableError(detail="That creation id is already in use.")
+    telling = await session.get(SceneTelling, body.telling_id)
+    assert telling is not None
+    await create_entry(session, tenant_id, user, body.scene_id, body.name)
+    session.add(Scene(entity_id=body.scene_id, tenant_id=tenant_id))
+    await session.flush()
+    await create_entry(session, tenant_id, user, body.alternative_id, body.name)
+    session.add(
+        SceneTelling(
+            entity_id=body.alternative_id,
+            tenant_id=tenant_id,
+            scene_entity_id=body.scene_id,
+            uses_scene_manuscript=True,
+            shows_title=telling.shows_title,
+        )
+    )
+    await copy_outer_audience(session, tenant_id, body.id, [body.scene_id, body.alternative_id])
+    # Numbered again in order, with the new one just after the telling it was made from.
+    order = list(
+        await session.scalars(
+            select(ManuscriptPlacement)
+            .where(
+                ManuscriptPlacement.tenant_id == tenant_id,
+                ManuscriptPlacement.parent_entity_id == body.id,
+            )
+            .order_by(ManuscriptPlacement.position, ManuscriptPlacement.child_entity_id)
+        )
+    )
+    new = ManuscriptPlacement(
+        child_entity_id=body.alternative_id,
+        parent_entity_id=body.id,
+        tenant_id=tenant_id,
+        before_payload_id=None,
+        position=0,
+    )
+    at = next(i for i, p in enumerate(order) if p.child_entity_id == body.telling_id) + 1
+    order.insert(at, new)
+    for position, placed in enumerate(order):
+        placed.position = position
+    session.add(new)
+    slot = await session.get(Entity, body.id)
+    assert slot is not None
+    slot.updated_at = datetime.now(UTC)
+    slot.updated_by = user.id
+    await session.commit()
+    await set_tenant_rls_context(session, tenant_id)
+    return await result(session, tenant_id, body.id, user, response)
+
+
+@router.post("/alternatives", status_code=201)
+async def create_alternatives(
+    tenant_id: uuid.UUID,
+    body: NewAlternatives,
+    response: Response,
+    session: SessionDep,
+    user: CurrentUser,
+) -> WritingEntry:
+    """Make a slot of alternatives in a telling's place (ADR 0566): the telling moves into it as
+    the one used, and a new Scene, with an empty text, is told after it as the second. A telling
+    already in the slot `id` gets a new alternative after it instead."""
+    await author(session, tenant_id, user)
+    placed_now = await session.get(ManuscriptPlacement, body.telling_id)
+    in_slot = placed_now is not None and placed_now.parent_entity_id == body.id
+    if in_slot and await session.get(ManuscriptAlternatives, body.id) is not None:
+        return await add_alternative(session, tenant_id, body, response, user)
+    old = await existing_in_tenant(session, Entity, body.id, tenant_id)
+    if old:
+        made = await session.get(ManuscriptAlternatives, body.id)
+        placed = await session.get(ManuscriptPlacement, body.telling_id)
+        alternative = await session.get(SceneTelling, body.alternative_id)
+        if (
+            not made
+            or old.created_by != user.id
+            or made.chosen_entity_id != body.telling_id
+            or not placed
+            or placed.parent_entity_id != body.id
+            or not alternative
+            or alternative.scene_entity_id != body.scene_id
+        ):
+            raise ClientIdUnavailableError(detail="That creation id is already in use.")
+        response.status_code = 200
+        return await result(session, tenant_id, body.id, user, response)
+    await entry(session, tenant_id, body.telling_id, user, lock=True)
+    telling = await session.get(SceneTelling, body.telling_id)
+    if not telling:
+        raise InvalidKindRequestError(detail="Make alternatives from a Scene where it is told.")
+    await require_unjoined(session, body.telling_id)
+    placement = await session.get(ManuscriptPlacement, body.telling_id)
+    if placement is None:
+        raise InvalidKindRequestError(detail="Place this Scene in a work first.")
+    await entry(session, tenant_id, placement.parent_entity_id, user, lock=True)
+    if await session.get(ManuscriptAlternatives, placement.parent_entity_id):
+        raise InvalidKindRequestError(detail="This Scene is already one of a set of alternatives.")
+    for new_id in (body.scene_id, body.alternative_id):
+        if await existing_in_tenant(session, Entity, new_id, tenant_id):
+            raise ClientIdUnavailableError(detail="That creation id is already in use.")
+    parent, before, position = (
+        placement.parent_entity_id,
+        placement.before_payload_id,
+        placement.position,
+    )
+    name = (await session.get(Entity, body.telling_id)).name  # type: ignore[union-attr]
+    await create_entry(session, tenant_id, user, body.id, name)
+    session.add(Chapter(entity_id=body.id, tenant_id=tenant_id))
+    await create_entry(session, tenant_id, user, body.scene_id, body.name)
+    session.add(Scene(entity_id=body.scene_id, tenant_id=tenant_id))
+    await session.flush()
+    await create_entry(session, tenant_id, user, body.alternative_id, body.name)
+    session.add(
+        SceneTelling(
+            entity_id=body.alternative_id,
+            tenant_id=tenant_id,
+            scene_entity_id=body.scene_id,
+            uses_scene_manuscript=True,
+            shows_title=telling.shows_title,
+        )
+    )
+    await copy_outer_audience(
+        session, tenant_id, body.telling_id, [body.id, body.scene_id, body.alternative_id]
+    )
+    # The slot takes the telling's place; the telling and the new one go into it.
+    await session.delete(placement)
+    await session.flush()
+    session.add_all(
+        [
+            ManuscriptPlacement(
+                child_entity_id=body.id,
+                parent_entity_id=parent,
+                tenant_id=tenant_id,
+                before_payload_id=before,
+                position=position,
+            ),
+            ManuscriptPlacement(
+                child_entity_id=body.telling_id,
+                parent_entity_id=body.id,
+                tenant_id=tenant_id,
+                before_payload_id=None,
+                position=0,
+            ),
+            ManuscriptPlacement(
+                child_entity_id=body.alternative_id,
+                parent_entity_id=body.id,
+                tenant_id=tenant_id,
+                before_payload_id=None,
+                position=1,
+            ),
+        ]
+    )
+    await session.flush()
+    session.add(
+        ManuscriptAlternatives(
+            entity_id=body.id, tenant_id=tenant_id, chosen_entity_id=body.telling_id
+        )
+    )
+    above = await session.get(Entity, parent)
+    assert above is not None
+    above.updated_at = datetime.now(UTC)
+    above.updated_by = user.id
+    await session.commit()
+    await set_tenant_rls_context(session, tenant_id)
+    return await result(session, tenant_id, body.id, user, response)
+
+
+@router.put("/alternatives/{id}/chosen")
+async def choose_alternative(
+    tenant_id: uuid.UUID,
+    id: uuid.UUID,
+    body: Chosen,
+    response: Response,
+    session: SessionDep,
+    user: CurrentUser,
+    if_match: Annotated[str | None, Header()] = None,
+) -> WritingEntry:
+    """Which alternative readers get (ADR 0566): one write, by whoever may write the work."""
+    await require_tenant_participant(session, tenant_id=tenant_id, user=user)
+    row = await entry(session, tenant_id, id, user, lock=True)
+    alternatives = await session.get(ManuscriptAlternatives, id)
+    if not alternatives:
+        raise EntityNotFoundError(detail="No such set of alternatives.")
+    if not await may_write_work(session, tenant_id=tenant_id, user_id=user.id, entry_id=id):
+        raise InformationManagementForbiddenError(
+            detail="Only those who may write this work choose its alternatives."
+        )
+    current = await result(session, tenant_id, id, user, response)
+    if if_match is None:
+        raise EventOrderPreconditionRequiredError(
+            detail="Read the alternatives before choosing one."
+        )
+    if if_match != current.version:
+        raise PreconditionFailedError(detail="These alternatives changed. Read them again.")
+    placed = await session.get(ManuscriptPlacement, body.telling_id)
+    if placed is None or placed.parent_entity_id != id:
+        raise InvalidKindRequestError(detail="Choose one of these alternatives.")
+    if alternatives.chosen_entity_id == body.telling_id:
+        return current
+    alternatives.chosen_entity_id = body.telling_id
     row.updated_at = datetime.now(UTC)
     row.updated_by = user.id
     await session.commit()

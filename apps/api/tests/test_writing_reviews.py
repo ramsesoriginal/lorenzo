@@ -1,4 +1,5 @@
-"""Review grants disclose only selected manuscripts and fixed-audience notes."""
+"""Review grants disclose only selected manuscripts, and a reviewer's comments only to them and
+those who write the work (ADR 0343, ADR 0567)."""
 
 import uuid
 
@@ -113,13 +114,14 @@ async def test_review_scope_notes_pictures_and_revocation(
             404,
         }
         note_id = uuid.uuid4()
-        note_url = url + f"/notes/{note_id}"
+        note_url = base + f"/writing/comments/{note_id}"
+        comments_url = base + f"/writing/entries/{edition}/comments"
         note_body = {"entry_id": telling, "content": "**Does the ferryman know?**"}
         made = await reviewer.put(note_url, json=note_body)
         assert made.status_code == 201, made.text
         assert (await reviewer.put(note_url, json=note_body)).status_code == 200
-        assert (await other.get(url)).json()["notes"] == []
-        assert (await world.author.get(url)).json()["notes"][0]["id"] == str(note_id)
+        assert (await other.get(comments_url)).json()["threads"] == []
+        assert (await world.author.get(comments_url)).json()["threads"][0]["id"] == str(note_id)
         assert (await other.put(note_url, json=note_body)).status_code == 404
         changed = {**note_body, "content": "A revised question"}
         assert (await reviewer.put(note_url, json=changed)).status_code == 428
@@ -142,7 +144,7 @@ async def test_review_scope_notes_pictures_and_revocation(
         if kind == "repository":
             from sqlalchemy import select
 
-            from lorenzo_api.models import Edition, WritingReviewGrant, WritingReviewNote
+            from lorenzo_api.models import Edition, WritingComment, WritingReviewGrant
 
             copied_tenant = await world.owner.create_tenant("Copy without review access")
             assert (await world.owner.put(base + f"/subscribers/{copied_tenant}")).status_code in {
@@ -155,7 +157,7 @@ async def test_review_scope_notes_pictures_and_revocation(
             )
             assert copied.status_code == 201, copied.text
             async with admin_session_factory() as session:
-                for model in (WritingReviewGrant, WritingReviewNote):
+                for model in (WritingReviewGrant, WritingComment):
                     assert not list(
                         await session.scalars(select(model).where(model.tenant_id == copied_tenant))
                     )
@@ -164,11 +166,12 @@ async def test_review_scope_notes_pictures_and_revocation(
                 )
             assert target is not None
             collision = await world.owner.put(
-                f"/tenants/{copied_tenant}/writing/reviews/{target}/notes/{note_id}",
+                f"/tenants/{copied_tenant}/writing/comments/{note_id}",
                 json={"entry_id": str(target), "content": "Other library"},
             )
             assert collision.status_code == 409, collision.text
-        # Removing a subtree removes its text, pictures and notes from reviewer scope.
+        # Removing a subtree removes its text, pictures and comments from reviewer scope; those
+        # who write the work still read them on the part.
         current = (await world.author.get(base + f"/writing/entries/{edition}")).json()
         detached = await raw_client.put(
             base + f"/writing/entries/{edition}/composition",
@@ -177,8 +180,9 @@ async def test_review_scope_notes_pictures_and_revocation(
         )
         assert detached.status_code == 200
         assert (await reviewer.get(picture_url)).status_code == 404
-        assert (await reviewer.get(url)).json()["notes"] == []
-        assert len((await world.author.get(url)).json()["notes"]) == 1
+        assert (await reviewer.get(comments_url)).json()["threads"] == []
+        telling_comments = base + f"/writing/entries/{telling}/comments"
+        assert len((await world.author.get(telling_comments)).json()["threads"]) == 1
         assert (await reviewer.put(note_url, json=changed)).status_code == 404
         assert (
             await world.author.delete(url + f"/reviewers/{reviewer.user_id}")
@@ -189,17 +193,18 @@ async def test_review_scope_notes_pictures_and_revocation(
         ).status_code == 404
         assert (
             await reviewer.put(
-                url + f"/notes/{uuid.uuid4()}", json={"entry_id": edition, "content": "Late note"}
+                base + f"/writing/comments/{uuid.uuid4()}",
+                json={"entry_id": edition, "content": "Late note"},
             )
         ).status_code == 404
         assert (await other.get(url)).status_code == 200
         farewell = await other.put(
-            url + f"/notes/{uuid.uuid4()}",
+            base + f"/writing/comments/{uuid.uuid4()}",
             json={"entry_id": edition, "content": "Keep this feedback after my account is gone"},
         )
         assert farewell.status_code == 201, farewell.text
         await cleanup([], [other])
-        retained = (await world.author.get(url)).json()["notes"]
+        retained = (await world.author.get(comments_url)).json()["threads"]
         assert any(
             n["author_id"] is None and n["content"] == "Keep this feedback after my account is gone"
             for n in retained
@@ -214,13 +219,13 @@ async def test_review_scope_notes_pictures_and_revocation(
 async def test_review_tables_force_rls_and_are_not_repository_content() -> None:
     from lorenzo_api.copyable_tables import EXCLUDED_TABLES
 
-    assert {"writing_review_grant", "writing_review_note"} <= EXCLUDED_TABLES
+    assert {"writing_review_grant", "writing_comment"} <= EXCLUDED_TABLES
     async with admin_session_factory() as session:
         rows = (
             await session.execute(
                 text(
                     "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class "
-                    "WHERE relname IN ('writing_review_grant', 'writing_review_note')"
+                    "WHERE relname IN ('writing_review_grant', 'writing_comment')"
                 )
             )
         ).all()

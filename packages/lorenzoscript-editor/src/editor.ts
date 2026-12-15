@@ -2,7 +2,7 @@
 // helpers, and a live preview. Every edit itself is a pure action from ./actions.
 import { parse, render as renderScript } from '@lorenzo/lorenzoscript';
 import { ACTIONS, type Action, type ActionName, type State } from './actions';
-import { complete, completionContext } from './complete';
+import { type Completion, complete, completionContext } from './complete';
 import { findAll, replaceMatches } from './find';
 import { highlightSource } from './highlight';
 import { keyAction } from './keys';
@@ -27,8 +27,10 @@ export type EditorOptions = {
   pasteFromWord?: boolean;
   /** Ctrl/Cmd+H opens find and replace over the text (ADR 0512). Off by default. */
   findReplace?: boolean;
-  /** Names to offer after `[[`, for the words typed so far (ADR 0514). Off by default. */
-  completeNames?: (query: string) => Promise<string[]>;
+  /** Names to offer after `[[`, for the words typed so far (ADR 0514). Off by default. One with
+   * a label shows the label and writes `insert`, as a cross-reference shows a part's number and
+   * title and writes its id (ADR 0568). */
+  completeNames?: (query: string) => Promise<Completion[]>;
   /** Show the markers in a quieter colour (ADR 0516). Off by default. */
   highlight?: boolean;
 };
@@ -174,7 +176,7 @@ export function createEditor(options: EditorOptions): Editor {
   const lookup = options.completeNames;
   const list = make('ul', 'ls-complete', { role: 'listbox', 'aria-label': 'Names' });
   list.hidden = true;
-  let names: string[] = [];
+  let names: Completion[] = [];
   let choice = 0;
   let asked = 0;
   let askTimer: ReturnType<typeof setTimeout> | undefined;
@@ -194,7 +196,7 @@ export function createEditor(options: EditorOptions): Editor {
     list.replaceChildren(
       ...names.map((name, i) => {
         const item = make('li', '', { role: 'option', 'aria-selected': String(i === choice) });
-        item.textContent = name;
+        item.textContent = typeof name === 'string' ? name : name.label;
         item.addEventListener('mousedown', (e) => {
           e.preventDefault();
           pick(name);
@@ -204,8 +206,12 @@ export function createEditor(options: EditorOptions): Editor {
     );
     list.hidden = names.length === 0;
   };
-  const pick = (name: string) => {
-    const done = complete(textarea.value, textarea.selectionStart, name);
+  const pick = (name: Completion) => {
+    const done = complete(
+      textarea.value,
+      textarea.selectionStart,
+      typeof name === 'string' ? name : name.insert,
+    );
     hideList();
     if (done) apply({ text: done.text, start: done.caret, end: done.caret });
   };
@@ -220,7 +226,9 @@ export function createEditor(options: EditorOptions): Editor {
       void lookup(at.query).then((found) => {
         if (mine !== asked) return;
         const next = found.slice(0, 8);
-        if (next.join('\n') === names.join('\n') && !list.hidden) return;
+        const key = (all: Completion[]) =>
+          all.map((n) => (typeof n === 'string' ? n : `${n.label}\u0000${n.insert}`)).join('\n');
+        if (key(next) === key(names) && !list.hidden) return;
         names = next;
         choice = 0;
         showList();
@@ -236,7 +244,7 @@ export function createEditor(options: EditorOptions): Editor {
     } else if ((e.key === 'Enter' || e.key === 'Tab') && names[choice] !== undefined) {
       e.preventDefault();
       e.stopImmediatePropagation();
-      pick(names[choice] as string);
+      pick(names[choice] as Completion);
     } else if (e.key === 'Escape') hideList();
   };
   if (lookup) {

@@ -27,6 +27,7 @@ from lorenzo_api.models import (
     Edition,
     Entity,
     Information,
+    ManuscriptAlternatives,
     ManuscriptByline,
     ManuscriptContents,
     ManuscriptLook,
@@ -214,6 +215,7 @@ async def apply(
         content.manuscript_looks.clear()
         content.manuscript_bylines.clear()
         content.manuscript_slots.clear()
+        content.manuscript_alternatives.clear()
         content.edition_numbers.clear()
         # Passages are written below too, with their places and without their readers.
         content.manuscript_passages.clear()
@@ -329,6 +331,7 @@ async def apply(
             (ManuscriptLook, ManuscriptLook.entity_id),
             (ManuscriptByline, ManuscriptByline.entity_id),
             (ManuscriptSlot, ManuscriptSlot.entity_id),
+            (ManuscriptAlternatives, ManuscriptAlternatives.entity_id),
         ):
             await session.execute(
                 delete(edge_model).where(edge_model.tenant_id == tenant, column == entity_id)
@@ -629,6 +632,15 @@ async def apply(
         if structure.get("slot"):
             session.add(
                 ManuscriptSlot(entity_id=entity_id, tenant_id=tenant, slot=structure["slot"])
+            )
+        if structure.get("chosen"):
+            # Its used telling is placed in it by the same update, checked at commit (ADR 0566).
+            session.add(
+                ManuscriptAlternatives(
+                    entity_id=entity_id,
+                    tenant_id=tenant,
+                    chosen_entity_id=local(structure["chosen"]),
+                )
             )
         for position, byline in enumerate(structure.get("bylines", [])):
             session.add(

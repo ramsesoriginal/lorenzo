@@ -65,6 +65,28 @@ test('[[ offers names, and Enter writes the chosen one', async () => {
   expect(list.hidden).toBe(true);
 });
 
+test('a completion with a label shows the label and writes what it inserts', async () => {
+  document.body.innerHTML = '<textarea id="t"></textarea>';
+  const t = document.querySelector('#t') as HTMLTextAreaElement;
+  createEditor({
+    textarea: t,
+    completeNames: async (q) =>
+      q.startsWith('#')
+        ? [{ label: '14 · The archive', insert: '#0b5e2f3a-6c1d-4e8f-9a7b-2c4d6e8f0a1b' }]
+        : [],
+  });
+  t.value = 'See Chapter [[#';
+  t.setSelectionRange(15, 15);
+  t.dispatchEvent(new Event('input'));
+  await new Promise((r) => setTimeout(r, 250));
+  const list = document.querySelector('.ls-complete') as HTMLElement;
+  expect([...list.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+    '14 · The archive',
+  ]);
+  t.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(t.value).toBe('See Chapter [[#0b5e2f3a-6c1d-4e8f-9a7b-2c4d6e8f0a1b]]');
+});
+
 test('apply runs an action on the text and its selection', async () => {
   const { blockKind } = await import('../src');
   document.body.innerHTML = '<textarea id="t">A title\n\nText.</textarea>';

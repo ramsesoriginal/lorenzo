@@ -169,6 +169,27 @@ const undoToast = (page: Page, title: string | RegExp) =>
     .filter({ hasText: title })
     .getByRole('button', { name: 'Undo', exact: true });
 
+/** Select `words` in the review page's text, as a reader drags over them. */
+async function selectWords(page: Page, words: string) {
+  await page
+    .locator('article section')
+    .filter({ hasText: words })
+    .first()
+    .evaluate((section, w) => {
+      const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const at = node.textContent?.indexOf(w) ?? -1;
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + w.length);
+        document.getSelection()?.removeAllRanges();
+        document.getSelection()?.addRange(range);
+        return;
+      }
+    }, words);
+}
+
 /** The rail's row for the part named `name`, the line itself, not the parts nested in it. */
 const railRow = (page: Page, name: string) =>
   page
@@ -717,7 +738,7 @@ test('reusing a Scene keeps tellings independent and supports a viewpoint biogra
   }
 });
 
-test('an invited reviewer reads one Edition, writes private notes and loses access on revocation', async ({
+test('an invited reviewer reads one Edition, comments on its words and loses access on revocation (ADR 0567)', async ({
   browser,
 }) => {
   test.setTimeout(150000);
@@ -771,20 +792,35 @@ test('an invited reviewer reads one Edition, writes private notes and loses acce
     await expect(
       reviewPage.getByText('Assembled manuscript · 6 words', { exact: true }),
     ).toBeVisible();
-    await reviewPage
-      .getByLabel('Review note', { exact: true })
+    // The reviewer selects words and comments on them; a mark beside the block opens the thread.
+    await selectWords(reviewPage, 'the old bridge');
+    await reviewPage.getByRole('button', { name: 'Comment', exact: true }).click();
+    const card = reviewPage.locator('.comment-card');
+    await expect(card.locator('.comment-quote')).toHaveText('the old bridge');
+    await card
+      .getByRole('textbox', { name: 'Comment', exact: true })
       .fill('Could the bridge appear earlier?');
-    await reviewPage.getByRole('button', { name: 'Save note', exact: true }).click();
-    await expect(
-      reviewPage.getByText('Could the bridge appear earlier?', { exact: true }).first(),
-    ).toBeVisible();
-    await reviewPage.getByRole('button', { name: 'Edit your note', exact: true }).click();
-    await reviewPage
-      .getByLabel('Review note', { exact: true })
+    await card.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect(card).toBeHidden();
+    const mark = reviewPage.getByRole('button', { name: '1 comment on this block. Open' });
+    await mark.click();
+    await expect(card).toContainText('Could the bridge appear earlier?');
+    // Their own words, edited from the message's ⋯.
+    await card.getByRole('button', { name: 'Your message: more' }).click();
+    await reviewPage.getByRole('menuitem', { name: 'Edit' }).click();
+    await card
+      .getByRole('textbox', { name: 'Your comment', exact: true })
       .fill('Could the bridge appear in Chapter one?');
-    await reviewPage.getByRole('button', { name: 'Save note', exact: true }).click();
+    await card.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(card).toContainText('Could the bridge appear in Chapter one?');
+    await reviewPage.keyboard.press('Escape');
+    await expect(card).toBeHidden();
+    // A thread on the whole part, from the part's own Comment.
+    await reviewPage.getByRole('button', { name: 'Comment on A review copy' }).click();
+    await card.getByRole('textbox', { name: 'Comment', exact: true }).fill('A lovely start.');
+    await card.getByRole('button', { name: 'Comment', exact: true }).click();
     await expect(
-      reviewPage.getByText('Could the bridge appear in Chapter one?', { exact: true }).first(),
+      reviewPage.getByRole('button', { name: '1 comment on this part. Open' }),
     ).toBeVisible();
     await reviewPage.getByRole('button', { name: 'Export', exact: true }).focus();
     await reviewPage.getByRole('button', { name: 'Export', exact: true }).press('Enter');
@@ -811,40 +847,57 @@ test('an invited reviewer reads one Edition, writes private notes and loses acce
       path: test.info().outputPath('review-phone.png'),
       fullPage: true,
     });
-    await reviewPage
-      .getByRole('button', { name: /^Add note on /i })
-      .first()
-      .click();
-    await expect(
-      reviewPage.getByText(/Your notes are private: only you and the Authors/),
-    ).toBeVisible();
-    await expect(reviewPage.getByLabel('Note on', { exact: true })).not.toHaveValue('');
+    // On a phone a thread opens as a sheet from the bottom, in the dark too.
     await reviewPage.emulateMedia({ colorScheme: 'dark' });
     await reviewPage.reload();
-    await reviewPage
-      .getByRole('button', { name: /^Add note on /i })
-      .first()
-      .click();
-    await expect(reviewPage.getByLabel('Note on', { exact: true })).toBeVisible();
+    await reviewPage.getByRole('button', { name: '1 comment on this block. Open' }).click();
+    await expect(card).toBeVisible();
+    const sheet = await card.boundingBox();
+    expect(Math.round((sheet?.y ?? 0) + (sheet?.height ?? 0))).toBe(844);
     expect(
       (await new AxeBuilder({ page: reviewPage }).exclude('.shell-bottom').analyze()).violations,
     ).toEqual([]);
-    for (const name of ['Save note', 'Close']) {
-      const box = await reviewPage.getByRole('button', { name, exact: true }).first().boundingBox();
-      expect(box?.height ?? 0, name).toBeGreaterThanOrEqual(44);
-    }
+    await reviewPage.keyboard.press('Escape');
     await reviewPage.emulateMedia({ colorScheme: 'light' });
+    // The Author reads the reviewer's threads, and replies; the reviewer reads the reply.
     await page.reload();
+    await page.getByRole('button', { name: '1 comment on this block. Open' }).click();
+    const authorCard = page.locator('.comment-card');
+    await expect(authorCard).toContainText('Could the bridge appear in Chapter one?');
+    await authorCard.getByRole('textbox', { name: 'Reply', exact: true }).fill('Moved it up.');
+    await authorCard.getByRole('button', { name: 'Reply', exact: true }).click();
+    await expect(authorCard).toContainText('Moved it up.');
+    // The card stays open with the thread as saved, ready for another reply; Escape closes it.
+    await expect(authorCard.getByRole('textbox', { name: 'Reply', exact: true })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(authorCard).toBeHidden();
+    // A thread the Author starts is not the reviewer's to read.
+    await page.getByRole('button', { name: 'Comment on A review copy' }).click();
+    await authorCard.getByRole('textbox', { name: 'Comment', exact: true }).fill('Note to self.');
+    await authorCard.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect(page.getByRole('button', { name: '2 comments on this part. Open' })).toBeVisible();
+    await reviewPage.reload();
+    await reviewPage.getByRole('button', { name: '1 comment on this block. Open' }).click();
+    await expect(card).toContainText('Moved it up.');
+    await reviewPage.keyboard.press('Escape');
     await expect(
-      page.getByText('Could the bridge appear in Chapter one?', { exact: true }),
+      reviewPage.getByRole('button', { name: '1 comment on this part. Open' }),
     ).toBeVisible();
+    await reviewPage.getByRole('button', { name: 'Comments', exact: true }).click();
+    await expect(reviewPage.getByRole('dialog', { name: 'Comments' })).not.toContainText(
+      'Note to self.',
+    );
+    await reviewPage
+      .getByRole('dialog', { name: 'Comments' })
+      .getByRole('button', { name: 'Close' })
+      .click();
     await page.getByText('Reviewers', { exact: true }).click();
     await page.getByRole('button', { name: 'Revoke review access', exact: true }).click();
     // An already-open review is cleared by its next periodic authorization check.
     await expect(reviewPage.locator('article')).toHaveCount(0, { timeout: 40000 });
     await expect(reviewPage.getByRole('alert')).toBeVisible();
     await expect(reviewPage.getByRole('alert')).toContainText('no longer open to you');
-    await expect(reviewPage.getByLabel('Review note', { exact: true })).toHaveCount(0);
+    await expect(reviewPage.locator('.comment-mark')).toHaveCount(0);
     await expect(reviewPage.getByText('Word count', { exact: true })).toHaveCount(0);
     await reviewPage.reload();
     await expect(reviewPage.getByRole('alert')).toBeVisible();
@@ -5609,34 +5662,6 @@ test('the source shows its markers quietly, in the same place as the text', asyn
   }
 });
 
-test('on a phone the reviewer writes a note in a sheet', async ({ browser }) => {
-  test.setTimeout(150000);
-  const { page, context, tenant } = await world(browser);
-  try {
-    await page.goto(`/?tenant=${tenant.id}`);
-    await startAs(page, 'book', 'Sheet book');
-    await expect(page.getByRole('heading', { name: 'Sheet book' })).toBeVisible();
-    const edition = new URL(page.url()).searchParams.get('entry');
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`/?tenant=${tenant.id}&review=${edition}`);
-    const note = page.getByLabel('Review note', { exact: true });
-    await expect(note).toBeHidden();
-    await page.getByRole('button', { name: 'Write a note', exact: true }).click();
-    await expect(note).toBeVisible();
-    const axe = await new AxeBuilder({ page }).exclude('.shell-bottom').analyze();
-    expect(axe.violations).toEqual([]);
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(note).toBeHidden();
-    await page
-      .getByRole('button', { name: /^Add note on /i })
-      .first()
-      .click();
-    await expect(note).toBeVisible();
-  } finally {
-    await context.close();
-  }
-});
-
 test('the header carries the bell with the unread count', async ({ browser }) => {
   const { owner, user, tenant, page, context } = await world(browser);
   try {
@@ -6802,6 +6827,594 @@ test('Home keeps the library or repository being written in', async ({ browser }
     await page.getByRole('link', { name: 'Home', exact: true }).first().click();
     await expect(page).toHaveURL((url) => url.searchParams.get('tenant') === second.id);
     await expect(page.getByRole('list', { name: 'Your works' })).toContainText('One page book');
+  } finally {
+    await context.close();
+  }
+});
+
+test('a Scene gets alternatives: one shown at a time, switched without choosing, and one used (ADR 0566)', async ({
+  browser,
+}) => {
+  test.setTimeout(180000);
+  const { page, context, tenant, api } = await world(browser);
+  try {
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'scene', 'Monologue');
+    await page
+      .getByRole('textbox', { name: 'Manuscript', exact: true })
+      .fill('Spare them, please.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'book', 'The villain');
+    await addChapter(page, 'Act one');
+    await placeHere(page, 'scene', 'Monologue');
+    const scene = (name: string) => page.getByRole('textbox', { name: `Scene “${name}”` });
+    await expect(scene('Monologue')).toHaveValue('Spare them, please.', { timeout: 20000 });
+    // Nothing of alternatives shows on a page without one.
+    await expect(page.locator('.slot-counter')).toHaveCount(0);
+
+    // Its grip's menu adds one: shown in its place, the caret in it, the first still used.
+    await page.getByRole('button', { name: 'Scene “Monologue”: move or more' }).click();
+    await page.getByRole('menuitem', { name: 'Add an alternative' }).click();
+    const counter = page.locator('.slot-counter');
+    await expect(counter.locator('.slot-where')).toHaveText('2 of 2', { timeout: 20000 });
+    await expect(counter.getByText('Not used', { exact: true })).toBeVisible();
+    await expect(scene('Alternative 2')).toBeFocused({ timeout: 15000 });
+    await page.keyboard.type('You were always going to lose.');
+    await expect(scene('Monologue')).toHaveCount(0);
+
+    // Ctrl+[ shows the other, to edit there: it doesn't choose it.
+    await page.keyboard.press('Control+BracketLeft');
+    await expect(counter.locator('.slot-where')).toHaveText('1 of 2');
+    await expect(counter.getByText('Used', { exact: true })).toBeVisible();
+    await expect(scene('Monologue')).toHaveValue('Spare them, please.');
+    await expect(scene('Monologue')).toBeFocused();
+    // ›, and the palette, switch too; the second's words were saved on the way.
+    await page.getByRole('button', { name: /^Show the next alternative/ }).click();
+    await expect(scene('Alternative 2')).toHaveValue('You were always going to lose.');
+
+    // The rail lists the slot, its alternatives under it, and which one isn't used.
+    await expect(page.locator('.rail-issue')).toHaveText(['2 alternatives', 'Not used'], {
+      timeout: 20000,
+    });
+
+    // Use this one chooses it, said with Undo; the counter says it's used.
+    await page.getByRole('button', { name: 'Use this one: readers get “Alternative 2”' }).click();
+    await expect(counter.getByText('Used', { exact: true })).toBeVisible();
+    const told = async () => {
+      const slot = (
+        await ok(
+          api.GET('/tenants/{tenant_id}/writing/entries/{id}', {
+            params: {
+              path: {
+                tenant_id: tenant.id,
+                id: new URL(page.url()).searchParams.get('entry') as string,
+              },
+            },
+          }),
+        )
+      ).elements.find((element) => element.kind === 'alternatives');
+      return slot?.alternatives.indexOf(slot.chosen_id ?? '');
+    };
+    await expect.poll(told, { timeout: 15000 }).toBe(1);
+    await expect(page.locator('.rail-issue')).toHaveText(['2 alternatives', 'Not used'], {
+      timeout: 20000,
+    });
+    await undoToast(page, 'Readers now get “Alternative 2”').click();
+    await expect.poll(told, { timeout: 15000 }).toBe(0);
+    await expect(counter.getByText('Not used', { exact: true })).toBeVisible({ timeout: 15000 });
+
+    // The page remembers which one it showed.
+    await page.reload();
+    await expect(counter.locator('.slot-where')).toHaveText('2 of 2', { timeout: 20000 });
+    await expect(scene('Alternative 2')).toHaveValue('You were always going to lose.');
+
+    // The palette adds one to the Scene the caret was last in.
+    await scene('Alternative 2').click();
+    await page.locator('[data-page-title]').click();
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.getByRole('dialog').getByRole('combobox').fill('Add an alternative');
+    await page
+      .getByRole('dialog')
+      .getByRole('option', { name: /Add an alternative/ })
+      .click();
+    await expect(counter.locator('.slot-where')).toHaveText('3 of 3', { timeout: 20000 });
+    await expect(scene('Alternative 3')).toBeFocused({ timeout: 15000 });
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
+  } finally {
+    await context.close();
+  }
+});
+
+/** Share “title”, from the head: the table's one player reads it too. */
+async function shareWithPlayer(page: Page, title: string) {
+  await page.getByRole('button', { name: /Share$/ }).click();
+  const dialog = page.getByRole('dialog', { name: `Share “${title}”` });
+  await dialog.getByRole('radio', { name: /Some people/ }).check();
+  await dialog.getByRole('checkbox', { name: /Player$/ }).check();
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(dialog).toBeHidden({ timeout: 30000 });
+}
+
+test('an alternative is removed or kept alone, and a player reads only the one used (ADR 0566)', async ({
+  browser,
+}) => {
+  test.setTimeout(240000);
+  const { owner, user, page, context, tenant, api } = await world(browser, { start: false });
+  try {
+    const { reader, subject } = await tableWith(owner, tenant.id, user.id);
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'scene', 'Monologue');
+    await page
+      .getByRole('textbox', { name: 'Manuscript', exact: true })
+      .fill('Spare them, please.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await shareWithPlayer(page, 'Monologue');
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'book', 'The villain');
+    await addChapter(page, 'Act one');
+    await placeHere(page, 'scene', 'Monologue');
+    const scene = (name: string) => page.getByRole('textbox', { name: `Scene “${name}”` });
+    await expect(scene('Monologue')).toHaveValue('Spare them, please.', { timeout: 20000 });
+    const entry = new URL(page.url()).searchParams.get('entry') as string;
+    const slotNow = async (client: Client = api) =>
+      (
+        await ok(
+          client.GET('/tenants/{tenant_id}/writing/entries/{id}', {
+            params: { path: { tenant_id: tenant.id, id: entry } },
+          }),
+        )
+      ).elements.find((element) => element.kind === 'alternatives');
+
+    // Two more: one to keep, and one to remove.
+    const counter = page.locator('.slot-counter');
+    await page.getByRole('button', { name: 'Scene “Monologue”: move or more' }).click();
+    await page.getByRole('menuitem', { name: 'Add an alternative' }).click();
+    await expect(scene('Alternative 2')).toBeFocused({ timeout: 15000 });
+    await page.keyboard.type('You were always going to lose.');
+    await page.getByRole('button', { name: 'Alternatives: more' }).click();
+    await page.getByRole('menuitem', { name: 'Add an alternative' }).click();
+    await expect(counter.locator('.slot-where')).toHaveText('3 of 3', { timeout: 20000 });
+    await expect(scene('Alternative 3')).toBeFocused({ timeout: 15000 });
+    await page.keyboard.type('Run while you can.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved', {
+      timeout: 15000,
+    });
+
+    // The used one can't be removed: its menu doesn't offer it.
+    await page.keyboard.press('Control+BracketRight');
+    await expect(counter.locator('.slot-where')).toHaveText('1 of 3');
+    await page.getByRole('button', { name: 'Alternatives: more' }).click();
+    await expect(page.getByRole('menuitem', { name: /^Remove this alternative/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // Removing one asks first, naming who still reads its Scene; its Scene stays.
+    await page.keyboard.press('Control+BracketLeft');
+    await expect(counter.locator('.slot-where')).toHaveText('3 of 3');
+    await page.getByRole('button', { name: 'Alternatives: more' }).click();
+    await page.getByRole('menuitem', { name: /^Remove this alternative/ }).click();
+    const ask = page.getByRole('dialog', { name: 'Remove “Alternative 3”?' });
+    await expect(ask).toContainText('Who reads the Scene:');
+    await ask.getByRole('button', { name: 'Remove this alternative', exact: true }).click();
+    await expect(counter.locator('.slot-where')).toHaveText('1 of 2', { timeout: 20000 });
+    await expect(scene('Alternative 3')).toHaveCount(0);
+    await expect.poll(async () => (await slotNow())?.alternatives.length).toBe(2);
+    // Undo puts it back where it was.
+    await undoToast(page, 'Removed “Alternative 3” from the alternatives').click();
+    await expect
+      .poll(async () => (await slotNow())?.alternatives.length, { timeout: 15000 })
+      .toBe(3);
+    await expect(counter.locator('.slot-where')).toHaveText('3 of 3', { timeout: 20000 });
+    await expect(scene('Alternative 3')).toHaveValue('Run while you can.');
+
+    // Alternative 2 is used; the player reads it and nothing of the others.
+    await page.keyboard.press('Control+BracketLeft');
+    await counter.getByRole('button', { name: /^Use this one/ }).click();
+    await expect
+      .poll(async () => {
+        const slot = await slotNow();
+        return slot?.alternatives.indexOf(slot.chosen_id ?? '');
+      })
+      .toBe(1);
+    // The work is shared once written, and the Scene it now uses on its own page, as any Scene's
+    // text is its own (ADR 0552).
+    await shareWithPlayer(page, 'The villain');
+    const used = await ok(
+      api.GET('/tenants/{tenant_id}/writing/entries/{id}', {
+        params: { path: { tenant_id: tenant.id, id: (await slotNow())?.chosen_id as string } },
+      }),
+    );
+    await page.goto(`/?tenant=${tenant.id}&entry=${used.scene_id}`);
+    await shareWithPlayer(page, 'Alternative 2');
+    await page.goto(`/?tenant=${tenant.id}&entry=${entry}`);
+    await expect(counter.locator('.slot-where')).toHaveText('2 of 3', { timeout: 20000 });
+    const theirs = await browser.newContext({
+      storageState: {
+        cookies: [],
+        origins: [
+          {
+            origin: SITE_URL,
+            localStorage: [{ name: REFRESH_TOKEN_KEY, value: await refreshTokenFor(subject) }],
+          },
+        ],
+      },
+    });
+    try {
+      // What the API gives them: the used one, as an ordinary Scene.
+      const seen = await reaches(reader, tenant.id, entry);
+      const words = seen.texts.map((t) => t.content).join(' ');
+      expect(words).toContain('You were always going to lose.');
+      expect(words).not.toContain('Spare them');
+      expect(words).not.toContain('Run while you can');
+      expect(seen.exported).not.toContain('Spare them');
+      expect(seen.exported).not.toContain('Run while you can');
+      const theirSlot = await slotNow(reader);
+      expect(theirSlot?.alternatives).toHaveLength(1);
+
+      const reading = await theirs.newPage();
+      await reading.goto(`/?tenant=${tenant.id}&entry=${entry}&view=read`);
+      const article = reading.locator('article');
+      await expect(article).toContainText('You were always going to lose.', { timeout: 20000 });
+      await expect(article).not.toContainText('Spare them');
+      await expect(article).not.toContainText('Run while you can');
+      await expect(article).not.toContainText(/alternative/i);
+      await expect(reading.locator('.slot-counter, .work-slot')).toHaveCount(0);
+      // Its count is of the words they read, and the rail marks nothing.
+      await expect(reading.getByRole('treeitem', { name: /, 6 words$/ }).first()).toBeVisible();
+      await expect(reading.locator('.rail-issue')).toHaveCount(0);
+      await expect(reading.getByRole('treeitem', { name: /alternative|not used/i })).toHaveCount(0);
+      // Print prints Read: the same.
+      await reading.emulateMedia({ media: 'print' });
+      await expect(article).toContainText('You were always going to lose.');
+      await expect(article).not.toContainText('Spare them');
+    } finally {
+      await theirs.close();
+    }
+
+    // Keep only this one: the slot goes, the one shown in its place, used; Undo brings it back.
+    await expect(counter.locator('.slot-where')).toHaveText('2 of 3');
+    await page.getByRole('button', { name: 'Alternatives: more' }).click();
+    await page.getByRole('menuitem', { name: 'Keep only this one' }).click();
+    await expect(counter).toHaveCount(0, { timeout: 20000 });
+    await expect(scene('Alternative 2')).toHaveValue('You were always going to lose.');
+    await expect.poll(async () => await slotNow()).toBeUndefined();
+    await undoToast(page, 'Kept only “Alternative 2”').click();
+    await expect
+      .poll(async () => (await slotNow())?.alternatives.length, { timeout: 15000 })
+      .toBe(3);
+    await expect(counter.locator('.slot-where')).toHaveText('2 of 3', { timeout: 20000 });
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
+  } finally {
+    await context.close();
+  }
+});
+
+test('Read as a player shows their copy, with gaps where theirs has less, as their own sign-in reads it (ADR 0569)', async ({
+  browser,
+}) => {
+  test.setTimeout(180000);
+  const { owner, user, page, context, tenant } = await world(browser, { start: false });
+  try {
+    const { subject } = await tableWith(owner, tenant.id, user.id);
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'chapter', 'Letters home');
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill('Everyone reads this.\n\nOnly the GMs know.\n\nAnd this, again.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await text.focus();
+    await text.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(25, 30));
+    await page.keyboard.press('Control+Alt+KeyV');
+    const who = page.getByRole('dialog', { name: 'Who can see this passage' });
+    await who.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Passage with readers of its own' })).toBeVisible(
+      { timeout: 15000 },
+    );
+    const readAs = page.getByRole('button', { name: /^Reading as / });
+    // Read as is Read's: not in Write, and not before the work has readers beyond GMs and Authors.
+    await expect(readAs).toBeHidden();
+    await page.getByRole('button', { name: 'Read', exact: true }).click();
+    await expect(page.locator('article')).toContainText('Only the GMs know.');
+    await expect(readAs).toBeHidden();
+    await page.getByRole('button', { name: 'Write', exact: true }).click();
+    await page.getByRole('button', { name: /Share$/ }).click();
+    const share = page.getByRole('dialog', { name: 'Share “Letters home”' });
+    await share.getByRole('radio', { name: /Some people/ }).check();
+    await share.getByRole('checkbox', { name: /Player$/ }).check();
+    await share.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(share).toBeHidden();
+
+    await page.getByRole('button', { name: 'Read', exact: true }).click();
+    await expect(readAs).toHaveAccessibleName('Reading as you');
+    await readAs.click();
+    const menu = page.getByRole('menu', { name: 'Reading as' });
+    await expect(
+      menu.getByRole('menuitemradio', { name: 'You, the author: every passage' }),
+    ).toHaveAttribute('aria-checked', 'true');
+    const player = menu.getByRole('menuitemradio').nth(1);
+    const name = (await player.textContent())?.trim() ?? '';
+    expect(name).not.toBe('');
+    await player.click();
+    await expect(readAs).toHaveAccessibleName(`Reading as ${name}`);
+    await expect(readAs).toBeFocused();
+
+    // What the player's copy holds, and a quiet line where the writer's has more.
+    const article = page.locator('article');
+    await expect(article).not.toContainText('Only the GMs know.');
+    await expect(article.locator('.read-gap')).toHaveText([`Not in ${name}’s copy`]);
+    await expect(page.getByText(`6 words as ${name} reads it`)).toBeVisible();
+    const mine = (await article.locator('section').allInnerTexts()).map((t) => t.trim());
+    expect(mine).toEqual(['Everyone reads this.', 'And this, again.']);
+    // In Focus a chip says whose copy it is; the gap isn't printed.
+    await more(page, 'Focus');
+    const chip = page.locator('.work-readas-chip');
+    await expect(chip).toBeVisible();
+    await expect(chip).toHaveText(`Reading as ${name}`);
+    await page.getByRole('button', { name: 'Leave focus', exact: true }).click();
+    await expect(chip).toBeHidden();
+    await page.emulateMedia({ media: 'print' });
+    await expect(article.locator('.read-gap')).toBeHidden();
+    await page.emulateMedia({ media: 'screen' });
+    const audit = await new AxeBuilder({ page }).include('.work').analyze();
+    expect(audit.violations).toEqual([]);
+
+    // The player's own sign-in reads the same.
+    const entry = new URL(page.url()).searchParams.get('entry') as string;
+    const theirs = await browser.newContext({
+      storageState: {
+        cookies: [],
+        origins: [
+          {
+            origin: SITE_URL,
+            localStorage: [{ name: REFRESH_TOKEN_KEY, value: await refreshTokenFor(subject) }],
+          },
+        ],
+      },
+    });
+    try {
+      const reading = await theirs.newPage();
+      await reading.goto(`/?tenant=${tenant.id}&entry=${entry}&view=read`);
+      const own = reading.locator('article');
+      await expect(own).toContainText('Everyone reads this.', { timeout: 15000 });
+      expect((await own.locator('section').allInnerTexts()).map((t) => t.trim())).toEqual(mine);
+      await expect(reading.getByRole('button', { name: /^Reading as / })).toBeHidden();
+    } finally {
+      await theirs.close();
+    }
+
+    // Write ends it: Read reads as you again.
+    await page.getByRole('button', { name: 'Write', exact: true }).click();
+    await page.getByRole('button', { name: 'Read', exact: true }).click();
+    await expect(readAs).toHaveAccessibleName('Reading as you');
+    await expect(article).toContainText('Only the GMs know.');
+    await expect(article.locator('.read-gap')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a comment on selected words gets a mark in the margin, a reply, and is resolved and reopened (ADR 0567)', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { page, context } = await world(browser);
+  try {
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill('The ferryman waits by the water.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    const select = (from: number, to: number) =>
+      text.evaluate(
+        (el: HTMLTextAreaElement, [a, z]) => {
+          el.focus();
+          el.setSelectionRange(a as number, z as number);
+          el.dispatchEvent(new Event('select', { bubbles: true }));
+        },
+        [from, to],
+      );
+
+    // Comment in the formatting bar starts a thread on the selected words.
+    await select(4, 12);
+    const bar = page.getByRole('toolbar', { name: 'Formatting' });
+    await bar.getByRole('button', { name: /^Comment/ }).click();
+    const card = page.getByRole('dialog', { name: 'Comment', exact: true });
+    await expect(card.locator('.comment-quote')).toHaveText('ferryman');
+    await card.getByRole('textbox', { name: 'Comment' }).fill('Name him here?');
+    await card.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect(card).toHaveCount(0);
+    const mark = page.locator('.comment-mark');
+    await expect(mark).toHaveAccessibleName('1 comment on this block. Open');
+
+    // The mark opens the thread; a reply joins it.
+    await mark.click();
+    await expect(card).toContainText('Name him here?');
+    await card.getByRole('textbox', { name: 'Reply' }).fill('Yes, in the first line.');
+    await card.getByRole('button', { name: 'Reply', exact: true }).click();
+    // The card stays open, with the reply in it.
+    await expect(card.locator('.comment-message')).toHaveCount(2);
+    await expect(card).toContainText('Yes, in the first line.');
+    await expect(mark).toHaveAccessibleName('1 comment on this block. Open');
+
+    // One's own message is changed from its ⋯.
+    await card.getByRole('button', { name: 'Your message: more' }).last().click();
+    await page.getByRole('menuitem', { name: 'Edit' }).click();
+    await card.getByRole('textbox', { name: 'Your comment' }).fill('Yes, in the opening line.');
+    await card.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(card).toContainText('Yes, in the opening line.');
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+
+    // Resolved, it leaves the margin; Comments in ⋯ still lists it, and Reopen brings it back.
+    await mark.click();
+    await card.getByRole('button', { name: 'Resolve', exact: true }).click();
+    await expect(mark).toHaveCount(0);
+    await more(page, 'Comments…');
+    const list = page.getByRole('dialog', { name: 'Comments' });
+    await expect(list).toContainText('“ferryman”');
+    await expect(list.getByRole('heading', { name: 'Resolved' })).toBeVisible();
+    await expect(list).toContainText('2 messages');
+    await list.getByRole('button', { name: /ferryman/ }).click();
+    const resolved = page.getByRole('dialog', { name: 'Comment, resolved' });
+    await resolved.getByRole('button', { name: 'Reopen', exact: true }).click();
+    await expect(mark).toHaveAccessibleName('1 comment on this block. Open');
+
+    // The block menu comments on the whole block, and Ctrl+Alt+M on the words selected.
+    await page.getByRole('button', { name: 'Block options' }).first().click();
+    await page.getByRole('menuitem', { name: /^Comment/ }).click();
+    await expect(card.locator('.comment-quote')).toHaveCount(0);
+    await card.getByRole('textbox', { name: 'Comment' }).fill('The whole line is slow.');
+    await card.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect(mark).toHaveAccessibleName('2 comments on this block. Open');
+    await expect(mark).toHaveText('2');
+    await select(26, 31);
+    await page.keyboard.press('Control+Alt+KeyM');
+    await expect(card.locator('.comment-quote')).toHaveText('water');
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+
+    // A comment on the whole part has no mark, and Comments lists it with the others.
+    await more(page, 'Comment on this part');
+    await expect(card).toContainText('On the whole part');
+    await card.getByRole('textbox', { name: 'Comment' }).fill('Too short for a chapter?');
+    await card.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect(card).toHaveCount(0);
+    await more(page, 'Comments…');
+    await expect(list.locator('.comments-thread')).toHaveCount(3);
+    await list.getByRole('button', { name: 'Close' }).click();
+
+    // Two threads on one block: the mark offers each.
+    await mark.click();
+    await expect(page.getByRole('menuitem')).toHaveCount(2);
+    await page.getByRole('menuitem', { name: 'The whole line is slow.' }).click();
+    await expect(card).toContainText('The whole line is slow.');
+    expect((await new AxeBuilder({ page }).include('.comment-card').analyze()).violations).toEqual(
+      [],
+    );
+    await page.keyboard.press('Escape');
+
+    // On a phone the card is a sheet at the bottom.
+    await page.setViewportSize({ width: 430, height: 900 });
+    await mark.click();
+    await page.getByRole('menuitem', { name: 'The whole line is slow.' }).click();
+    const sheet = await card.boundingBox();
+    expect(Math.round((sheet?.y ?? 0) + (sheet?.height ?? 0))).toBe(900);
+    expect(sheet?.width).toBe(430);
+    await page.keyboard.press('Escape');
+
+    // Read shows none of them.
+    await page.getByRole('button', { name: 'Read', exact: true }).click();
+    await expect(page.locator('article')).toContainText('The ferryman waits by the water.');
+    await expect(page.locator('.comment-mark')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a cross-reference names a part by its number: offered after [[#, linked from the palette, ?? where the work has no such part (ADR 0568)', async ({
+  browser,
+}) => {
+  test.setTimeout(180000);
+  const { page, context, tenant, api } = await world(browser);
+  try {
+    const text = await bookWith(page, tenant.id, ['The ford', 'The return']);
+    // The book's Chapters numbered, as a work made on Home is.
+    const here = await ok(
+      api.GET('/tenants/{tenant_id}/writing/entries/{id}', {
+        params: {
+          path: {
+            tenant_id: tenant.id,
+            id: new URL(page.url()).searchParams.get('entry') as string,
+          },
+        },
+      }),
+    );
+    const edition = here.parent_id as string;
+    const numbering = await ok(
+      api.GET('/tenants/{tenant_id}/writing/entries/{id}/numbering', {
+        params: { path: { tenant_id: tenant.id, id: edition } },
+      }),
+    );
+    await ok(
+      api.PUT('/tenants/{tenant_id}/writing/entries/{id}/numbering', {
+        params: {
+          path: { tenant_id: tenant.id, id: edition },
+          header: { 'if-match': numbering.version },
+        },
+        body: { ...numbering.settings, enabled: true },
+      }),
+    );
+    await page.reload();
+    await expect(text).toHaveValue('The return words here.', { timeout: 20000 });
+    // After [[#, the parts of the work, by number and title; the chosen one is written by its id.
+    await text.fill('See Chapter ');
+    await text.press('End');
+    await text.pressSequentially('[[#ford');
+    await expect(page.getByRole('listbox', { name: 'Names' })).toBeVisible();
+    await page.getByRole('option', { name: '1 · The ford' }).click();
+    await expect(text).toHaveValue(/^See Chapter \[\[#[0-9a-f-]{36}\]\]$/);
+    const ford = /#([0-9a-f-]{36})/.exec(await text.inputValue())?.[1] as string;
+    // "Link to a part…" links the words selected, from the palette.
+    await text.fill(`See Chapter [[#${ford}]], or go back by the crossing.`);
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await text.evaluate((area: HTMLTextAreaElement) => {
+      const at = area.value.indexOf('the crossing');
+      area.focus();
+      area.setSelectionRange(at, at + 'the crossing'.length);
+    });
+    // In the text, Ctrl+K is the editor's own link; the palette's is the page's.
+    await page.locator('[data-page-title]').click();
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.getByRole('dialog').getByRole('combobox').fill('Link to a part');
+    await page
+      .getByRole('dialog')
+      .getByRole('option', { name: /Link to a part/ })
+      .click();
+    const linker = page.getByRole('dialog', { name: 'Link “the crossing” to a part' });
+    await linker.getByRole('button', { name: '1 · The ford' }).click();
+    await expect(linker).toBeHidden();
+    await expect(text).toHaveValue(
+      `See Chapter [[#${ford}]], or go back by [[#${ford}|the crossing]].`,
+    );
+
+    // One the work doesn't have reads ?? as print shows it.
+    const gone = randomUUID();
+    await text.fill(
+      `See Chapter [[#${ford}]], or go back by [[#${ford}|the crossing]]. Not [[#${gone}]].`,
+    );
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    // Formatted while typing, out of the paragraph being written, it reads as the number the work
+    // prints; one the work doesn't have is marked, and says so.
+    await more(page, 'Show the source');
+    await page.locator('[data-page-title]').click();
+    const work = page.locator('.ls-semilive');
+    const live = work.locator('a.ls-part', { hasText: /^1$/ });
+    await expect(live).toBeVisible();
+    await expect(live).toHaveAttribute('title', '1 The ford');
+    const missing = work.locator('a.ls-part[href="#part-missing"]');
+    await expect(missing).toHaveText('??');
+    await expect(missing).toHaveAttribute('title', 'This part isn’t in this work');
+
+    // A number follows the outline: with the ford moved down, it is 2.
+    await rowMenu(page, 'The ford', 'Move down');
+    await expect(work.locator('a.ls-part', { hasText: /^2$/ })).toBeVisible({ timeout: 20000 });
+    await rowMenu(page, 'The ford', 'Move up');
+    await expect(live).toBeVisible({ timeout: 20000 });
+
+    // Read: the number, linked, and ?? unmarked; the link opens the part, in Read.
+    await page.getByRole('button', { name: 'Read', exact: true }).click();
+    const read = page.locator('.work-body article.ls-content');
+    await expect(read).toContainText('See Chapter 1, or go back by the crossing. Not ??.');
+    await expect(read.locator('a.ls-part')).toHaveCount(2);
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
+    await read.getByRole('link', { name: '1', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`entry=${ford}`));
+    await expect(page.locator('.work-body article.ls-content')).toContainText(
+      'The ford words here.',
+    );
   } finally {
     await context.close();
   }

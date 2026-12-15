@@ -52,3 +52,21 @@ it('counts the passages with readers of their own that a part holds', () => {
   const rows = railRows([ferry, item('salt', 'ferry', 'Plain.')], count);
   expect(rows.map((row) => row.passages)).toEqual([1, undefined]);
 });
+
+it('counts only the alternative a slot uses in the parts above it', () => {
+  const rows = railRows(
+    [
+      item('edition', null, 'Before.'),
+      item('slot', 'edition'),
+      item('pleading', 'slot', 'Spare them, please.'),
+      { ...item('gloating', 'slot', 'You were always going to lose.'), unused: true },
+    ],
+    count,
+  );
+  expect(rows.map((row) => [row.id, row.own, row.words, row.unused])).toEqual([
+    ['edition', 1, 1 + 3, undefined],
+    ['slot', 0, 3, undefined],
+    ['pleading', 3, 3, undefined],
+    ['gloating', 6, 6, true],
+  ]);
+});

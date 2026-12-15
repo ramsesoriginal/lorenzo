@@ -218,6 +218,16 @@ export const STORAGE_KEYS: StorageEntry[] = [
     files: ['apps/writing/src/lib/shelf-list.ts'],
   },
   {
+    key: 'lorenzo:writing:alternative:*',
+    store: 'localStorage',
+    purpose: bi(
+      'Merkt sich für jede Stelle mit Alternativen in Lorenzo Writing, welche Alternative Sie zuletzt angezeigt haben, getrennt für jede Bibliothek. Enthält keinen Text.',
+      'Remembers, for each place with alternatives in Lorenzo Writing, which alternative you showed last, separately for each library. Contains no text.',
+    ),
+    lasts: bi('Bis Sie die Browserdaten löschen', 'Until you clear your browser data'),
+    files: ['apps/writing/src/lib/alternatives-pure.ts'],
+  },
+  {
     key: 'lorenzo:writing:split',
     store: 'sessionStorage',
     purpose: bi(

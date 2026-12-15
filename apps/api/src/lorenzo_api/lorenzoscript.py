@@ -18,7 +18,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable, Iterator
+import uuid
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -74,6 +75,8 @@ _WIKILINK = re.compile(r"\[\[([^\[\]|\n]+)(?:\|([^\[\]\n]+))?\]\]")
 _HINT = re.compile(r"[a-z_]+")
 _SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 _HINTED = re.compile(rf"([a-z_]+)/({_DOT}+)")
+# `[[#id]]`: a cross-reference to a part, when the id is in its canonical form (ADR 0568).
+_PART_ID = re.compile(r"#([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
 _DIRECTIVE_NAME = re.compile(r"\{\{([A-Za-z]+)[ \t]")
 _ISO_DATE = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})")
 _UNESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
@@ -329,9 +332,14 @@ def _footnote_ref(src: str, i: int) -> Token:
 
 
 def _wikilink(src: str, i: int) -> Token:
-    """`[[Name]]` links to the name's slug. No slug, no link."""
+    """`[[Name]]` links to the name's slug. No slug, no link. `[[#id]]` names a part by its id,
+    and shows the writer's words after `|` or, without them, what the resolver says."""
     m = _WIKILINK.match(src, i)
     target = _trim(m[1]) if m else ""
+    if m and (part := _PART_ID.fullmatch(target)):
+        words = _trim(m[2]) if m[2] is not None else ""
+        children = [_text(words)] if words else []
+        return _nest({"type": "link", "part": part[1], "children": children}), len(m[0])
     hinted = _HINTED.fullmatch(target)
     name = hinted[2] if hinted else target
     slug = slugify(name)
@@ -1004,7 +1012,8 @@ def _all_blocks(doc: Node) -> Iterator[Node]:
 
 
 def references(source: str) -> list[dict[str, str]]:
-    """Every entity link, entity image, date, and calendar expression in `source`,
+    """Every entity link, entity image, cross-reference to a part, date, and calendar expression
+    in `source`,
     footnotes included, once each, in order of first use - references.ts's output."""
     found: dict[tuple[str, ...], dict[str, str]] = {}
 
@@ -1013,7 +1022,9 @@ def references(source: str) -> list[dict[str, str]]:
 
     def visit(nodes: list[Node]) -> None:
         for n in nodes:
-            if n["type"] in ("link", "image") and "ref" in n:
+            if n["type"] == "link" and "part" in n:
+                add({"kind": "part", "id": n["part"]})
+            elif n["type"] in ("link", "image") and "ref" in n:
                 kind = "entity" if n["type"] == "link" else "image"
                 add({"kind": kind, "hint": n["ref"]["hint"], "slug": n["ref"]["slug"]})
             elif n["type"] == "date":
@@ -1030,3 +1041,42 @@ def references(source: str) -> list[dict[str, str]]:
             for cell in [*block["head"], *(c for row in block["rows"] for c in row)]:
                 visit(cell)
     return list(found.values())
+
+
+_PART_REFERENCE = re.compile(
+    r"\[\[([ \t]*)#([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=[ \t]*[|\]])"
+)
+
+
+def rename_parts(source: str, ids: Mapping[uuid.UUID, uuid.UUID]) -> str:
+    """`source` with each cross-reference to a part in `ids` naming that part's new id instead
+    (ADR 0568): what an import or a copy that gives parts new ids does to their texts. A text
+    that names none of them, as most don't, comes back as it was, unparsed beyond a glance."""
+    if "[[" not in source or "#" not in source:
+        return source
+    named = {ref["id"] for ref in references(source) if ref["kind"] == "part"}
+    renamed = {str(old): str(new) for old, new in ids.items() if str(old) in named and old != new}
+    if not renamed:
+        return source
+    # The same id can also stand where it is not a cross-reference (in code, in a link's words):
+    # each place is renamed only if the parser reads a cross-reference there, which is checked by
+    # putting an id found nowhere else in that one place.
+    probe = next(
+        str(uuid.UUID(int=n, version=4))
+        for n in range(1, 1000)
+        if str(uuid.UUID(int=n, version=4)) not in source
+    )
+    out: list[str] = []
+    at = 0
+    for match in _PART_REFERENCE.finditer(source):
+        new = renamed.get(match[2])
+        if new is None:
+            continue
+        trial = source[: match.start(2)] + probe + source[match.end(2) :]
+        if not any(r["kind"] == "part" and r["id"] == probe for r in references(trial)):
+            continue
+        out.append(source[at : match.start(2)])
+        out.append(new)
+        at = match.end(2)
+    out.append(source[at:])
+    return "".join(out)
