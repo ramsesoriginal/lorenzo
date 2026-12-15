@@ -188,7 +188,7 @@ describe("inventoryCommand", () => {
     expect(call.embeds[0].data.fields?.[0]?.value).not.toContain("Sword");
   });
 
-  it("gives a specific message when the backend contract 404s (not yet shipped)", async () => {
+  it("gives a specific message when the backend contract 404s (an older API)", async () => {
     getValidAccessToken.mockResolvedValue("token-123");
     getControlledCharacters.mockRejectedValue(new LorenzoApiError("nope", 404, "not-found"));
 

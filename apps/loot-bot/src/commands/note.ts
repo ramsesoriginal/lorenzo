@@ -19,9 +19,9 @@ type Visibility = "public" | "private" | "gm-private" | "group";
  *   author sees their own private write for free" default, so this
  *   explicit second call is required every time. Needs a `/set-current`
  *   character to target; rejected up front, before creating anything, if
- *   there isn't one - `apps/api` has no way to delete an `Information` row
- *   once created, so this can't be undone if the knower grant is what's
- *   missing.
+ *   there isn't one - the bot has no call to delete an `Information` row
+ *   once created, so a note whose knower grant is what's missing would be
+ *   left behind.
  * - `gm-private`: `is_public: false`, no knowers added at all - relies on
  *   ADR 0035's GM-reachability bypass in `information_visibility.py`,
  *   confirmed for real against `main`, not just the ADR doc.
@@ -30,8 +30,7 @@ type Visibility = "public" | "private" | "gm-private" | "group";
  *   generic over "any knower entity" (ADR 0045's read-only groups API is
  *   what makes offering a group to pick from possible at all; previously
  *   deferred for lack of any way to list them). Needs the `group` option
- *   given; rejected up front for the same "can't undo a missing knower
- *   grant" reason `private` already is.
+ *   given; rejected up front for the same reason `private` already is.
  */
 export const noteCommand: Command = {
   definition: new SlashCommandBuilder()
