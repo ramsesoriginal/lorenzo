@@ -1,5 +1,7 @@
 # 0397 - Reviewed Scene periods from manuscript prose
 
+Status: accepted and built, a slice of RFC 0047.
+
 RFC 0047 W8f builds on ADR 0309, 0327, 0342 and 0395.
 
 ## Decision

@@ -1,5 +1,7 @@
 # 0436 - Repository text updates for Chapters with subchapters
 
+Status: accepted and built, a slice of RFC 0047.
+
 RFC 0047 W9e extends ADRs 0430/0435 without applying structural changes.
 
 ## Decision

@@ -1,5 +1,7 @@
 # 0393 - Personal writing timer
 
+Status: accepted and built, a slice of RFC 0047.
+
 RFC 0047 W8b adds the optional timer agreed in ADR 0327, following personal length goals.
 
 ## Decision

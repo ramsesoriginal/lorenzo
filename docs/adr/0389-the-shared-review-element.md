@@ -1,6 +1,6 @@
 # 0389 - The shared review element, in `packages/repo-ui`
 
-Status: proposed, with slice S5 of [RFC 0036](../rfcs/0036-repository-tooling.md) for the maintainer's review, tracked in #984. Extracts the field block of [ADR 0203](0203-shelf-the-update-inbox.md) (the update inbox) and the values of [ADR 0254](0254-bench-status-bar-and-conflict-review.md) (Bench's conflict review) into one element. Part of the v1.0 row "Publish, subscribe, update screens"; B5 of [RFC 0039](../rfcs/0039-bench-authoring-offline-and-extensibility.md) builds on it.
+Status: accepted and built (merged 2026-11-04, PR #987; first written as proposed), slice S5 of [RFC 0036](../rfcs/0036-repository-tooling.md), tracked in #984. Extracts the field block of [ADR 0203](0203-shelf-the-update-inbox.md) (the update inbox) and the values of [ADR 0254](0254-bench-status-bar-and-conflict-review.md) (Bench's conflict review) into one element. Part of the v1.0 row "Publish, subscribe, update screens"; B5 of [RFC 0039](../rfcs/0039-bench-authoring-offline-and-extensibility.md) builds on it.
 
 ## Context
 
