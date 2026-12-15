@@ -113,8 +113,15 @@ const section = (columns: number, continuous: boolean) =>
     columns > 1 ? `<w:cols w:num="${columns}" w:space="720"/>` : ''
   }</w:sectPr>`;
 
+/** The name of the bookmark on a part's heading, which a cross-reference links to: Word allows
+ * 40 characters, and a leading `_` keeps it out of Word's own list of bookmarks. */
+const bookmark = (id: string) => `_p${id.replace(/-/g, '')}`;
+
 class Builder {
   body: string[] = [];
+  /** What a cross-reference to each part shows, and the parts with a heading to link to. */
+  parts = new Map<string, string>();
+  headings = new Set<string>();
   footnotes: string[] = [];
   links: { id: string; url: string }[] = [];
   images: Image[] = [];
@@ -211,6 +218,18 @@ class Builder {
       case 'span':
         return this.inlines(inline.children, doc, labels, format);
       case 'link': {
+        if (inline.part) {
+          // A cross-reference is its words, or its part's number or title (ADR 0568), and links
+          // to the part's heading when the document has one.
+          const linked = this.headings.has(inline.part);
+          const words = { ...format, link: linked };
+          const inner = inline.children.length
+            ? this.inlines(inline.children, doc, labels, words)
+            : run(this.parts.get(inline.part) ?? '??', words);
+          return linked
+            ? `<w:hyperlink w:anchor="${bookmark(inline.part)}">${inner}</w:hyperlink>`
+            : inner;
+        }
         const inner = this.inlines(inline.children, doc, labels, { ...format, link: !inline.ref });
         // A link to an entry of the library has no address outside it: its words stay.
         if (inline.ref || !/^(https?:|mailto:)/i.test(inline.url)) return inner;
@@ -585,14 +604,28 @@ function numberingXml(lists: { ordered: boolean; start: number }[]): string {
 }
 
 /** The parts as the bytes of a .docx file, in the work's look (ADR 0553). */
-export function toDocx(parts: Part[], options: { look?: Look } = {}): Uint8Array {
+export function toDocx(
+  parts: Part[],
+  options: { look?: Look; parts?: Map<string, string> } = {},
+): Uint8Array {
   const look = options.look ?? 'plain';
   const builder = new Builder();
+  builder.parts = options.parts ?? new Map();
+  for (const part of parts) if (part.kind === 'heading' && part.id) builder.headings.add(part.id);
   let base = 0;
+  // A bookmark's name is unique in a document: a part written twice gets one, the first time.
+  const marked = new Set<string>();
+  let marks = 0;
   for (const part of parts) {
     if (part.kind === 'heading') {
       base = part.depth;
-      builder.para(run(part.text), { style: `Heading${Math.min(Math.max(part.depth, 1), 6)}` });
+      const first = part.id !== undefined && !marked.has(part.id);
+      if (part.id) marked.add(part.id);
+      const text =
+        first && part.id
+          ? `<w:bookmarkStart w:id="${marks}" w:name="${bookmark(part.id)}"/>${run(part.text)}<w:bookmarkEnd w:id="${marks++}"/>`
+          : run(part.text);
+      builder.para(text, { style: `Heading${Math.min(Math.max(part.depth, 1), 6)}` });
     } else if (part.kind === 'byline') {
       builder.para(run(part.text), { style: 'Byline' });
     } else if (part.kind === 'dateline') {

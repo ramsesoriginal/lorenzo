@@ -75,6 +75,7 @@ from lorenzo_api.models import (
     LivedBefore,
     Location,
     LocationPart,
+    ManuscriptAlternatives,
     ManuscriptByline,
     ManuscriptContents,
     ManuscriptLook,
@@ -901,6 +902,36 @@ async def seed_every_content_table(
     session.add(
         ManuscriptPassage(
             information_id=passage.id, tenant_id=tenant_id, before_payload_id=None, position=1
+        )
+    )
+    await session.flush()
+    # A slot of alternatives at the end of the Edition, its one telling used (ADR 0566).
+    alternatives = entity("Alternatives")
+    await session.flush()
+    session.add(Chapter(entity_id=alternatives.id, tenant_id=tenant_id))
+    await session.flush()
+    session.add_all(
+        [
+            ManuscriptPlacement(
+                child_entity_id=alternatives.id,
+                parent_entity_id=edition.id,
+                before_payload_id=None,
+                position=2,
+                tenant_id=tenant_id,
+            ),
+            ManuscriptPlacement(
+                child_entity_id=telling.id,
+                parent_entity_id=alternatives.id,
+                before_payload_id=None,
+                position=0,
+                tenant_id=tenant_id,
+            ),
+        ]
+    )
+    await session.flush()
+    session.add(
+        ManuscriptAlternatives(
+            entity_id=alternatives.id, tenant_id=tenant_id, chosen_entity_id=telling.id
         )
     )
     await session.flush()

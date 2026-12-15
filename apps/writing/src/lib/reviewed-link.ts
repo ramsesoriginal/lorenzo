@@ -30,7 +30,8 @@ function* proseGroups(blocks: Block[]): Generator<Inline[]> {
   }
 }
 
-/** Require both parses to agree with replacing one plain-text occurrence by exactly one link. */
+/** Require both parses to agree with replacing one plain-text occurrence by exactly one link: to
+ * the entry `slug`, or, for `#id`, a cross-reference to that part (ADR 0568). */
 export function reviewedLink(source: string, start: number, end: number, slug: string) {
   const label = source.slice(start, end);
   if (!label || label.length > 300 || label.trim() !== label || /[\r\n]/u.test(label)) return null;
@@ -44,7 +45,7 @@ export function reviewedLink(source: string, start: number, end: number, slug: s
   const link = block.children[0];
   if (
     link.type !== 'link' ||
-    link.ref?.slug !== slug ||
+    (slug.startsWith('#') ? link.part !== slug.slice(1) : link.ref?.slug !== slug) ||
     link.children.length !== 1 ||
     link.children[0].type !== 'text' ||
     link.children[0].text !== label

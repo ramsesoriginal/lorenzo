@@ -129,7 +129,7 @@ def test_version_one_is_read_as_it_was_written() -> None:
 
     assert differences(full_content(), rd.decode(golden, _files(), format=1)) == []
     # V3 adds calendars; V1 and V2 remain readable unchanged.
-    assert rd.FORMAT == 60
+    assert rd.FORMAT == 61
     nothing = dict.fromkeys(("dice_count", "dice_sides", "dice_drop_mode", "dice_drop_count"))
     assert rd.encode(full_content())[0] == {
         **golden,
@@ -194,6 +194,7 @@ def test_version_one_is_read_as_it_was_written() -> None:
         "manuscript_looks": {},
         "manuscript_bylines": {},
         "manuscript_slots": {},
+        "manuscript_alternatives": {},
         "edition_numbers": {},
         "tellings": {},
         "writing_biographies": [],
@@ -1051,3 +1052,16 @@ def test_edition_numbers_format_and_previous_reader() -> None:
     )
     old = {k: v for k, v in document.items() if k != "edition_numbers"}
     assert rd.decode(old, files, format=58).edition_numbers == {}
+
+
+def test_alternatives_format_and_previous_reader() -> None:
+    """Format 60 carries each slot of alternatives and the one it uses (ADR 0566); before it, no
+    Chapter was a slot."""
+    content = Content(tenant_id=uuid.uuid4())
+    content.manuscript_alternatives[uuid.uuid4()] = uuid.uuid4()
+    document, files = rd.encode(content)
+    assert rd.decode(rd.loads(rd.dumps(document)), files).manuscript_alternatives == (
+        content.manuscript_alternatives
+    )
+    old = {k: v for k, v in document.items() if k != "manuscript_alternatives"}
+    assert rd.decode(old, files, format=59).manuscript_alternatives == {}

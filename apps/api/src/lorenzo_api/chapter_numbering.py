@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lorenzo_api.models import (
     Chapter,
     Information,
+    ManuscriptAlternatives,
     ManuscriptNumbering,
     ManuscriptPlacement,
     Payload,
@@ -122,10 +123,18 @@ async def projection(
     placements: list[ManuscriptPlacement],
 ) -> dict[uuid.UUID, str]:
     """Only an already authorized tree can influence labels or expose settings."""
+    # A slot of alternatives is drawn as its chosen Scene, not as a Chapter: it has no number
+    # (ADR 0566).
     chapters = set(
         await session.scalars(
             select(Chapter.entity_id).where(
-                Chapter.tenant_id == tenant_id, Chapter.entity_id.in_(allowed)
+                Chapter.tenant_id == tenant_id,
+                Chapter.entity_id.in_(allowed),
+                Chapter.entity_id.not_in(
+                    select(ManuscriptAlternatives.entity_id).where(
+                        ManuscriptAlternatives.tenant_id == tenant_id
+                    )
+                ),
             )
         )
     )

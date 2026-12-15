@@ -18,6 +18,11 @@ export type Resolver = {
   image?: (ref: EntityRef) => { src: string; title?: string } | null;
   calendar?: (expression: string) => string | { text: string; href: string; title?: string } | null;
   /**
+   * `[[#id]]`: the part of the work with that id, as the reader's own copy shows it (ADR 0568):
+   * where it leads and its number as printed, or its title when it has none.
+   */
+  part?: (id: string) => { href: string; text: string; title?: string } | null;
+  /**
    * `{weight}`: the value of a stat of the entry the text belongs to, as the text to show (`1.5 kg`).
    * Null, or no lookup, renders the `{weight}` as it was written.
    */
@@ -99,6 +104,17 @@ export function render(doc: Document, options: RenderOptions = {}): string {
         return `<span${attrsHtml(n.attrs, 'ls-cal')}>${escapeHtml(shown)}</span>`;
       }
       case 'link': {
+        if (n.part) {
+          // Unresolved, a cross-reference is its words, or `??` as LaTeX prints a missing one.
+          const target = options.resolve?.part?.(n.part);
+          const href = target && safeUrl(target.href, RESOLVED_LINKS);
+          const body = n.children.length
+            ? inlines(n.children)
+            : escapeHtml(href && target ? target.text : '??');
+          return href
+            ? `<a${attr('href', href)}${attr('title', target?.title ?? '')}${attrsHtml(n.attrs, 'ls-part')}>${body}</a>`
+            : body;
+        }
         const target = n.ref ? options.resolve?.entity?.(n.ref) : null;
         const href = n.ref
           ? target && safeUrl(target.href, RESOLVED_LINKS)

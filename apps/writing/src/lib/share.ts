@@ -87,6 +87,36 @@ export async function readWorkShare(
   };
 }
 
+/** Who reads the entry `entity` itself, in words: who would read a Scene, for example, once a
+ * work no longer places it (ADR 0566). */
+export async function entryReadersInWords(tenant: string, entity: string): Promise<string> {
+  const [readers, knowers] = await Promise.all([
+    client
+      .GET('/tenants/{tenant_id}/entities/{entity_id}/audience', {
+        params: { path: { ...path(tenant), entity_id: entity } },
+      })
+      .then(unwrap),
+    client
+      .GET('/tenants/{tenant_id}/entities/{entity_id}/knowers', {
+        params: { path: { ...path(tenant), entity_id: entity } },
+      })
+      .then(unwrap),
+  ]);
+  const names = new Map<string, string>();
+  for (const k of knowers) {
+    const id = k.knower_entity_id ?? k.player_id;
+    if (id) names.set(id, k.name ?? 'someone');
+  }
+  return readersInWords(
+    {
+      is_public: readers.is_public,
+      entity_ids: readers.entity_ids ?? [],
+      player_ids: readers.player_ids ?? [],
+    },
+    names,
+  );
+}
+
 /** Who can be chosen: characters, groups and the players of every campaign, by name. */
 export async function candidates(tenant: string) {
   const [characters, groups, campaigns] = await Promise.all([
