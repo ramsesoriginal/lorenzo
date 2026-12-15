@@ -65,6 +65,7 @@ import {
   onWorkParts,
   partCompletions,
   partLabel,
+  readParts,
   workParts,
 } from './cross-references';
 import {
@@ -2093,7 +2094,7 @@ async function manuscript(
       // After `[[#`, the parts of the work, by number and title (ADR 0568); else entries' names.
       completeNames: async (q) =>
         q.startsWith('#')
-          ? partCompletions(q)
+          ? await readParts().then(() => partCompletions(q))
           : (
               await unwrap(
                 await client.GET('/tenants/{tenant_id}/entities', {
