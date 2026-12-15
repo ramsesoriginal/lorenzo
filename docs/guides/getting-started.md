@@ -38,6 +38,7 @@ Every other app is built on top of `apps/api`, so start the API first. Each web 
 | [`apps/social`](../../apps/social) | `mise run //apps/social:dev` | port 4329 |
 | [`apps/legal`](../../apps/legal) | `mise run //apps/legal:dev` | port 4330 (a sample profile) |
 | [`apps/bench`](../../apps/bench) | `mise run //apps/bench:dev` | no fixed port (see below) |
+| [`apps/brand`](../../apps/brand) | `mise run //apps/brand:dev` | none: it only prints the path to open, `apps/brand/preview/index.html` in a browser |
 | [`apps/loot-bot`](../../apps/loot-bot) | `mise run //apps/loot-bot:dev` | port 8090 (`LOOT_BOT_HTTP_PORT`), where Discord's interactions endpoint is served |
 
 `apps/inventory-web` and `apps/bench` set no port of their own, so Astro's default, 4321, applies to both, and `apps/bench`'s `.env.example` expects that address. Run one of them at a time, or give the other a port (`mise run //apps/bench:dev -- --port 4324`) and register that address as a redirect URI on its Authgear client. The other web apps have fixed ports so that they can run side by side; 4324 is not used by any app.

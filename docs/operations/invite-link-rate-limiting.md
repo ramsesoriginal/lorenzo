@@ -2,7 +2,7 @@
 
 [ADR 0092](../adr/0092-campaign-invite-links.md) adds two routes that anyone on the internet can call: `GET /invites/{token}` (a public preview) and `POST /invites/{token}/redeem`. This project has no rate limiter of its own to lean on ([ADR 0008](../adr/0008-deferred-taskiq-and-fastapi-limiter.md) deferred one because it needs Redis), so the protection is two layers, and **only one of them is real**.
 
-> **Status (2026-10-04): the edge rule is deferred until the project goes live.** It needs a domain of the project's own to proxy through Cloudflare, or a load balancer in front of Cloud Run for Cloud Armor, and both are a purchase; the project is pre-production and being tested. Until then the invite-link feature runs on the in-process backstop alone, which is accepted for testing. **The rule must be in place before the API gets a public production address.** The backstop alone is not enough for that: every Cloud Run instance keeps its own buckets, so it only limits each instance separately, and a determined caller simply gets spread across instances. See the addendum to [ADR 0171](../adr/0171-account-hub-campaign-invite-links.md#addendum-2026-10-04-the-edge-rule-is-deferred-to-go-live).
+> **Status: the edge rule is not in place; it is deferred until the project goes live.** The API already answers on its public `*.run.app` address, so today the invite routes run on the in-process backstop alone, which is accepted while the project is pre-production and being tested. The rule needs a domain of the project's own to proxy through Cloudflare, or a load balancer in front of Cloud Run for Cloud Armor, and both are a purchase. **It must be in place before the API is used in production.** The backstop alone is not enough for that: every Cloud Run instance keeps its own buckets, so it only limits each instance separately, and a determined caller simply gets spread across instances. See the addendum to [ADR 0171](../adr/0171-account-hub-campaign-invite-links.md#addendum-2026-10-04-the-edge-rule-is-deferred-to-go-live).
 
 ## The two layers
 
@@ -81,7 +81,7 @@ A spike of `invite_link_rejected` from one address is a probe. Filter Cloud Logg
 
 ## Discover and the copy of a public repository
 
-[RFC 0038](../rfcs/0038-public-repositories-and-discovery.md) §8 adds routes of the same kind: they need a signed-in user, and each is cheap to call in a loop. They go on the same edge rule set, so there is one place to configure. Do this before the API gets a public production address and before public repositories are switched on ([Going public](public-launch.md)).
+[RFC 0038](../rfcs/0038-public-repositories-and-discovery.md) §8 adds routes of the same kind: they need a signed-in user, and each is cheap to call in a loop. They go on the same edge rule set, so there is one place to configure. Do this before the API is used in production and before public repositories are switched on ([Going public](public-launch.md)).
 
 | Routes | What they are | A starting limit (per IP) |
 | --- | --- | --- |
