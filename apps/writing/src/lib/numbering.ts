@@ -1,11 +1,12 @@
 import { client, unwrap } from './api';
 import { sharedRead } from './shared-read';
 
-export const numberingOf = (tenant: string, id: string) =>
-  sharedRead(`numbering:${tenant}:${id}`, async () =>
+/** A part's numbers, as the caller reads its tree, or as one of the work's readers does. */
+export const numberingOf = (tenant: string, id: string, reader?: string) =>
+  sharedRead(`numbering:${tenant}:${id}${reader ? `:as:${reader}` : ''}`, async () =>
     unwrap(
       await client.GET('/tenants/{tenant_id}/writing/entries/{id}/numbering', {
-        params: { path: { tenant_id: tenant, id } },
+        params: { path: { tenant_id: tenant, id }, query: reader ? { as: reader } : {} },
       }),
     ),
   );

@@ -2,10 +2,11 @@
 // rail beside it, and nothing reloads: opening a part, switching state, or a structural change
 // redraws in place and puts focus where the action says (ADR 0539).
 
+import type { components } from '@lorenzo/api-client';
 import type { bindShell, MenuItem, PaletteCommand } from '@lorenzo/app-shell';
 import { openMenu } from '@lorenzo/app-shell';
 import type { DraftPayload } from '@lorenzo/information-editor';
-import { LorenzoApiError } from './api';
+import { client, LorenzoApiError, unwrap } from './api';
 import {
   chooseArchive,
   importArchive,
@@ -15,7 +16,13 @@ import {
 } from './archive-import';
 import { askTitle, splitAfterCaret, undoSplit } from './blocks';
 import { deleteWork, namedTogether, renameEntry, whatDeleteTakes } from './book';
-import { CHAPTER_DRAG, compositionScreen, outlineOf, writingAddress } from './composition';
+import {
+  CHAPTER_DRAG,
+  compositionScreen,
+  outlineOf,
+  type ReadingAs,
+  writingAddress,
+} from './composition';
 import { BRANDING_CSS_URL } from './config';
 import { askDelete } from './delete-dialog';
 import type { Hit } from './find-in-work';
@@ -39,6 +46,7 @@ type Shell = ReturnType<typeof bindShell>;
 type Entry = Awaited<ReturnType<typeof outlineOf>>;
 export type Mode = 'write' | 'read';
 const SPRITE = `${BRANDING_CSS_URL}/icons.svg`;
+type WorkReader = components['schemas']['WorkReader'];
 const mod = () => (/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl');
 
 /** What the page asks of the part mounted in Write. */
@@ -316,7 +324,76 @@ export async function workPage(
     if (shareButton.isConnected) shareButton.focus();
   };
   shareButton.addEventListener('click', () => void share());
-  head.append(back, outline, crumb, grow, shareButton, modes, more);
+
+  // Reading as, beside Share in Read (ADR 0569): one of the readers Share names, whose copy the
+  // API gives. It is there only when the work has readers beyond GMs and Authors, and it ends
+  // with Read: Write, or another work, reads as you again. The choice isn't kept.
+  let readingAs: ReadingAs | null = null;
+  let readers: WorkReader[] = [];
+  /** Whether the status bar's count was said for a reader on this page. */
+  let countedAs = false;
+  const readAsButton = el('button', '', 'work-readas');
+  readAsButton.type = 'button';
+  readAsButton.dataset.fk = 'readas';
+  readAsButton.setAttribute('aria-haspopup', 'menu');
+  readAsButton.hidden = true;
+  // In Focus the head is hidden; a chip says whose copy is shown.
+  const asChip = el('p', '', 'work-readas-chip');
+  asChip.hidden = true;
+  const drawReadAs = () => {
+    const name = readingAs?.name ?? 'you';
+    readAsButton.replaceChildren(
+      icon('eye'),
+      el('span', 'Reading as', 'lbl'),
+      ' ',
+      el('b', name),
+      icon('expand'),
+    );
+    readAsButton.hidden = mode !== 'read' || Boolean(place || over) || !readers.length;
+    asChip.replaceChildren(icon('eye'), `Reading as ${name}`);
+    asChip.hidden = !(readingAs && mode === 'read' && frame.hasAttribute('data-focus'));
+  };
+  let readersRead = 0;
+  const loadReaders = async () => {
+    const turn = ++readersRead;
+    const got = await client
+      .GET('/tenants/{tenant_id}/writing/entries/{id}/readers', {
+        params: { path: { tenant_id: tenant, id: work.id } },
+      })
+      .then(unwrap)
+      // Only those who write the work read it as someone else: for anyone else, nothing.
+      .catch(() => []);
+    if (turn !== readersRead) return;
+    readers = got;
+    drawReadAs();
+  };
+  readAsButton.addEventListener('click', () => {
+    const choose = (next: ReadingAs | null) => () =>
+      void (async () => {
+        readingAs = next;
+        await open(node, { mode: 'read', push: false, focus: { kind: 'key', key: 'readas' } });
+        say(`Reading as ${readingAs?.name ?? 'you'}`);
+      })();
+    const items: MenuItem[] = [
+      { heading: 'Read it as' },
+      { label: 'You, the author: every passage', checked: !readingAs, run: choose(null) },
+      ...readers.map((reader) => ({
+        label:
+          reader.kind === 'everyone'
+            ? 'Everyone in this library'
+            : reader.kind === 'group'
+              ? `${reader.name}: what all of them can read`
+              : reader.name,
+        checked: readingAs?.reader === reader.reader,
+        run: choose({
+          reader: reader.reader,
+          name: reader.kind === 'everyone' ? 'everyone' : reader.name,
+        }),
+      })),
+    ];
+    openMenu(readAsButton, items, { label: 'Reading as', sprite: SPRITE });
+  });
+  head.append(back, outline, crumb, grow, readAsButton, shareButton, modes, more);
 
   const say = (text: string) => {
     live.textContent = '';
@@ -366,6 +443,7 @@ export async function workPage(
     writeButton.setAttribute('aria-pressed', String(mode === 'write' && !away));
     readButton.setAttribute('aria-pressed', String(mode === 'read' && !away));
     frame.dataset.mode = away ? 'place' : mode;
+    drawReadAs();
   };
 
   // The rail's first read, which says what each part is: what the ⋯ menu offers waits for it.
@@ -667,8 +745,33 @@ export async function workPage(
       return;
     }
     if (mode === 'read') {
-      // Read is the assembled work (ADR 0536): the whole of it, at the part being read.
-      await compositionScreen(body, tenant, work.id, true, { embedded: true });
+      void loadReaders();
+      // Read is the assembled work (ADR 0536): the whole of it, at the part being read, as you
+      // read it, or as the reader chosen reads it (ADR 0569).
+      const reading = readingAs;
+      let drawn: { words: number } | undefined;
+      try {
+        drawn = await compositionScreen(body, tenant, work.id, true, {
+          embedded: true,
+          ...(reading ? { as: reading } : {}),
+        });
+      } catch (error) {
+        if (!reading) throw error;
+        // A failed answer shows nothing of the reader's: the writer's copy again, never a guess.
+        readingAs = null;
+        drawReadAs();
+        const text = `Couldn’t read it as ${reading.name}`;
+        say(text);
+        shell?.toast({ kind: 'error', title: text });
+        drawn = await compositionScreen(body, tenant, work.id, true, { embedded: true });
+      }
+      if (drawn && (readingAs || countedAs)) {
+        // The count says whose copy it counts (the prototype's "{n} words as Mira reads it").
+        countedAs = Boolean(readingAs);
+        const words = `${drawn.words.toLocaleString()} ${drawn.words === 1 ? 'word' : 'words'}`;
+        const text = readingAs ? `${words} as ${readingAs.name} reads it` : words;
+        shell?.statusBar({ parts: [{ id: 'words', text, label: text, phone: true }] });
+      }
       const at = node === work.id ? null : body.querySelector<HTMLElement>(`#element-${node}`);
       const title = at ?? body.querySelector('h1');
       title?.setAttribute('data-page-title', '');
@@ -965,6 +1068,8 @@ export async function workPage(
           ? at.payload
           : null;
     if (mode === 'write' && at?.kind === 'text') caret = at;
+    // Read as ends with Read (ADR 0569).
+    if (next === 'write') readingAs = null;
     await open(node, { mode: next, focus: null });
     const target =
       passage && next === 'read'
@@ -1134,7 +1239,7 @@ export async function workPage(
   leave.append(' ', esc);
   leave.setAttribute('aria-keyshortcuts', 'Escape');
   leave.addEventListener('click', () => toggleFocus());
-  frame.append(leave);
+  frame.append(leave, asChip);
   let sleep: ReturnType<typeof setTimeout> | undefined;
   const wake = () => {
     if (!frame.hasAttribute('data-focus')) return;
@@ -1152,6 +1257,7 @@ export async function workPage(
     leave.hidden = !active;
     if (active && railOpen) toggleRail(false, false);
     mounted?.focusMode();
+    drawReadAs();
     if (active) wake();
     else {
       clearTimeout(sleep);

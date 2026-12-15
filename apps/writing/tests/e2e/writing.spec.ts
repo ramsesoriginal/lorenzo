@@ -7067,3 +7067,106 @@ test('an alternative is removed or kept alone, and a player reads only the one u
     await context.close();
   }
 });
+
+test('Read as a player shows their copy, with gaps where theirs has less, as their own sign-in reads it (ADR 0569)', async ({
+  browser,
+}) => {
+  test.setTimeout(180000);
+  const { owner, user, page, context, tenant } = await world(browser, { start: false });
+  try {
+    const { subject } = await tableWith(owner, tenant.id, user.id);
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'chapter', 'Letters home');
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill('Everyone reads this.\n\nOnly the GMs know.\n\nAnd this, again.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await text.focus();
+    await text.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(25, 30));
+    await page.keyboard.press('Control+Alt+KeyV');
+    const who = page.getByRole('dialog', { name: 'Who can see this passage' });
+    await who.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Passage with readers of its own' })).toBeVisible(
+      { timeout: 15000 },
+    );
+    const readAs = page.getByRole('button', { name: /^Reading as / });
+    // Read as is Read's: not in Write, and not before the work has readers beyond GMs and Authors.
+    await expect(readAs).toBeHidden();
+    await page.getByRole('button', { name: 'Read', exact: true }).click();
+    await expect(page.locator('article')).toContainText('Only the GMs know.');
+    await expect(readAs).toBeHidden();
+    await page.getByRole('button', { name: 'Write', exact: true }).click();
+    await page.getByRole('button', { name: /Share$/ }).click();
+    const share = page.getByRole('dialog', { name: 'Share “Letters home”' });
+    await share.getByRole('radio', { name: /Some people/ }).check();
+    await share.getByRole('checkbox', { name: /Player$/ }).check();
+    await share.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(share).toBeHidden();
+
+    await page.getByRole('button', { name: 'Read', exact: true }).click();
+    await expect(readAs).toHaveAccessibleName('Reading as you');
+    await readAs.click();
+    const menu = page.getByRole('menu', { name: 'Reading as' });
+    await expect(
+      menu.getByRole('menuitemradio', { name: 'You, the author: every passage' }),
+    ).toHaveAttribute('aria-checked', 'true');
+    const player = menu.getByRole('menuitemradio').nth(1);
+    const name = (await player.textContent())?.trim() ?? '';
+    expect(name).not.toBe('');
+    await player.click();
+    await expect(readAs).toHaveAccessibleName(`Reading as ${name}`);
+    await expect(readAs).toBeFocused();
+
+    // What the player's copy holds, and a quiet line where the writer's has more.
+    const article = page.locator('article');
+    await expect(article).not.toContainText('Only the GMs know.');
+    await expect(article.locator('.read-gap')).toHaveText([`Not in ${name}’s copy`]);
+    await expect(page.getByText(`6 words as ${name} reads it`)).toBeVisible();
+    const mine = (await article.locator('section').allInnerTexts()).map((t) => t.trim());
+    expect(mine).toEqual(['Everyone reads this.', 'And this, again.']);
+    // In Focus a chip says whose copy it is; the gap isn't printed.
+    await more(page, 'Focus');
+    const chip = page.locator('.work-readas-chip');
+    await expect(chip).toBeVisible();
+    await expect(chip).toHaveText(`Reading as ${name}`);
+    await page.getByRole('button', { name: 'Leave focus', exact: true }).click();
+    await expect(chip).toBeHidden();
+    await page.emulateMedia({ media: 'print' });
+    await expect(article.locator('.read-gap')).toBeHidden();
+    await page.emulateMedia({ media: 'screen' });
+    const audit = await new AxeBuilder({ page }).include('.work').analyze();
+    expect(audit.violations).toEqual([]);
+
+    // The player's own sign-in reads the same.
+    const entry = new URL(page.url()).searchParams.get('entry') as string;
+    const theirs = await browser.newContext({
+      storageState: {
+        cookies: [],
+        origins: [
+          {
+            origin: SITE_URL,
+            localStorage: [{ name: REFRESH_TOKEN_KEY, value: await refreshTokenFor(subject) }],
+          },
+        ],
+      },
+    });
+    try {
+      const reading = await theirs.newPage();
+      await reading.goto(`/?tenant=${tenant.id}&entry=${entry}&view=read`);
+      const own = reading.locator('article');
+      await expect(own).toContainText('Everyone reads this.', { timeout: 15000 });
+      expect((await own.locator('section').allInnerTexts()).map((t) => t.trim())).toEqual(mine);
+      await expect(reading.getByRole('button', { name: /^Reading as / })).toBeHidden();
+    } finally {
+      await theirs.close();
+    }
+
+    // Write ends it: Read reads as you again.
+    await page.getByRole('button', { name: 'Write', exact: true }).click();
+    await page.getByRole('button', { name: 'Read', exact: true }).click();
+    await expect(readAs).toHaveAccessibleName('Reading as you');
+    await expect(article).toContainText('Only the GMs know.');
+    await expect(article.locator('.read-gap')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
