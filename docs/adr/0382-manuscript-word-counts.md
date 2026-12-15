@@ -1,5 +1,7 @@
 # 0382 - Manuscript word counts
 
+Status: accepted and built, a slice of RFC 0047.
+
 RFC 0047 W7c implements the manuscript-length measure from ADR 0327.
 
 ## Decision
