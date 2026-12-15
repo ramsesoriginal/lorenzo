@@ -1,6 +1,6 @@
 # 0528 - UI-H: retiring the old frame, and auditing the apps
 
-Status: accepted, 2026-11-27 (H1 built, the rest decided and not built), asked for by the maintainer ("Let's tackle UI-H", with a design and an implementation audit of every app as its last part). Slice UI-H of [RFC 0050](../rfcs/0050-the-web-interface.md). Nothing in it is built yet.
+Status: accepted, 2026-11-27 (H1 built, the rest decided and not built), asked for by the maintainer ("Let's tackle UI-H", with a design and an implementation audit of every app as its last part). Slice UI-H of [RFC 0050](../rfcs/0050-the-web-interface.md). Nothing in it is built yet. Update 2026-12-15: H1 to H8 are built, each in its own section below (the audits H6 and H7 cover the lists named there, not every screen); what stays open is the checks that need a person (the table of H6).
 
 ## Context
 

@@ -1,5 +1,7 @@
 # 0430 - Repository text updates for placed leaf Chapters
 
+Status: accepted and built, a slice of RFC 0047.
+
 RFC 0047 W9c extends ADR 0429 using the composition and structural lock of ADRs 0341/0344.
 
 ## Decision

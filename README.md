@@ -69,11 +69,7 @@ uv run --directory apps/api alembic upgrade head   # schema and restricted app r
 mise run //apps/api:dev                            # apps/api, with autoreload
 ```
 
-Then <http://localhost:8000/healthz> and <http://localhost:8000/docs>.
-
-## Installation
-
-See [docs/guides/getting-started.md](docs/guides/getting-started.md).
+Then <http://localhost:8000/healthz> and <http://localhost:8000/docs>. The full from-clone walkthrough is [docs/guides/getting-started.md](docs/guides/getting-started.md).
 
 ## Usage
 
@@ -120,13 +116,9 @@ Start with [docs/architecture/overview.md](docs/architecture/overview.md) and th
 - [Reference](docs/reference/README.md) — API docs, configuration
 - [Brand](docs/brand/README.md) — visual identity: logo, mascot, color, type, and voice
 
-## Development
-
-Apps and packages are added only once they are explicitly scoped, not speculatively. See [CONTRIBUTING.md](CONTRIBUTING.md) for the git/branch/commit strategy.
-
 ## Contributing
 
-Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md).
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for the git, branch and commit strategy. This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md).
 
 ## Security
 
@@ -134,7 +126,7 @@ See [SECURITY.md](SECURITY.md) for supported versions and how to report a vulner
 
 ## Roadmap
 
-Tracked live as [GitHub issues](https://github.com/ramsesoriginal/lorenzo/issues) and [milestones](https://github.com/ramsesoriginal/lorenzo/milestones); [ADR 0070](docs/adr/0070-planning-milestones-issues-and-a-deferred-roadmap.md) says how those relate to the RFC and ADR process. [v1.0.md](v1.0.md) lists, for every part of the system, what is built, what is partial and what is still to do. The API, its auth and REST write surface, the web apps, the bot, the CLI and the mobile apps described above are built and merged to `main`; the open work is mainly repository tooling (the rest of Bench's offline editing and public launch), the remaining clock, branching and historical-state parts of [RFC 0028](docs/rfcs/0028-time-causality-and-calendars.md), and operations. [docs/architecture/roadmap-history.md](docs/architecture/roadmap-history.md) has the detailed, ADR-by-ADR history, and the overview's [What's next](docs/architecture/overview.md#whats-next) says what is in flight.
+What is in flight is tracked live as [GitHub issues](https://github.com/ramsesoriginal/lorenzo/issues) and [milestones](https://github.com/ramsesoriginal/lorenzo/milestones); [ADR 0070](docs/adr/0070-planning-milestones-issues-and-a-deferred-roadmap.md) says how those relate to the RFC and ADR process. [v1.0.md](v1.0.md) says what each part of the system does and how far it has got; [docs/architecture/roadmap-history.md](docs/architecture/roadmap-history.md) is the ADR-by-ADR history.
 
 ## License
 
