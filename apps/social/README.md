@@ -27,8 +27,8 @@ goes through [`apps/api`](../api); the app holds no durable private cache and no
   with a standing in every cell (number, bar and word), edited where the cell is with the keyboard and saved
   in batches.
 - **One web, one page**: the drawing fills the page with a vertical bar of switches (Labels, Focus, the date
-  lens, as read by, Types, Members, Connect, Notes) and a panel; the old `/matrix/` and `/webs/` addresses
-  carry on to it.
+  lens, as read by, Types, Members, Connect, Notes) and a panel; the old `/matrix/` address carries on to it, and `/webs/` stays the library's list of webs
+  ([ADR 0527](../../docs/adr/0527-social-moves-into-the-web-shell.md#addendum-2026-12-16-webs-stays-the-list-of-webs)).
 - **Problems** for staff (chains whose ends do not meet, doubled relationships) and **an entry's page**
   (`/entry/`): its relationships by type, with standings written in place, and a group's members.
 
