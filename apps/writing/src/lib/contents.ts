@@ -1,9 +1,10 @@
 import { client, unwrap } from './api';
 
-export const contentsOf = async (tenant: string, id: string) =>
+/** A part's Contents, as the caller reads its tree, or as one of the work's readers does. */
+export const contentsOf = async (tenant: string, id: string, reader?: string) =>
   unwrap(
     await client.GET('/tenants/{tenant_id}/writing/entries/{id}/contents', {
-      params: { path: { tenant_id: tenant, id } },
+      params: { path: { tenant_id: tenant, id }, query: reader ? { as: reader } : {} },
     }),
   );
 export type Contents = Awaited<ReturnType<typeof contentsOf>>;

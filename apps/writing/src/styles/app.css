@@ -2684,6 +2684,91 @@ article.ls-content .in-world-notes {
   font-size: var(--fs-meta);
 }
 
+/* Reading as, beside Share in Read (ADR 0569): dashed, as the prototype draws it, so that it reads
+   as a way of looking, not as who reads the work. */
+.work-readas {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--target-min);
+  max-width: 30%;
+  padding: 0 var(--space-2);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fs-meta);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.work-readas:hover {
+  background: var(--fill-soft);
+}
+
+.work-readas .lbl {
+  color: var(--text-secondary);
+}
+
+.work-readas b {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+
+/* In Focus, whose copy is shown, at the top of the page. */
+.work-readas-chip {
+  position: fixed;
+  top: var(--space-3);
+  left: 50%;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface-default);
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  transform: translateX(-50%);
+}
+
+/* Where the writer's copy has a part or a passage the reader's doesn't: a quiet line, not printed. */
+.read-gap {
+  margin: var(--space-2) 0;
+  padding-left: var(--space-2);
+  border-left: 2px dashed var(--border-strong);
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-meta);
+  font-style: italic;
+}
+
+@media (max-width: 720px) {
+  .work-readas {
+    max-width: 8rem;
+  }
+
+  .work-readas .lbl {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
+@media print {
+  .read-gap,
+  .work-readas-chip {
+    display: none;
+  }
+}
+
 /* Comments on a passage (ADR 0567): a quiet mark beside a block that threads are on, in the
    right margin where the page has room, and the thread's card beside it; on a phone the card is a
    sheet from the bottom. Read draws none of them. */
@@ -2851,4 +2936,22 @@ article.ls-content .in-world-notes {
 .review-comment {
   position: fixed;
   z-index: 20;
+}
+
+/* A cross-reference (ADR 0568): the part's number, a quiet link to it. One the work doesn't have
+   is underlined in the warning pattern in Write, and its tip says so; Read shows it unmarked. */
+.work a.ls-part {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 0.2em;
+}
+
+.work a.ls-part:hover {
+  text-decoration-color: currentcolor;
+}
+
+.work a.ls-part[href="#part-missing"] {
+  text-decoration: underline wavy var(--warning);
+  cursor: help;
 }

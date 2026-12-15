@@ -29,6 +29,7 @@ from lorenzo_api.description_payloads import write_description
 from lorenzo_api.entry_visibility import visible_entry_clause
 from lorenzo_api.exceptions import ManuscriptImportError
 from lorenzo_api.information_visibility import resolve_information_visibility
+from lorenzo_api.lorenzoscript import rename_parts
 from lorenzo_api.manuscript_bylines import CARRY_BYLINES
 from lorenzo_api.manuscript_contents import ContentsSettings
 from lorenzo_api.manuscript_export import (
@@ -615,8 +616,15 @@ async def make(
                 pending_rows.append(
                     Knowledge(tenant_id=tenant_id, information_id=passage, knower_player_id=player)
                 )
+    # A cross-reference names the part's new id (ADR 0568): the parts made here, and the Scenes
+    # of tellings, found or made. One to a part the archive doesn't hold is kept as written.
+    renamed: dict[uuid.UUID, uuid.UUID] = dict(ids)
+    for part in parts:
+        if part.kind == "scene_telling" and part.scene_id is not None:
+            renamed.setdefault(part.scene_id, scene_of[scene_key(part)])
     # Every text through the one write of a description, which also records its links (ADR 0101).
     for payload, content, locale in texts:
+        content = rename_parts(content, renamed)
         await write_description(session, payload=payload, content=content, locale=locale)
     await session.flush()
     session.add_all(pending_contents)

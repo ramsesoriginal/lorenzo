@@ -61,6 +61,14 @@ import {
 } from './composition';
 import { API_BASE_URL, BRANDING_CSS_URL } from './config';
 import {
+  linkPartHere,
+  onWorkParts,
+  partCompletions,
+  partLabel,
+  readParts,
+  workParts,
+} from './cross-references';
+import {
   draftKey,
   forgetDrafts,
   readDraft,
@@ -83,7 +91,7 @@ import {
   stepTo,
 } from './insets';
 import { issueBeside } from './issue-words';
-import { linkReview } from './link-review';
+import { linkReview, partLinker } from './link-review';
 import { countSources } from './manuscript-count';
 import { exportControls } from './manuscript-export';
 import { renderWithMentions } from './mentions';
@@ -166,6 +174,13 @@ const fingerprint = (payloads: DraftPayload[]) =>
 
 /** Every text on the page with its editor, so that a step of the history finds it after a redraw. */
 const controls = new WeakMap<HTMLTextAreaElement, Editor>();
+
+// A cross-reference shows its part's number: when the work's parts are read, or a part is moved
+// or renamed, the texts that hold one are drawn again (ADR 0568).
+onWorkParts(() => {
+  for (const text of document.querySelectorAll<HTMLTextAreaElement>('textarea.editor-content'))
+    if (text.value.includes('[[#')) void controls.get(text)?.refresh();
+});
 
 /** The text `payload` where it is on the page now, as the history reads and writes it (ADR 0540). */
 function textOf(payload: string): TextAccess | null {
@@ -2076,14 +2091,17 @@ async function manuscript(
     const control = (layout === 'live' ? createLiveEditor : createEditor)({
       textarea: text,
       reviewEntitySelection: () => review.open(),
+      // After `[[#`, the parts of the work, by number and title (ADR 0568); else entries' names.
       completeNames: async (q) =>
-        (
-          await unwrap(
-            await client.GET('/tenants/{tenant_id}/entities', {
-              params: { path: { tenant_id: tenant }, query: { q, page: 1, size: 8 } },
-            }),
-          )
-        ).items.map((entry) => entry.name),
+        q.startsWith('#')
+          ? await readParts().then(() => partCompletions(q))
+          : (
+              await unwrap(
+                await client.GET('/tenants/{tenant_id}/entities', {
+                  params: { path: { tenant_id: tenant }, query: { q, page: 1, size: 8 } },
+                }),
+              )
+            ).items.map((entry) => entry.name),
       highlight: true,
       pasteFromWord: true,
       // Find and replace is the page's, over the whole work (RFC 0058 M15).
@@ -2105,6 +2123,14 @@ async function manuscript(
     const review = linkReview(tenant, text, control, {
       linked: (title) => shell?.toast({ kind: 'ok', title }),
     });
+    // "Link to a part…": the words, a cross-reference to a part of the work (ADR 0568).
+    const toPart = partLinker(
+      text,
+      control,
+      () => workParts().map((p) => ({ id: p.id, label: partLabel(p) })),
+      { linked: (title) => shell?.toast({ kind: 'ok', title }) },
+    );
+    text.addEventListener('focus', () => linkPartHere(() => toPart.open()));
 
     // The page's one formatting bar works on this text while it is being written (ADR 0537).
     const forget = bar.add({
@@ -2117,6 +2143,7 @@ async function manuscript(
           container,
           targetOf(container, part, text.value.slice(text.selectionStart, text.selectionEnd)),
         ),
+      linkPart: () => toPart.open(),
       whoCanSee:
         who ??
         (() => {

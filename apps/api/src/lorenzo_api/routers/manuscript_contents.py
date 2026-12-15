@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Response
+from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import BaseModel
 
 from lorenzo_api.dependencies import (
@@ -26,6 +26,7 @@ from lorenzo_api.manuscript_contents import (
 )
 from lorenzo_api.manuscript_redirects import require_unjoined
 from lorenzo_api.models import Edition, ManuscriptContents
+from lorenzo_api.read_as import AS_DESCRIPTION, read_as_reader
 from lorenzo_api.routers.chapter_numbering import numbering_context
 from lorenzo_api.routers.writing import author
 
@@ -69,8 +70,16 @@ async def read_contents(
 
 @router.get("/entries/{id}/contents")
 async def get_contents(
-    tenant_id: uuid.UUID, id: uuid.UUID, response: Response, session: SessionDep, user: CurrentUser
+    tenant_id: uuid.UUID,
+    id: uuid.UUID,
+    response: Response,
+    session: SessionDep,
+    user: CurrentUser,
+    as_: Annotated[str | None, Query(alias="as", description=AS_DESCRIPTION)] = None,
 ) -> ManuscriptContentsOut:
+    # Read as one of the work's readers (ADR 0569): their own tree, so their numbers.
+    if as_ is not None:
+        await read_as_reader(session, tenant_id, id, user, as_)
     return await read_contents(session, tenant_id, id, user, response)
 
 

@@ -215,6 +215,17 @@ export async function reviewScreen(host: HTMLElement, tenant: string, edition: s
         line.append(add);
         return line;
       };
+      // A cross-reference names a part by its number as printed, or its title (ADR 0568); one that
+      // isn't in this review reads `??`, as print shows it.
+      const partOf = (id: string) => {
+        const entry = byId.get(id);
+        if (!entry) return null;
+        return {
+          href: entry.id === edition ? '#' : `#review-entry-${entry.id}`,
+          text: entry.number ?? entry.name,
+          title: numberedTitle(entry.name, entry.number),
+        };
+      };
       const passages: HTMLElement[] = [];
       const text = node('article');
       text.className = 'ls-content';
@@ -267,7 +278,10 @@ export async function reviewScreen(host: HTMLElement, tenant: string, edition: s
           section.className = 'review-text';
           section.dataset.payload = part.id;
           section.dataset.telling = part.owner;
-          section.innerHTML = render(parse(part.content ?? ''), { externalImages: false });
+          section.innerHTML = render(parse(part.content ?? ''), {
+            externalImages: false,
+            resolve: { part: partOf },
+          });
           text.append(section);
           passages.push(section);
         } else if (part.url) {

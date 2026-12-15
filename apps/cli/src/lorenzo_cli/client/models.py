@@ -4933,6 +4933,20 @@ class WhereaboutsOut(BaseModel):
 
 
 class Kind55(StrEnum):
+    player = "player"
+    character = "character"
+    group = "group"
+    everyone = "everyone"
+
+
+class WorkReader(BaseModel):
+    reader: str = Field(..., title="Reader")
+    kind: Kind55 = Field(..., title="Kind")
+    name: str = Field(..., title="Name")
+    members: list[str] | None = Field([], title="Members")
+
+
+class Kind56(StrEnum):
     book = "book"
     edition = "edition"
     chapter = "chapter"
@@ -4960,7 +4974,7 @@ class Slot4(StrEnum):
 class WritingEntry(BaseModel):
     id: UUID = Field(..., title="Id")
     name: str = Field(..., title="Name")
-    kind: Kind55 = Field(..., title="Kind")
+    kind: Kind56 = Field(..., title="Kind")
     book_id: UUID | None = Field(None, title="Book Id")
     parent_id: UUID | None = Field(None, title="Parent Id")
     scene_id: UUID | None = Field(None, title="Scene Id")

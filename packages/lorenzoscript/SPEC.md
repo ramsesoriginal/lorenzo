@@ -1098,6 +1098,46 @@ An image whose target is a slug shows that entity's picture, whatever `externalI
 ]
 ````````
 
+## Cross-references
+
+`[[#id]]` names a part of the work the text is in, a Chapter, a telling or a Scene, by its id ([ADR 0568](../../docs/adr/0568-a-cross-reference-names-a-part-by-identity.md)). The id is in its canonical form: 36 characters, lowercase hexadecimal and hyphens. `[[#id|words]]` shows `words` instead.
+
+The resolver says what a cross-reference shows: the part's number as the work prints it, or its title when it has none, and where it leads. Moving or renumbering the part changes what it shows; the text keeps only the id. A cross-reference the resolver doesn't resolve shows its words, or `??` without them, as LaTeX prints a missing reference. A part that doesn't exist and a part this reader may not read look exactly alike.
+
+```````` example
+As the Archivist admitted in Chapter [[#0b5e2f3a-6c1d-4e8f-9a7b-2c4d6e8f0a1b]], see [[#5d7e9f1a-3b2c-4d6e-8f0a-1b3c5d7e9f2a]] and [[#0b5e2f3a-6c1d-4e8f-9a7b-2c4d6e8f0a1b|the confession]].
+.
+<p>As the Archivist admitted in Chapter <a href="/part/0b5e2f3a-6c1d-4e8f-9a7b-2c4d6e8f0a1b" title="The archive" class="ls-part">14</a>, see <a href="/part/5d7e9f1a-3b2c-4d6e-8f0a-1b3c5d7e9f2a" title="The crossing" class="ls-part">The crossing</a> and <a href="/part/0b5e2f3a-6c1d-4e8f-9a7b-2c4d6e8f0a1b" title="The archive" class="ls-part">the confession</a>.</p>
+.
+[
+  {"kind": "part", "id": "0b5e2f3a-6c1d-4e8f-9a7b-2c4d6e8f0a1b"},
+  {"kind": "part", "id": "5d7e9f1a-3b2c-4d6e-8f0a-1b3c5d7e9f2a"}
+]
+````````
+
+```````` example
+A cut chapter [[#9a9a9a9a-0000-4000-8000-000000000000]], [[#9a9a9a9a-0000-4000-8000-000000000000|the old ending]], and `[[#0b5e2f3a-6c1d-4e8f-9a7b-2c4d6e8f0a1b]]` in code.
+.
+<p>A cut chapter ??, the old ending, and <code>[[#0b5e2f3a-6c1d-4e8f-9a7b-2c4d6e8f0a1b]]</code> in code.</p>
+.
+[
+  {"kind": "part", "id": "9a9a9a9a-0000-4000-8000-000000000000"}
+]
+````````
+
+Anything after `#` that isn't an id is a link by name, as it was before: `[[#east-gate]]` names the entity `east-gate`.
+
+```````` example
+[[#east-gate]] and [[#0B5E2F3A-6C1D-4E8F-9A7B-2C4D6E8F0A1B]] are names.
+.
+<p>#east-gate and #0B5E2F3A-6C1D-4E8F-9A7B-2C4D6E8F0A1B are names.</p>
+.
+[
+  {"kind": "entity", "hint": "", "slug": "east-gate"},
+  {"kind": "entity", "hint": "", "slug": "0b5e2f3a-6c1d-4e8f-9a7b-2c4d6e8f0a1b"}
+]
+````````
+
 ## Dates
 
 `{{date YYYY-MM-DD}}` is a real-world date, written the one unambiguous way and shown in the reader's own format. Something that isn't a day that exists stays text.

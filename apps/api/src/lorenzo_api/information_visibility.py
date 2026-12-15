@@ -40,7 +40,7 @@ ids are needed here.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import Protocol
 
@@ -217,6 +217,25 @@ class InformationVisibility:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class ReadAsVisibility(InformationVisibility):
+    """What a reader of a work gets, for someone who may write it (ADR 0569): the reader's own
+    visibility, built by the same gate as when they sign in, and never more than the caller's.
+
+    `ways` are the ways the reader reads a row: one of them must hold, and a way holds when each
+    visibility in it reads the row. A player, a character and everyone read one way; a group
+    reads what names it, or what every one of its members reads. `caller` is who asks. Its fields
+    are those of the first way's first visibility, with the entries hidden from the reader."""
+
+    ways: tuple[tuple[InformationVisibility, ...], ...] = ()
+    caller: InformationVisibility | None = None
+
+    def _visible(self, info: Information) -> bool:
+        if self.caller is not None and not self.caller._visible(info):
+            return False
+        return any(all(v._visible(info) for v in way) for way in self.ways)
+
+
 class InformationReader(Protocol):
     """What a read needs of the caller's sight: whether they may read one Information row.
     InformationVisibility is one; SeesEverything is the cheap one for a read whose rows are
@@ -263,6 +282,11 @@ def visible_information_clause(vis: InformationVisibility) -> ColumnElement[bool
     two must stay one definition, which tests/test_information_list.py's
     parity test enforces over a fixed matrix of callers and rows.
     """
+    if isinstance(vis, ReadAsVisibility):
+        # No list reads as a reader (ADR 0569); should one, it gets only what is public.
+        return Information.is_public.is_(True) & ~entity_id_among(
+            Information.entity_id, vis.hidden_entry_ids
+        )
     if vis.is_admin or vis.author_sees_all:
         if not vis.hides_entries:
             return true()
@@ -345,6 +369,9 @@ async def resolve_information_reader(
 
     The rows are those whose `can_see` the caller will ask: an item's own and its ancestors'.
     """
+    reading_as: ReadAsVisibility | None = session.info.get(_READ_AS, {}).get((user_id, tenant_id))
+    if reading_as is not None:
+        return reading_as
     rows = list(information)
     ids = set(entry_ids) | {row.entity_id for row in rows}
     if not ids:
@@ -376,6 +403,17 @@ async def resolve_information_reader(
 
 
 _MEMO = "information_visibility"
+# The reader a request reads as (ADR 0569), for the caller it was installed for. Kept apart from
+# the memo, which a write forgets: a read as someone writes nothing, and nothing forgets it.
+_READ_AS = "information_visibility_read_as"
+
+
+def read_as(
+    session: AsyncSession, *, user_id: uuid.UUID, tenant_id: uuid.UUID, vis: ReadAsVisibility
+) -> None:
+    """Every read in this request asks the gate for `user_id` and gets `vis` instead."""
+    session.info.setdefault(_READ_AS, {})[(user_id, tenant_id)] = vis
+    session.info.setdefault("audience_hidden", {})[(tenant_id, user_id)] = vis.audience_hidden
 
 
 def _forget(session: Session, *_: object) -> None:
@@ -403,6 +441,9 @@ async def resolve_information_visibility(
 ) -> InformationVisibility:
     """`_resolve_information_visibility`, once per session for each user, library and tier until
     the session writes (ADR 0556)."""
+    reading_as: ReadAsVisibility | None = session.info.get(_READ_AS, {}).get((user_id, tenant_id))
+    if reading_as is not None:
+        return reading_as
     memo: dict[object, InformationVisibility] = session.info.setdefault(_MEMO, {})
     key = (user_id, tenant_id, tier)
     found = memo.get(key)
@@ -420,6 +461,7 @@ async def _resolve_information_visibility(
     user_id: uuid.UUID,
     tenant_id: uuid.UUID,
     tier: tuple[bool, bool] | None = None,
+    as_reader: bool = False,
 ) -> InformationVisibility:
     """Three short-circuiting queries: every Player row this user holds in
     this tenant (Player.tenant_id is denormalized - ADR 0024 - so this
@@ -577,10 +619,13 @@ async def _resolve_information_visibility(
 
     author_sees_all = False
     author_entry_ids: frozenset[uuid.UUID] = frozenset()
-    if (
-        await membership_role_of(session, tenant_id=tenant_id, user_id=user_id)
+    # Read as a reader (ADR 0569), an account never has an Author's tier.
+    is_author = (
+        not as_reader
+        and await membership_role_of(session, tenant_id=tenant_id, user_id=user_id)
         is MembershipRole.AUTHOR
-    ):
+    )
+    if is_author:
         tenant = await session.get(Tenant, tenant_id)
         if tenant is not None and tenant.kind is TenantKind.REPOSITORY:
             author_sees_all = True
@@ -707,11 +752,7 @@ async def _resolve_information_visibility(
     scope = await session_scope(session, tenant_id, user_id)
     gm_reachable_ids = (gm_reachable_ids - scope.entries) | scope.managers
     author_entry_ids -= scope.entries
-    if (
-        author_sees_all
-        or await membership_role_of(session, tenant_id=tenant_id, user_id=user_id)
-        is MembershipRole.AUTHOR
-    ):
+    if author_sees_all or is_author:
         author_entry_ids |= frozenset(
             await session.scalars(select(Scene.entity_id).where(Scene.tenant_id == tenant_id))
         )
@@ -724,11 +765,7 @@ async def _resolve_information_visibility(
                 )
             )
         )
-    if (
-        author_sees_all
-        or await membership_role_of(session, tenant_id=tenant_id, user_id=user_id)
-        is MembershipRole.AUTHOR
-    ):
+    if author_sees_all or is_author:
         for model in (Book, Carrier, Chapter, Edition, SceneTelling, WritingBiography):
             author_entry_ids |= frozenset(
                 await session.scalars(select(model.entity_id).where(model.tenant_id == tenant_id))
@@ -790,7 +827,22 @@ async def _resolve_information_visibility(
         event_fact_ids=event_fact_ids,
         user_id=user_id,
     )
+    vis = await _gated(session, tenant_id, vis, user_id)
+    # What a contents formula leaves out for this reader (ADR 0561), kept for the reads below it
+    # in the same request, so an aggregate costs no second resolution.
+    session.info.setdefault("audience_hidden", {})[(tenant_id, user_id)] = vis.audience_hidden
+    return vis
 
+
+async def _gated(
+    session: AsyncSession,
+    tenant_id: uuid.UUID,
+    vis: InformationVisibility,
+    user_id: uuid.UUID | None,
+) -> InformationVisibility:
+    """`vis` with the entries hidden from it: what the audiences hide, what the repository an
+    entry came with hides (ADR 0437), and the alternatives that aren't used (ADR 0566) unless
+    `user_id` may write their work."""
     from sqlalchemy.orm import aliased
 
     from lorenzo_api.entry_visibility import (
@@ -840,8 +892,62 @@ async def _resolve_information_visibility(
     hidden |= unused
     if audience_hidden is not None:
         audience_hidden |= unused
-    vis = replace(vis, hidden_entry_ids=hidden, audience_hidden_entry_ids=audience_hidden)
-    # What a contents formula leaves out for this reader (ADR 0561), kept for the reads below it
-    # in the same request, so an aggregate costs no second resolution.
-    session.info.setdefault("audience_hidden", {})[(tenant_id, user_id)] = vis.audience_hidden
-    return vis
+    return replace(vis, hidden_entry_ids=hidden, audience_hidden_entry_ids=audience_hidden)
+
+
+async def reader_visibility(
+    session: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    player_ids: frozenset[uuid.UUID] = frozenset(),
+    knower_entity_ids: frozenset[uuid.UUID] = frozenset(),
+    own_entry_ids: frozenset[uuid.UUID] = frozenset(),
+) -> InformationVisibility:
+    """What a reader without an account in this read gets (ADR 0569): a player's row, a
+    character, a group, or everyone with none of these. What is public, and what names one of
+    them, through the same gate as an account's. No tier, no GM's reach, no Author's."""
+    vis = InformationVisibility(
+        is_orga=False,
+        is_admin=False,
+        player_ids=player_ids,
+        knower_entity_ids=knower_entity_ids,
+        gm_reachable_entity_ids=frozenset(),
+        own_entry_ids=own_entry_ids,
+    )
+    return await _gated(session, tenant_id, vis, None)
+
+
+async def account_reader_visibility(
+    session: AsyncSession, *, tenant_id: uuid.UUID, user_id: uuid.UUID
+) -> InformationVisibility:
+    """What a player's account reads when it signs in (ADR 0569), without an administrator's
+    tier or an Author's, whatever the account holds."""
+    return await _resolve_information_visibility(
+        session, user_id=user_id, tenant_id=tenant_id, tier=(False, False), as_reader=True
+    )
+
+
+def reading_as(
+    ways: tuple[tuple[InformationVisibility, ...], ...], caller: InformationVisibility
+) -> ReadAsVisibility:
+    """The reader who reads one of `ways`, never more than `caller` reads (ADR 0569)."""
+    from dataclasses import fields
+
+    def hidden_by(
+        pick: Callable[[InformationVisibility], frozenset[uuid.UUID]],
+    ) -> frozenset[uuid.UUID]:
+        hidden = frozenset.intersection(
+            *(frozenset().union(*(pick(v) for v in way)) for way in ways)
+        )
+        return hidden | pick(caller)
+
+    first = ways[0][0]
+    return ReadAsVisibility(
+        **{f.name: getattr(first, f.name) for f in fields(InformationVisibility)}
+        | {
+            "hidden_entry_ids": hidden_by(lambda v: v.hidden_entry_ids),
+            "audience_hidden_entry_ids": hidden_by(lambda v: v.audience_hidden),
+        },
+        ways=ways,
+        caller=caller,
+    )

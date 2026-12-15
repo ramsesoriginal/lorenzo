@@ -7093,6 +7093,109 @@ test('an alternative is removed or kept alone, and a player reads only the one u
   }
 });
 
+test('Read as a player shows their copy, with gaps where theirs has less, as their own sign-in reads it (ADR 0569)', async ({
+  browser,
+}) => {
+  test.setTimeout(180000);
+  const { owner, user, page, context, tenant } = await world(browser, { start: false });
+  try {
+    const { subject } = await tableWith(owner, tenant.id, user.id);
+    await page.goto(`/?tenant=${tenant.id}`);
+    await startAs(page, 'chapter', 'Letters home');
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill('Everyone reads this.\n\nOnly the GMs know.\n\nAnd this, again.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await text.focus();
+    await text.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(25, 30));
+    await page.keyboard.press('Control+Alt+KeyV');
+    const who = page.getByRole('dialog', { name: 'Who can see this passage' });
+    await who.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Passage with readers of its own' })).toBeVisible(
+      { timeout: 15000 },
+    );
+    const readAs = page.getByRole('button', { name: /^Reading as / });
+    // Read as is Read's: not in Write, and not before the work has readers beyond GMs and Authors.
+    await expect(readAs).toBeHidden();
+    await page.getByRole('button', { name: 'Read', exact: true }).click();
+    await expect(page.locator('article')).toContainText('Only the GMs know.');
+    await expect(readAs).toBeHidden();
+    await page.getByRole('button', { name: 'Write', exact: true }).click();
+    await page.getByRole('button', { name: /Share$/ }).click();
+    const share = page.getByRole('dialog', { name: 'Share “Letters home”' });
+    await share.getByRole('radio', { name: /Some people/ }).check();
+    await share.getByRole('checkbox', { name: /Player$/ }).check();
+    await share.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(share).toBeHidden();
+
+    await page.getByRole('button', { name: 'Read', exact: true }).click();
+    await expect(readAs).toHaveAccessibleName('Reading as you');
+    await readAs.click();
+    const menu = page.getByRole('menu', { name: 'Reading as' });
+    await expect(
+      menu.getByRole('menuitemradio', { name: 'You, the author: every passage' }),
+    ).toHaveAttribute('aria-checked', 'true');
+    const player = menu.getByRole('menuitemradio').nth(1);
+    const name = (await player.textContent())?.trim() ?? '';
+    expect(name).not.toBe('');
+    await player.click();
+    await expect(readAs).toHaveAccessibleName(`Reading as ${name}`);
+    await expect(readAs).toBeFocused();
+
+    // What the player's copy holds, and a quiet line where the writer's has more.
+    const article = page.locator('article');
+    await expect(article).not.toContainText('Only the GMs know.');
+    await expect(article.locator('.read-gap')).toHaveText([`Not in ${name}’s copy`]);
+    await expect(page.getByText(`6 words as ${name} reads it`)).toBeVisible();
+    const mine = (await article.locator('section').allInnerTexts()).map((t) => t.trim());
+    expect(mine).toEqual(['Everyone reads this.', 'And this, again.']);
+    // In Focus a chip says whose copy it is; the gap isn't printed.
+    await more(page, 'Focus');
+    const chip = page.locator('.work-readas-chip');
+    await expect(chip).toBeVisible();
+    await expect(chip).toHaveText(`Reading as ${name}`);
+    await page.getByRole('button', { name: 'Leave focus', exact: true }).click();
+    await expect(chip).toBeHidden();
+    await page.emulateMedia({ media: 'print' });
+    await expect(article.locator('.read-gap')).toBeHidden();
+    await page.emulateMedia({ media: 'screen' });
+    const audit = await new AxeBuilder({ page }).include('.work').analyze();
+    expect(audit.violations).toEqual([]);
+
+    // The player's own sign-in reads the same.
+    const entry = new URL(page.url()).searchParams.get('entry') as string;
+    const theirs = await browser.newContext({
+      storageState: {
+        cookies: [],
+        origins: [
+          {
+            origin: SITE_URL,
+            localStorage: [{ name: REFRESH_TOKEN_KEY, value: await refreshTokenFor(subject) }],
+          },
+        ],
+      },
+    });
+    try {
+      const reading = await theirs.newPage();
+      await reading.goto(`/?tenant=${tenant.id}&entry=${entry}&view=read`);
+      const own = reading.locator('article');
+      await expect(own).toContainText('Everyone reads this.', { timeout: 15000 });
+      expect((await own.locator('section').allInnerTexts()).map((t) => t.trim())).toEqual(mine);
+      await expect(reading.getByRole('button', { name: /^Reading as / })).toBeHidden();
+    } finally {
+      await theirs.close();
+    }
+
+    // Write ends it: Read reads as you again.
+    await page.getByRole('button', { name: 'Write', exact: true }).click();
+    await page.getByRole('button', { name: 'Read', exact: true }).click();
+    await expect(readAs).toHaveAccessibleName('Reading as you');
+    await expect(article).toContainText('Only the GMs know.');
+    await expect(article.locator('.read-gap')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
 test('a comment on selected words gets a mark in the margin, a reply, and is resolved and reopened (ADR 0567)', async ({
   browser,
 }) => {
@@ -7204,6 +7307,114 @@ test('a comment on selected words gets a mark in the margin, a reply, and is res
     await page.getByRole('button', { name: 'Read', exact: true }).click();
     await expect(page.locator('article')).toContainText('The ferryman waits by the water.');
     await expect(page.locator('.comment-mark')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a cross-reference names a part by its number: offered after [[#, linked from the palette, ?? where the work has no such part (ADR 0568)', async ({
+  browser,
+}) => {
+  test.setTimeout(180000);
+  const { page, context, tenant, api } = await world(browser);
+  try {
+    const text = await bookWith(page, tenant.id, ['The ford', 'The return']);
+    // The book's Chapters numbered, as a work made on Home is.
+    const here = await ok(
+      api.GET('/tenants/{tenant_id}/writing/entries/{id}', {
+        params: {
+          path: {
+            tenant_id: tenant.id,
+            id: new URL(page.url()).searchParams.get('entry') as string,
+          },
+        },
+      }),
+    );
+    const edition = here.parent_id as string;
+    const numbering = await ok(
+      api.GET('/tenants/{tenant_id}/writing/entries/{id}/numbering', {
+        params: { path: { tenant_id: tenant.id, id: edition } },
+      }),
+    );
+    await ok(
+      api.PUT('/tenants/{tenant_id}/writing/entries/{id}/numbering', {
+        params: {
+          path: { tenant_id: tenant.id, id: edition },
+          header: { 'if-match': numbering.version },
+        },
+        body: { ...numbering.settings, enabled: true },
+      }),
+    );
+    await page.reload();
+    await expect(text).toHaveValue('The return words here.', { timeout: 20000 });
+    // After [[#, the parts of the work, by number and title; the chosen one is written by its id.
+    await text.fill('See Chapter ');
+    await text.press('End');
+    await text.pressSequentially('[[#ford');
+    await expect(page.getByRole('listbox', { name: 'Names' })).toBeVisible();
+    await page.getByRole('option', { name: '1 · The ford' }).click();
+    await expect(text).toHaveValue(/^See Chapter \[\[#[0-9a-f-]{36}\]\]$/);
+    const ford = /#([0-9a-f-]{36})/.exec(await text.inputValue())?.[1] as string;
+    // "Link to a part…" links the words selected, from the palette.
+    await text.fill(`See Chapter [[#${ford}]], or go back by the crossing.`);
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await text.evaluate((area: HTMLTextAreaElement) => {
+      const at = area.value.indexOf('the crossing');
+      area.focus();
+      area.setSelectionRange(at, at + 'the crossing'.length);
+    });
+    // In the text, Ctrl+K is the editor's own link; the palette's is the page's.
+    await page.locator('[data-page-title]').click();
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.getByRole('dialog').getByRole('combobox').fill('Link to a part');
+    await page
+      .getByRole('dialog')
+      .getByRole('option', { name: /Link to a part/ })
+      .click();
+    const linker = page.getByRole('dialog', { name: 'Link “the crossing” to a part' });
+    await linker.getByRole('button', { name: '1 · The ford' }).click();
+    await expect(linker).toBeHidden();
+    await expect(text).toHaveValue(
+      `See Chapter [[#${ford}]], or go back by [[#${ford}|the crossing]].`,
+    );
+
+    // One the work doesn't have reads ?? as print shows it.
+    const gone = randomUUID();
+    await text.fill(
+      `See Chapter [[#${ford}]], or go back by [[#${ford}|the crossing]]. Not [[#${gone}]].`,
+    );
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    // Formatted while typing, out of the paragraph being written, it reads as the number the work
+    // prints; one the work doesn't have is marked, and says so.
+    await more(page, 'Show the source');
+    await page.locator('[data-page-title]').click();
+    const work = page.locator('.ls-semilive');
+    const live = work.locator('a.ls-part', { hasText: /^1$/ });
+    await expect(live).toBeVisible();
+    await expect(live).toHaveAttribute('title', '1 The ford');
+    const missing = work.locator('a.ls-part[href="#part-missing"]');
+    await expect(missing).toHaveText('??');
+    await expect(missing).toHaveAttribute('title', 'This part isn’t in this work');
+
+    // A number follows the outline: with the ford moved down, it is 2.
+    await rowMenu(page, 'The ford', 'Move down');
+    await expect(work.locator('a.ls-part', { hasText: /^2$/ })).toBeVisible({ timeout: 20000 });
+    await rowMenu(page, 'The ford', 'Move up');
+    await expect(live).toBeVisible({ timeout: 20000 });
+
+    // Read: the number, linked, and ?? unmarked; the link opens the part, in Read.
+    await page.getByRole('button', { name: 'Read', exact: true }).click();
+    const read = page.locator('.work-body article.ls-content');
+    await expect(read).toContainText('See Chapter 1, or go back by the crossing. Not ??.');
+    await expect(read.locator('a.ls-part')).toHaveCount(2);
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
+    await read.getByRole('link', { name: '1', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`entry=${ford}`));
+    await expect(page.locator('.work-body article.ls-content')).toContainText(
+      'The ford words here.',
+    );
   } finally {
     await context.close();
   }

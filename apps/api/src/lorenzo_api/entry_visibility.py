@@ -82,6 +82,11 @@ def visible_entry_clause(
     0399), so the rule is here, in the clause every entry read applies, and no read has to
     remember it. An end is never itself a relationship, so the ends are tested by the gate alone
     and the clause does not recurse."""
+    from lorenzo_api.information_visibility import ReadAsVisibility
+
+    if isinstance(vis, ReadAsVisibility):
+        # Read as a reader (ADR 0569): the gate has worked out every entry hidden from them.
+        return ~entity_id_among(entity_id, vis.hidden_entry_ids)
     if (vis.is_admin or vis.author_sees_all) and not vis.hides_entries:
         return true()
     tie = aliased(Relationship)
