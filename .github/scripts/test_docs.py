@@ -2,10 +2,13 @@
 
 Run: python3 -m unittest discover -s .github/scripts
 
-It catches three kinds of drift that a linter cannot see:
+It catches kinds of drift that a linter cannot see:
 - an app or package that is missing from one of the lists every app and package must be in;
 - an ADR or RFC file that is missing from, or out of order in, its index;
-- a mention such as "ADR 0123" or "RFC 0042" that names a number with no file.
+- a mention such as "ADR 0123" or "RFC 0042" that names a number with no file;
+- a Cloudflare Pages app whose build watch paths miss a workspace package it bundles;
+- a stored table that the ER diagram does not draw, or draws once too often;
+- an app or package with no scope label in the labels guide.
 """
 
 import json
@@ -154,6 +157,90 @@ class MentionsResolve(unittest.TestCase):
                             missing.setdefault((m.group(1), number), []).append(f"{f}:{lineno}")
         report = [f"{kind} {number}: {', '.join(where[:3])}" for (kind, number), where in sorted(missing.items())]
         self.assertEqual(report, [], "mentions of an ADR or RFC that has no file")
+
+
+class WatchPathsCoverDependencies(unittest.TestCase):
+    """A Cloudflare Pages app's build watch paths name every workspace package it bundles.
+
+    The rule is docs/operations/deployment-setup.md#build-watch-paths: the app, apps/brand, every workspace
+    package in the app's package.json dependencies and, in turn, the workspace packages those depend on, and
+    tools/brand for an app whose astro.config imports it. A path that is missing never rebuilds the site.
+    """
+
+    TOKEN = re.compile(r"`((?:apps|packages|tools)/[a-z0-9-]+)/\*\*`")
+
+    @staticmethod
+    def workspace_dependencies(package_dir: str) -> set[str]:
+        manifest = json.loads((REPO / package_dir / "package.json").read_text(encoding="utf-8"))
+        deps = manifest.get("dependencies", {})
+        return {
+            "packages/" + name.split("/", 1)[1]
+            for name, spec in deps.items()
+            if name.startswith("@lorenzo/") and str(spec).startswith("workspace:")
+        }
+
+    def expected(self, app: str) -> set[str]:
+        wanted, queue = set(), sorted(self.workspace_dependencies(app))
+        while queue:
+            package = queue.pop()
+            if package in wanted:
+                continue
+            wanted.add(package)
+            if (REPO / package / "package.json").exists():
+                queue.extend(self.workspace_dependencies(package))
+        wanted.add("apps/brand")
+        for config in (REPO / app).glob("astro.config.*"):
+            if "tools/brand" in config.read_text(encoding="utf-8"):
+                wanted.add("tools/brand")
+        return wanted
+
+    def test_lists(self):
+        problems = []
+        for doc in sorted((REPO / "docs/operations").glob("*.md")):
+            for lineno, line in enumerate(doc.read_text(encoding="utf-8").splitlines(), 1):
+                if "atch paths" not in line:
+                    continue
+                listed = set(self.TOKEN.findall(line))
+                apps = sorted(p for p in listed if p.startswith("apps/") and p != "apps/brand")
+                if len(apps) != 1 or not (REPO / apps[0] / "package.json").exists():
+                    continue
+                want = self.expected(apps[0]) | {apps[0]}
+                where = f"{doc.relative_to(REPO)}:{lineno} ({apps[0]})"
+                if want - listed:
+                    problems.append(f"{where}: missing {sorted(want - listed)}")
+                if listed - want:
+                    problems.append(f"{where}: not a dependency {sorted(listed - want)}")
+        self.assertEqual(problems, [], "build watch paths that do not match the app's dependencies")
+
+
+class ErDiagramDrawsEveryTable(unittest.TestCase):
+    """docs/architecture/diagrams/domain-model-er.md draws each stored table once, and only stored tables."""
+
+    def test_tables(self):
+        stored = set()
+        for model in sorted((REPO / "apps/api/src/lorenzo_api/models").glob("*.py")):
+            stored |= set(re.findall(r'^\s*__tablename__\s*=\s*"([a-z0-9_]+)"', model.read_text(encoding="utf-8"), re.M))
+        stored = {name for name in stored if not name.startswith("v_")}  # the read-only views are mapped like tables
+        text = (REPO / "docs/architecture/diagrams/domain-model-er.md").read_text(encoding="utf-8")
+        drawn = re.findall(r"^\s{4}([A-Z][A-Z0-9_]*) \{", text, re.M)
+        drawn_names = {name.lower() for name in drawn}
+        twice = sorted({name for name in drawn if drawn.count(name) > 1})
+        self.assertEqual(twice, [], "drawn more than once")
+        self.assertEqual(sorted(stored - drawn_names), [], "stored tables that the ER diagram does not draw")
+        self.assertEqual(sorted(drawn_names - stored), [], "drawn tables that no model stores")
+
+
+class ScopeLabelsAreListed(unittest.TestCase):
+    """docs/guides/labels-milestones-and-metadata.md names an app: and a pkg: label for every app and package."""
+
+    def test_labels(self):
+        files = tracked_files()
+        text = (REPO / "docs/guides/labels-milestones-and-metadata.md").read_text(encoding="utf-8")
+        for parent, prefix in (("apps", "app"), ("packages", "pkg")):
+            listed = set(re.findall(rf"`{prefix}:([a-z0-9-]+)`", text))
+            on_disk = directories(parent, files)
+            self.assertEqual(sorted(on_disk - listed), [], f"{parent}/ without a `{prefix}:` label in the guide")
+            self.assertEqual(sorted(listed - on_disk), [], f"`{prefix}:` labels in the guide with no {parent}/ directory")
 
 
 if __name__ == "__main__":
