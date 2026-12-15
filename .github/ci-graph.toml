@@ -3,7 +3,7 @@
 # Every directory under apps/ or packages/ with a mise.toml is a node. These are derived, so they are
 # NOT listed here: a package.json `workspace:` dependency, and a pyproject.toml uv path source.
 # Write down only what no package manager sees. A node with neither a package.json nor a
-# pyproject.toml (Kotlin, C#, apps/brand's plain CSS) MUST have a [nodes."..."] entry, even an empty
+# pyproject.toml (Kotlin, Swift, apps/brand's plain CSS) MUST have a [nodes."..."] entry, even an empty
 # one, or the `discover` job fails. Adding an app or a package: docs/guides/adding-an-app.md.
 #
 # Per node:

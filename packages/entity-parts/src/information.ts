@@ -28,7 +28,7 @@ export type InformationDraft = {
 /** If-Match for a row read from a response body: its JSON `updated_at` (ADR 0108). */
 const ifMatch = (row: { updated_at: string }) => ({ 'if-match': `W/"${row.updated_at}"` });
 
-/** The first text payload, the one an editor changes; ADR 0101 has no route to add another. */
+/** The first text payload, the one an editor changes. */
 export const textOf = (info: Information): TextPayload | undefined =>
   info.payloads.find((p): p is TextPayload => p.kind === 'description');
 
