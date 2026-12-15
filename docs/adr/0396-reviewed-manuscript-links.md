@@ -1,5 +1,7 @@
 # 0396 - Reviewed links for selected manuscript names
 
+Status: accepted and built, a slice of RFC 0047.
+
 RFC 0047 W8e uses the LorenzoScript entity link and shared editor from RFC 0027 and ADRs 0106 and 0107.
 
 ## Decision

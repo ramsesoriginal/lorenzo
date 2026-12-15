@@ -12,7 +12,15 @@ The typed client for [`apps/api`](../../apps/api) that every TypeScript app talk
 - `getAppLinks()`, `clearAppLinksCache()`, `fill()`, `AppLinks`: the registry of app links (`GET /app-links`), fetched once per page load, and the filling of its URL templates (ADR 0273).
 - `calendarDateLinks()`, `calendarEntryHref()`, `isCalendarKind()`, `CalendarLink`: the addresses of calendar entries and dates, for links in texts.
 
-What it doesn't hold: rules (the API decides what's allowed), app-shaped data, and presentation.
+- `createViewer(client)`: what a page knows of the person looking, from `GET /me` (asked once per page), such as the campaigns they GM in.
+- `createLibraryDirectory(client)`: the names of the person's libraries and what they may write in them; `forget()` empties it on sign-out.
+- `createTenantReads(client)`: the list of libraries a person can open, and one with its details.
+- `accountPreferences(client)` and `savedViewStore(client, tenantId, app, list)`: the calls the web shell's appearance dialog and saved-views control need, in the account ([ADR 0532](../../docs/adr/0532-preferences-and-saved-views-in-the-account.md)).
+- `showBell(client, shell, hub)`, `showLibraries(client, shell, current, onChange)` and `pollDelay()`: fill the web shell's bell (the unread count, polled) and library switcher from the API.
+- `gmWords()`, `gmWordsOfRoster()`, `DEFAULT_GM_WORDS`: what a campaign calls its game master ([ADR 0294](../../docs/adr/0294-the-gms-title-per-campaign.md)).
+- `errorMessage(error)`: what an error says, for showing to the person.
+
+What it doesn't hold: rules (the API decides what's allowed; what these reads return only decides what is shown) and presentation beyond the calls the web shell makes of it.
 
 ```ts
 import { createLorenzoClient, unwrap } from '@lorenzo/api-client';

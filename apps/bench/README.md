@@ -25,7 +25,7 @@ mise run //apps/bench:test-e2e-api # real API, needs Postgres
 mise run //apps/bench:build      # static site in dist/
 ```
 
-The sample and sign-in suite (`test-e2e`) builds the site and serves it on ports 4331 and 4332. The real-API suite (`test-e2e-api`) uses the launchers and ports of the Beings suite (fake Authgear 4410, API 8775, site 4341) with the database `lorenzo_bench_e2e`, so run it and Beings' suite separately; `E2E_REUSE_SERVERS=1` reuses servers already running.
+The sample and sign-in suite (`test-e2e`) builds the site and serves it on the ports in `playwright.config.ts`. The real-API suite (`test-e2e-api`) uses the launchers and ports of the Beings suite ([`apps/beings/tests/e2e/support/env.ts`](../beings/tests/e2e/support/env.ts)) with a database of its own (`playwright.api.config.ts`), so run it and Beings' suite separately; `E2E_REUSE_SERVERS=1` reuses servers already running.
 
 Keyboard: on a focused tab, Alt+Left/Right reorders, Alt+Shift+arrows splits it to that side, Alt+F floats it, Ctrl+Alt+arrows move it into the group beside, Alt+D docks it back; the palette lists them ([ADR 0257](../../docs/adr/0257-bench-keyboard-moves-for-tabs.md)).
 

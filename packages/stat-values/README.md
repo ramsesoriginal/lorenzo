@@ -2,8 +2,7 @@
 
 Reading and writing an entry's stat values through `apps/api`, and parsing what a person types for
 one ([ADR 0263](../../docs/adr/0263-inventory-web-editing-stat-values.md), extracted by
-[ADR 0272](../../docs/adr/0272-beings-editing-stats-and-handing-over.md)). Used by `apps/inventory-web`
-(for items) and `apps/beings` (for beings).
+[ADR 0272](../../docs/adr/0272-beings-editing-stats-and-handing-over.md)).
 
 - `statDefinitions(client, tenantId)`: every stat that is not a tag, with its group's name.
 - `statVocabulary(client, tenantId)`: every stat, tags included, in the library's group and definition order (ADR 0278, 0283).

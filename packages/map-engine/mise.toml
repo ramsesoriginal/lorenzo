@@ -1,11 +1,15 @@
 [tasks.dev]
+description = "Run the tests (this package has no server)"
 run = "uv run pytest"
 
 [tasks.lint]
+description = "Lockfile freshness + ruff check + format check + mypy"
 run = ["uv lock --check", "uv run ruff check .", "uv run ruff format --check .", "uv run mypy src"]
 
 [tasks.test]
+description = "Run the tests"
 run = "uv run pytest"
 
 [tasks.build]
+description = "Build the wheel and sdist"
 run = "uv build"

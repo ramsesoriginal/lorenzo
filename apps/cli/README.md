@@ -82,6 +82,7 @@ Or pipe a token in with `--token-stdin`. A token from the stored login is used l
 | --- | --- |
 | `lorenzo --version` | Says which version is installed. Needs no login |
 | `lorenzo whoami [--json]` | Asks the API who the token you'd use belongs to, and says where the token came from: the check that a login works |
+| `lorenzo legal [--json]` | Says where the legal notice and the privacy policy of the Lorenzo you use are, from the API's public registry. Needs no login. See [Legal notice and privacy policy](#legal-notice-and-privacy-policy) |
 | `lorenzo tenant list [--kind repository\|play] [--json]` | The tenants you belong to, with each one's kind and your role |
 | `lorenzo tenant create <name> [--slug S] [--description D] [--kind KIND] [--yes] [--json]` | Creates a tenant and makes you its owner (a `repository`, which is what an import needs, unless `--kind play`; the kind can't be changed later). Asks first at a terminal; `--yes` skips the question, and without a terminal or with `--json` nothing is created unless `--yes` is given. Needs the tenant-creator role. It starts empty: `lorenzo apply --starter neutral` next |
 | `lorenzo tenant show <tenant>` | Reads one tenant (its `kind`, whether it is published) - the first call through the generated client |

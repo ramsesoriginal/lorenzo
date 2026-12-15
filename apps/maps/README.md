@@ -77,9 +77,9 @@ Frames and axes ([ADR 0369](../../docs/adr/0369-frames-and-axes.md), [ADR 0370](
 
 Set `PUBLIC_API_BASE_URL`, `PUBLIC_AUTHGEAR_ENDPOINT` and `PUBLIC_AUTHGEAR_CLIENT_ID` from `.env.example`.
 Use Node and pnpm from the repository. `mise run //apps/maps:dev` serves port 4328; `lint`, `test`, `build` and `test-e2e` are the other tasks (`mise run //apps/maps:<task>`). The browser tests run against the real API on a disposable
-database, with launcher ports of their own (Authgear 4415, API 8780, site 4346). Reads are held in memory
+database, with launcher ports of their own (`tests/e2e/support/env.ts`). Reads are held in memory
 for a few seconds under the viewer's scope (`@lorenzo/read-cache`); nothing private is kept in browser
-storage. Remembered in this browser: the theme, the Map's Look (`lorenzo:maps:look`), how each sphere Map is drawn (`lorenzo:maps:projection:<map>`), the height and unit last used on each Map (`lorenzo:maps:height:<map>`) and the key chosen for each tool (`lorenzo:maps:keys`); the tab's `sessionStorage` holds the page to return to after sign-in and who you are and your libraries, never entry content.
+storage, and never entry content. What the app does keep in the browser is listed in [`apps/legal/src/lib/storage-keys.ts`](../legal/src/lib/storage-keys.ts).
 
 ## Hosting
 

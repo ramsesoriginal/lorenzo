@@ -8,7 +8,7 @@ goes through [`apps/api`](../api); the app holds no durable private cache and no
 
 ## What it does
 
-- **Webs** first (Home is the webs of the library you work in, with Continue, and a new web, rename and delete), then **Relationships**: a searchable list of what the person may see, and for those
+- **Relationships**: a searchable list of what the person may see, and for those
   who write relationships (Owners, Organizers, Authors and GMs, and a player for a being they control) a dialog that makes one from two ends,
   a direction, an optional type and an audience (restricted unless opened).
 - One relationship's page: the sentence that says it, what it is of, what it holds, and the changes a
@@ -19,7 +19,7 @@ goes through [`apps/api`](../api); the app holds no durable private cache and no
   words what it is told.
 - **Types**: a screen for relationship types and standings, with their scales, and a starter set of types
   offered to an empty library.
-- **Webs**: a saved view of relationships (the entries it shows, the types it is limited to and a layout),
+- **Webs** (Home is the webs of the library you work in, with Continue, and a new web, rename and delete): a saved view of relationships (the entries it shows, the types it is limited to and a layout),
   drawn as a graph with circle, radial, stress, ForceAtlas2, manual or layered layouts by
   [`@lorenzo/graph-renderer`](../../packages/graph-renderer), and read through a calendar date or as an
   Event's participants read it.

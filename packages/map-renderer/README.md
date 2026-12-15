@@ -3,7 +3,7 @@
 Hand-written SVG drawing of a Lorenzo Map ([ADR 0339](../../docs/adr/0339-the-map-renderer.md)).
 No map library, no tiles, no canvas, no network, no runtime dependency: it draws what it is given
 and never fetches, writes or stores anything. It ships TypeScript source, as the other packages
-do, and Lorenzo Maps ([ADR 0340](../../docs/adr/0340-the-map-view-in-lorenzo-maps.md)) is its consumer.
+do ([ADR 0340](../../docs/adr/0340-the-map-view-in-lorenzo-maps.md) is the view that draws with it).
 
 ```ts
 import '@lorenzo/map-renderer/map.css'; // the classes the drawing uses, in brand tokens only

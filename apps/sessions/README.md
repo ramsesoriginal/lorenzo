@@ -65,7 +65,7 @@ restrictions. Ordinary order rulings and each being's support remain independent
 
 ## Page frame
 
-Sessions is on the web shell ([ADR 0441](../../docs/adr/0441-sessions-moves-into-the-web-shell.md)): the header, palette, apps sheet, status bar and the account menu with Appearance come from [`@lorenzo/app-shell`](../../packages/app-shell/README.md) over the shared brand. `src/layouts/Base.astro` sets `shell="web"` and the `list-detail` template and names the product, its tabs (Sessions, Scenes and Lived order, the last two for a library) and its welcome text.
+Sessions is on the web shell ([ADR 0441](../../docs/adr/0441-sessions-moves-into-the-web-shell.md)): the header, palette, apps sheet, status bar and the account menu with Appearance come from [`@lorenzo/app-shell`](../../packages/app-shell/README.md) over the shared brand. `src/layouts/Base.astro` sets the `list-detail` template and names the product, its tabs (Sessions, Scenes and Lived order, the last two for a library) and its welcome text.
 
 ## What a save draws again
 

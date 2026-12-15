@@ -1,6 +1,6 @@
 # @lorenzo/read-cache
 
-A cache of what an app reads from the API, kept in front of `fetch`, and a bounded prefetch queue ([ADR 0325](../../docs/adr/0325-one-read-cache-and-what-it-may-hold.md)). Calendars, Sessions, Maps and Social use it. It is bounded session memory, never an offline grant and never authorization: the API still decides every read and write, and a held answer is only ever served to the viewer it was read for.
+A cache of what an app reads from the API, kept in front of `fetch`, and a bounded prefetch queue ([ADR 0325](../../docs/adr/0325-one-read-cache-and-what-it-may-hold.md)). It is bounded session memory, never an offline grant and never authorization: the API still decides every read and write, and a held answer is only ever served to the viewer it was read for.
 
 ## Using it
 
@@ -25,6 +25,13 @@ reads.configure(JSON.stringify([viewerId, tenantId, role, flags])); // once the 
 ```
 
 Every typed call through that client is then cached, and every write invalidates (before the request and after it).
+
+An app usually wants less than that, given by:
+
+- `createAppReads({ app, policy, isPureWrite?, fetch? })`: `createFetchCache` with the tab's storage (`tabStorage()`), keys prefixed by the app, and a retry of a read that fails in a way that may pass, announced as the `lorenzo:read-retry` window event (`READ_RETRY_EVENT`).
+- `identityPolicy(url)`: the policy of the paths every app reads the same way (`/me`, `/tenants`, `/app-links`: `IDENTITY`), or null for any other path. `HELD` is the policy of a library's reads.
+- `viewerScope(viewer)`: the scope to `configure` when the viewer alone decides what they may read.
+- `createStaleCache(fetch)`: the answer last fetched for each key, to show at once while it is fetched again, and redraw only if it changed; `prefetch(key)` fetches ahead of a click.
 
 ## What it holds, and where
 
