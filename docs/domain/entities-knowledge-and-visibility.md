@@ -10,7 +10,7 @@ In the product an entity is an **entry**, and what it is (an item, a being, a pl
 
 ## State is game-system-specific
 
-The same entity can carry different stats/state depending on which game system is looking at it — a character might have D&D stats in one campaign and Warhammer Wrath & Glory stats in another, if the same underlying repository gets used across systems (see [repositories](repositories.md)).
+The same entity can carry different stats/state depending on which game system is looking at it — a character might have D&D stats in one campaign and Warhammer Wrath & Glory stats in another, because one library can hold several game systems side by side, each campaign naming the one it plays (below; repositories are not tied to one system either, see [repositories](repositories.md)).
 
 A library can hold the vocabulary of several game systems side by side, each with its own stats, and a campaign names the one it plays ([RFC 0052](../rfcs/0052-game-systems-in-one-library.md)). A template says how an entry is read as a sheet: which stats and notes, in what order, optionally for one kind and for the entries under one ancestor. A feature is an entry that something can have, such as a spell, a feat or a playbook move; rules say which an entry is granted and what it may choose ([RFC 0054](../rfcs/0054-features-grants-and-choices.md)). A stat can also hold dice ([RFC 0056](../rfcs/0056-dice-values.md)). [Modelling a game system](../guides/modelling-a-game-system.md) says how to set one up.
 
@@ -67,6 +67,6 @@ deleting the Being removes it.
 
 ## Writing and Sessions
 
-Prose in a [manuscript](writing.md) is read through its own entry's audience, like any text. An Edition's reviewers read that Edition and write notes only they and the Authors can read; reviewing gives no access to anything else.
+Prose in a [manuscript](writing.md) is read through its own entry's audience, like any text. An Edition's reviewers read that Edition and comment on its passages, seeing only the threads they started; reviewing gives no access to anything else.
 
 People see the Sessions they GM or play in. A player can keep a note visible to its author and the Session's GMs, or share it with the Session's participants. A reusable Scene's notes stay separate from notes on one appearance of it, so another group using the same Scene never receives them. GMs prepare an outline and explicitly record what was played ([ADR 0317](../adr/0317-sessions-scenes-and-collaborative-planning.md)).

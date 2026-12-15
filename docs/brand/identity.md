@@ -1419,7 +1419,7 @@ them into the words above.
 | **Entry** | Any one thing in a library or repository, when its kind does not matter (search results, links). Otherwise use the specific noun. | Entity |
 | **Kind** | What an entry is: item, being, location, map, fact, event, calendar, clock and others. An entry can be several kinds at once: a sentient sword is an item and a being. | Role, type, facet |
 | **Item** | A kind: an object | |
-| **Catalog item** | Describes a sort of object ("Longsword") | Base item, prototype, template |
+| **Catalog item** | Describes a sort of object ("Longsword"). A catalog item is not a template (below). | Base item, prototype |
 | **Inventory item** | One specific item that exists in play ("Mira's longsword") | Instance, item instance |
 | **Catalog** | A library's list of catalog items | |
 | **Being** | A kind: anything that acts, such as a person, a creature or a sentient sword | |
@@ -1428,6 +1428,10 @@ them into the words above.
 | **Group** | A named set of beings that can own things | Party |
 | **Stat**, **stat group** | A named value such as weight, and a bundle of them | Stat definition |
 | **Tag** | A yes/no stat shown as a label | |
+| **Game system** | The vocabulary of one game's rules kept in a library: its stat groups, stats and templates. A library can hold several; a campaign names the one it plays. | |
+| **Template** | How an entry is read as a sheet: which stats and notes, in what order, optionally for one kind or for the entries under one ancestor | |
+| **Feature** | Something an entry can have: a spell, a feat, a boon, a playbook move | |
+| **Feature instance** | What a holder has of a feature, with its own state such as uses spent. Made by awarding the feature. | |
 | **Formula** | A stat worked out from other stats | Computed stat |
 | **Link name** | What links call an entry (`[[Longsword]]`). "Slug" is accepted beside it: the label says "Link name" with "slug" as a hint, and code, addresses and the command line say slug. | |
 | **Picture**, **cover** | An entry's or library's picture, and a repository's cover picture | |
@@ -1524,6 +1528,9 @@ and bridge are command-line words.
 | **Tied to a date** | A Map or Location linked to a calendar day, month or year: "Tied to this date", "Not tied to a date", "Tied to other dates" | Existed at |
 | **Fact** | A true statement about the world, with its own audience ("Canonical fact") | Information |
 | **Event** | Something that happened. Order is only what is said: "Happened before", "Happened after", "Causes". | |
+| **Relationship** | A tie between two entries: parent of, ally of, a standing with a group | Link |
+| **Standing** | A stat on a relationship, such as honor or reputation | Score |
+| **Web** | A saved view of relationships: the entries it shows, a layout and hand placements. Its kind reads "Social web". | Network, graph (as a name) |
 | **Calendar** | A world's own months and festivals, with weeks and moons | |
 | **Clock** | Keeps time on its own, ticking or timeless. It has readings ("Clock readings") and can be converted to another clock. | |
 | **Session** | One sitting of a campaign, with a real-world date ("Real-world date") | |
@@ -1531,7 +1538,13 @@ and bridge are command-line words.
 | **Book**, **Edition**, **Chapter** | A work; one shape of a Book ("New edition"); a part of an Edition or of another Chapter ("Add chapter") | |
 | **Telling** | One use of a Scene in a Book, shared or made independent ("Make independent") | |
 | **Manuscript** | The prose and pictures of an entry, apart from its description and notes | |
-| **Reviewer** | Someone given read access to one Edition, who writes review notes only they and the Authors see | |
+| **Reviewer** | Someone given read access to one Edition, who comments on its passages and sees only the threads they started | |
+| **Carrier** | An entry with prose of its own that also points, in order, at writing that lives elsewhere. Pointing is not containing. | |
+| **Byline** | Who wrote a part, in the world: an entry or a name typed for it ("Add a byline") | |
+| **Alternative** | One of the tellings a slot holds, one of which is chosen ("Add an alternative"). Readers get the chosen one. | |
+| **Comment** | A thread, with replies, on a passage of text, which can be resolved ("Comment", "Comments") | Review note |
+| **Read as** | Reading a work as one of its readers, to see what they get ("Reading as {name}") | |
+| **Look** | How a work reads and prints: Plain, Book, Tome, Scroll or Newspaper ("Look…") | |
 
 These words come from what the apps already say. A word for something not yet shown, such as a frame or an axis, is added here before it goes onto a screen.
 
