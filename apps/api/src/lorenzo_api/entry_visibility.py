@@ -82,9 +82,24 @@ def visible_entry_clause(
     0399), so the rule is here, in the clause every entry read applies, and no read has to
     remember it. An end is never itself a relationship, so the ends are tested by the gate alone
     and the clause does not recurse."""
+    from lorenzo_api.information_visibility import ReadAsVisibility
+
+    if isinstance(vis, ReadAsVisibility):
+        # Read as a reader (ADR 0569): the gate has worked out every entry hidden from them.
+        return ~entity_id_among(entity_id, vis.hidden_entry_ids)
     if (vis.is_admin or vis.author_sees_all) and not vis.hides_entries:
         return true()
     tie = aliased(Relationship)
+    if vis.unused_alternative_ids:
+        # An alternative that isn't used is hidden from whoever can't write its work (ADR 0566).
+        return (
+            ~entity_id_among(entity_id, vis.unused_alternative_ids)
+            & _entry_gate(vis, entity_id)
+            & ~exists().where(
+                tie.entity_id == entity_id,
+                ~(_entry_gate(vis, tie.end_a) & _entry_gate(vis, tie.end_b)),
+            )
+        )
     return _entry_gate(vis, entity_id) & ~exists().where(
         tie.entity_id == entity_id,
         ~(_entry_gate(vis, tie.end_a) & _entry_gate(vis, tie.end_b)),
@@ -145,6 +160,7 @@ async def require_visible_entry(
         from lorenzo_api.exceptions import EntityNotFoundError
 
         raise EntityNotFoundError(detail=f"No entity with id {entity_id} in tenant {tenant_id}")
+    from lorenzo_api.manuscript_alternatives import unused_candidate
     from lorenzo_api.models import SceneAppearance, StorySession
 
     planning_cache = session.info.setdefault("planning_entry_checks", {})
@@ -165,6 +181,9 @@ async def require_visible_entry(
                     exists().where(CalendarPeriod.entity_id == entity_id),
                     exists().where(CalendarObservance.entity_id == entity_id),
                     exists().where(Relationship.entity_id == entity_id),
+                    # An alternative that isn't used is hidden whatever its own audience says
+                    # (ADR 0566).
+                    unused_candidate(entity_id),
                 ),
             )
         )

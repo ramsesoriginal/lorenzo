@@ -7,7 +7,8 @@ import type { ExportSnapshot } from '../manuscript-export';
 import { type Slot, slotOf } from '../slot-words';
 
 export type Part =
-  | { kind: 'heading'; depth: number; text: string }
+  /** `id` is the part's, so a cross-reference to it can link to its heading (ADR 0568). */
+  | { kind: 'heading'; depth: number; text: string; id?: string }
   /** An issue's number and in-world date, under its title: "No. 14 · 14 Reaping 1347" (ADR 0545). */
   | { kind: 'dateline'; text: string }
   /** Who wrote the part, in the world, under its heading: "by Orlea Vint" (ADR 0564). */
@@ -25,6 +26,14 @@ type Task = {
   depth: number;
   piece?: boolean;
 };
+
+/**
+ * What a cross-reference to each part of the export shows (ADR 0568): its number as printed, or its
+ * title when it has none. A part that isn't in the export is missing, and shows `??`.
+ */
+export function partNames(snapshot: ExportSnapshot): Map<string, string> {
+  return new Map(snapshot.entries.map((entry) => [entry.id, entry.number || entry.name]));
+}
 
 export function exportParts(snapshot: ExportSnapshot): Part[] {
   const entries = new Map(snapshot.entries.map((entry) => [entry.id, entry]));
@@ -57,6 +66,7 @@ export function exportParts(snapshot: ExportSnapshot): Part[] {
         kind: 'heading',
         depth: Math.min(task.depth, 6),
         text: `${entry.number ? `${entry.number} ` : ''}${entry.name}`,
+        id: entry.id,
       });
     // An issue's dateline, under its title.
     const dated =
@@ -88,6 +98,15 @@ export function exportParts(snapshot: ExportSnapshot): Part[] {
         pending.push({
           kind: 'entry',
           id: element.id,
+          depth: task.depth + 1,
+          piece: task.id === snapshot.root_id && entry.kind === 'edition',
+        });
+      // A slot of alternatives is written as the one it uses, with no trace of the others
+      // (ADR 0566).
+      else if (element.kind === 'alternatives' && element.chosen_id)
+        pending.push({
+          kind: 'entry',
+          id: element.chosen_id,
           depth: task.depth + 1,
           piece: task.id === snapshot.root_id && entry.kind === 'edition',
         });

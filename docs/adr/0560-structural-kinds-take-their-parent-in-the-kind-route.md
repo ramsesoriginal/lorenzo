@@ -41,5 +41,11 @@ Decided with the maintainer while building the routes:
 - **A member of a social web may itself be a web or a relationship.**
 - **A kind is not removed while something rests on it:** a calendar's periods and observances, a period's child
   periods and dated entries, a Book's Editions, a Scene's tellings, and an Edition's or telling's manuscript placements.
-- **A source that adds a calendar period, observance, Edition or Scene telling after a copy is not yet carried by
-  updates:** its snapshot lacks the parent. A later slice.
+- **A source that adds or removes a calendar period, observance, Edition or Scene telling after a copy is carried by
+  updates.** The snapshot names what each rests on (`calendar_period`: calendar, year, segment, day, parent;
+  `observance_calendar`; `edition_book`; `scene_telling_scene`) by origin, as connection ends are. The library's own copy
+  of that entry is used, and the kind is skipped with the reason until it is there. A changed Book or Scene follows; a
+  period's date and an observance's calendar are changed in the library itself. A snapshot taken before these keys, on an
+  entry that already had the kind, treats the missing key as unknown and offers no change. A released row hashed without
+  the keys is still released, so older releases neither show as edited nor fail to be made current again. The release
+  document format does not change.

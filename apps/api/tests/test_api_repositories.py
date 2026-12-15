@@ -84,6 +84,7 @@ async def test_granting_publishing_browsing_and_removing(
             "Telling",
             "Appearance",
             "Joined Chapter",
+            "Alternatives",
             "Carrier",
         }
         assert by_name["Blade"]["kinds"] == ["item_instance"]

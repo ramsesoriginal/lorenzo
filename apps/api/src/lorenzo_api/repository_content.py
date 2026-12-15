@@ -86,6 +86,7 @@ from lorenzo_api.models import (
     LivedBefore,
     Location,
     LocationPart,
+    ManuscriptAlternatives,
     ManuscriptByline,
     ManuscriptContents,
     ManuscriptLook,
@@ -396,6 +397,8 @@ class Content:
     manuscript_bylines: dict[uuid.UUID, list[dict[str, Any]]] = field(default_factory=dict)
     # Each newspaper piece's slot that isn't Column (ADR 0544).
     manuscript_slots: dict[uuid.UUID, str] = field(default_factory=dict)
+    # A slot of alternatives -> the telling that is used (ADR 0566).
+    manuscript_alternatives: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
     # An Edition's issue number, where it has one (ADR 0545).
     edition_numbers: dict[uuid.UUID, int] = field(default_factory=dict)
     carrier_coverage: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
@@ -774,6 +777,13 @@ async def load_content(session: AsyncSession, tenant_id: uuid.UUID) -> Content:
     c.manuscript_slots = dict(
         await rows(
             ManuscriptSlot.entity_id, ManuscriptSlot.slot, where=ManuscriptSlot.tenant_id == t
+        )
+    )
+    c.manuscript_alternatives = dict(
+        await rows(
+            ManuscriptAlternatives.entity_id,
+            ManuscriptAlternatives.chosen_entity_id,
+            where=ManuscriptAlternatives.tenant_id == t,
         )
     )
     c.manuscript_numbering = dict(
@@ -1906,6 +1916,19 @@ def _rule_json(rule: dict[str, Any], name: Namer) -> dict[str, Any]:
     }
 
 
+# What each structural kind rests on, as its snapshot key (the 2026-12-14 addenda of ADR 0560 and
+# ADR 0563). Snapshots and released rows made before these keys lack them: an update reads a missing
+# one, on an entry that already had the kind, as unknown and offers no change, and a released row
+# hashed without them is still released (`repository_digest.Row.legacy`).
+PARENT_KEYS: dict[str, str] = {
+    "calendar_period": "calendar_period",
+    "observance_calendar": "observance",
+    "edition_book": "edition",
+    "scene_telling_scene": "scene_telling",
+    "scene_appearance_scene": "scene_appearance",
+}
+
+
 def entity_snapshot(
     content: Content, index: EntityIndex, entity_id: uuid.UUID, name: Namer
 ) -> dict[str, Any]:
@@ -2061,6 +2084,47 @@ def entity_snapshot(
         **(
             {"observance_rule": content.observances[entity_id]["rule"]}
             if entity_id in content.observances
+            else {}
+        ),
+        # What a structural kind rests on, named as the ends of a connection are, so an update
+        # that adds the kind after a copy can translate it (the 2026-12-14 addenda of ADR 0560
+        # and ADR 0563). A snapshot taken before these keys has none of them: see
+        # `PARENT_KEYS`.
+        **(
+            {
+                "calendar_period": {
+                    "calendar": name("entity", content.calendar_periods[entity_id]["calendar"]),
+                    "year": content.calendar_periods[entity_id]["year"],
+                    "segment": content.calendar_periods[entity_id]["segment"],
+                    "day": content.calendar_periods[entity_id]["day"],
+                    "parent": (
+                        name("entity", content.calendar_periods[entity_id]["parent"])
+                        if content.calendar_periods[entity_id]["parent"]
+                        else None
+                    ),
+                }
+            }
+            if entity_id in content.calendar_periods
+            else {}
+        ),
+        **(
+            {"observance_calendar": name("entity", content.observances[entity_id]["calendar"])}
+            if entity_id in content.observances
+            else {}
+        ),
+        **(
+            {"edition_book": name("entity", content.editions[entity_id])}
+            if entity_id in content.editions
+            else {}
+        ),
+        **(
+            {"scene_telling_scene": name("entity", content.tellings[entity_id]["scene"])}
+            if entity_id in content.tellings
+            else {}
+        ),
+        **(
+            {"scene_appearance_scene": name("entity", content.scene_appearances[entity_id])}
+            if entity_id in content.scene_appearances
             else {}
         ),
         "name": content.entities[entity_id],

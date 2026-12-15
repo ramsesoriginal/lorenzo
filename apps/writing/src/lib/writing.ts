@@ -17,6 +17,17 @@ import {
   segmentsOf,
 } from '@lorenzo/lorenzoscript-semilive-editor';
 import { modernAddress } from './addresses';
+import {
+  addAlternative,
+  chooseAlternative,
+  confirmRemoveAlternative,
+  keepOnly,
+  keepThisOne,
+  removeAlternative,
+  restoreAlternative,
+  undoKeepThisOne,
+} from './alternatives';
+import { rememberAlternative } from './alternatives-pure';
 import { client, fetchAllPages, LorenzoApiError, loadFile, unwrap } from './api';
 import { isAuthConfigured, isAuthenticated, login, logout } from './auth';
 import { groupedMenu } from './block-menu';
@@ -32,6 +43,15 @@ import {
 import { renameEntry } from './book';
 import { bylineChip, CARRIES_BYLINES } from './bylines';
 import {
+  drawMarks,
+  listThreads,
+  newComment,
+  openThread,
+  readThreads,
+  type Thread,
+  targetOf,
+} from './comments';
+import {
   compositionScreen,
   editorOf,
   entityRead as entityOf,
@@ -40,6 +60,14 @@ import {
   writingAddress,
 } from './composition';
 import { API_BASE_URL, BRANDING_CSS_URL } from './config';
+import {
+  linkPartHere,
+  onWorkParts,
+  partCompletions,
+  partLabel,
+  readParts,
+  workParts,
+} from './cross-references';
 import {
   draftKey,
   forgetDrafts,
@@ -54,6 +82,7 @@ import { describeFocus, type FocusPlace, restore } from './focus-place';
 import { historyPlace } from './history-place';
 import {
   dropTo,
+  elementOf,
   insetPlaces,
   nameFromWords,
   type OutlineElement,
@@ -62,7 +91,7 @@ import {
   stepTo,
 } from './insets';
 import { issueBeside } from './issue-words';
-import { linkReview } from './link-review';
+import { linkReview, partLinker } from './link-review';
 import { countSources } from './manuscript-count';
 import { exportControls } from './manuscript-export';
 import { renderWithMentions } from './mentions';
@@ -97,6 +126,7 @@ import {
   savedLayout,
   savedMarkup,
 } from './shelf-list';
+import { alternativeKeys, currentSlot, firstSlot, type SlotView, slotView } from './slot-view';
 import { isPiece, slotChip } from './slots';
 import {
   STYLE_LABELS,
@@ -145,6 +175,13 @@ const fingerprint = (payloads: DraftPayload[]) =>
 /** Every text on the page with its editor, so that a step of the history finds it after a redraw. */
 const controls = new WeakMap<HTMLTextAreaElement, Editor>();
 
+// A cross-reference shows its part's number: when the work's parts are read, or a part is moved
+// or renamed, the texts that hold one are drawn again (ADR 0568).
+onWorkParts(() => {
+  for (const text of document.querySelectorAll<HTMLTextAreaElement>('textarea.editor-content'))
+    if (text.value.includes('[[#')) void controls.get(text)?.refresh();
+});
+
 /** The text `payload` where it is on the page now, as the history reads and writes it (ADR 0540). */
 function textOf(payload: string): TextAccess | null {
   // A text of the part, of a passage in it (ADR 0546), or of a Scene in it (ADR 0552).
@@ -167,6 +204,12 @@ function textOf(payload: string): TextAccess | null {
 
 /** A Scene whose page opens next with its Details open: asked for from its card (ADR 0552). */
 let detailsNext: string | null = null;
+/** A new alternative, made just now: the caret goes into it once its text is on the page. */
+let caretInto: string | null = null;
+/** The Scene the caret was last in on the page, and how the page adds an alternative to it, for
+ * the palette's "Add an alternative" (ADR 0566). */
+let lastScene: string | null = null;
+let addAlternativeHere: ((telling: string) => void) | null = null;
 
 /** The parts mounted on the page, by id, as a step of their blocks reads and puts them back. */
 const parts = new Map<string, { read(): DraftPayload[]; put(payloads: DraftPayload[]): void }>();
@@ -216,6 +259,40 @@ export async function start() {
     // The page's Undo is the first entry, named for the step it takes back (ADR 0540).
     commands: () => [
       ...pageCommands(),
+      // For the Scene the caret was last in, while it is on the page (ADR 0566).
+      ...(lastScene &&
+      addAlternativeHere &&
+      document.querySelector(`.work-scene[data-telling="${CSS.escape(lastScene)}"]`)
+        ? [
+            {
+              id: 'writing.add-alternative',
+              name: 'Add an alternative',
+              keywords: ['alternatives', 'version', 'scene'],
+              run: () => {
+                if (lastScene) addAlternativeHere?.(lastScene);
+              },
+            },
+          ]
+        : []),
+      // Only where a slot of alternatives is on the page: nothing is added unasked (ADR 0566).
+      ...(document.querySelector('.work-slot[data-alternatives]')
+        ? [
+            {
+              id: 'writing.next-alternative',
+              name: 'Show the next alternative',
+              keywords: ['alternatives', 'switch', 'version'],
+              keys: alternativeKeys().next,
+              run: () => (currentSlot() ?? firstSlot())?.step(1),
+            },
+            {
+              id: 'writing.previous-alternative',
+              name: 'Show the previous alternative',
+              keywords: ['alternatives', 'switch', 'version'],
+              keys: alternativeKeys().previous,
+              run: () => (currentSlot() ?? firstSlot())?.step(-1),
+            },
+          ]
+        : []),
       {
         // The block menu of the part being worked in, as its grip opens it (ADR 0536).
         id: 'writing.block-options',
@@ -267,7 +344,7 @@ export async function start() {
       shell?.account({ state: 'signed-in', label: me.email ?? undefined });
       shell?.reveal();
       shell?.statusBar({ sync: 'synced', syncedAt: new Date() });
-      await reviewScreen(host, reviewTenant, reviewEdition, me.id);
+      await reviewScreen(host, reviewTenant, reviewEdition);
       return;
     }
 
@@ -363,6 +440,9 @@ function warmPart(tenant: string, id: string, telling = false) {
 
 /** A telling of a Scene in a work, which writes in the Scene's own text (ADR 0536). */
 type Telling = { id: string; scene: string };
+
+/** A thread chosen in Comments on another part, opened once that part is drawn (ADR 0567). */
+let openingThread: string | null = null;
 
 async function manuscript(
   host: HTMLElement,
@@ -635,8 +715,11 @@ async function manuscript(
   const ownTexts = () => [
     ...editor.read().flatMap((p) => (p.kind === 'description' ? [p.content] : [])),
     ...[...passageViews.values()].flatMap((view) => view.texts().map((t) => t.content)),
-    // And those of its Scenes, written on the page (ADR 0552).
-    ...[...sceneViews.values()].flatMap((view) => view.texts().map((t) => t.content)),
+    // And those of its Scenes, written on the page (ADR 0552), but not an alternative a slot
+    // doesn't use: the count is of what Read shows (ADR 0566).
+    ...[...sceneViews.values()]
+      .filter((view) => !unusedHere(view.id))
+      .flatMap((view) => view.texts().map((t) => t.content)),
   ];
   const count = draftCount(ownTexts, { tenant, id: entry, scope: 'direct' });
   const sessionGoal = writingSession(API_BASE_URL, account, tenant, ownTexts);
@@ -956,6 +1039,28 @@ async function manuscript(
   // Scenes (ADR 0552): each drawn in full where the outline places it among the part's own blocks,
   // edited there and saved to the text it reads; its grip moves it among the blocks.
   const sceneViews = new Map<string, SceneView>();
+  // Slots of alternatives (ADR 0566): each drawn as the alternative it shows, with its counter.
+  const slotViews = new Map<string, SlotView>();
+  /** The slot on this page that the telling `id` is an alternative in, or null. */
+  const slotOf = (id: string) => {
+    for (const insets of places.values())
+      for (const inset of insets)
+        if (inset.kind === 'alternatives' && inset.alternatives.includes(id)) return inset;
+    return null;
+  };
+  /** An alternative its slot doesn't use: Read doesn't show it, so the count leaves it out. */
+  const unusedHere = (id: string) => {
+    const slot = slotOf(id);
+    return !!slot && slot.chosen !== id;
+  };
+  /** A slot as a part of the page that moves: its name is its first alternative's. */
+  const slotPart = (slot: string) => ({
+    id: slot,
+    name: () => {
+      const first = slotViews.get(slot)?.alternatives()[0];
+      return (first && sceneViews.get(first)?.name()) || 'Alternatives';
+    },
+  });
   // A Scene moved, or taken out, shows so at once; the outline the server keeps gets the same move
   // in the order the writer made them, and a refusal puts the page back as the server has it
   // (ADR 0556). `outline` is the server's last answer: a move sends its version, and reads it
@@ -964,8 +1069,10 @@ async function manuscript(
   let sending: Promise<void> = Promise.resolve();
   /** The part's own blocks with its Scenes and passages between them, as the page draws them. */
   const shownOrder = (): OutlineElement[] => [
-    ...editor.read().flatMap((p) => [...(places.get(p.id) ?? []), { id: p.id, kind: 'payload' }]),
-    ...(places.get(null) ?? []),
+    ...editor
+      .read()
+      .flatMap((p) => [...(places.get(p.id) ?? []).map(elementOf), { id: p.id, kind: 'payload' }]),
+    ...(places.get(null) ?? []).map(elementOf),
   ];
   /** Draw the Scenes and passages where `order` has them, without reading or rebuilding. */
   const show = (order: readonly OutlineElement[]) => {
@@ -1041,7 +1148,11 @@ async function manuscript(
     return true;
   };
   /** Move the Scene of `view` before `before`, as one step with Undo and Redo; focus stays on it. */
-  const reorderScene = (view: SceneView, before: string | null, said: string) => {
+  const reorderScene = (
+    view: { id: string; name(): string },
+    before: string | null,
+    said: string,
+  ) => {
     warning.textContent = '';
     const back = standsBefore(shownOrder(), view.id);
     if (!putScene(view.id, before)) return;
@@ -1061,7 +1172,7 @@ async function manuscript(
       },
     });
   };
-  const moveScene = (view: SceneView, step: -1 | 1) => {
+  const moveScene = (view: { id: string; name(): string }, step: -1 | 1) => {
     const to = stepTo(shownOrder(), view.id, step);
     if (to === undefined) {
       warning.textContent = step < 0 ? 'It is already first.' : 'It is already last.';
@@ -1179,16 +1290,187 @@ async function manuscript(
           detailsNext = view.id;
           page.open(view.id);
         },
-        remove: () => removeScene(view),
+        remove: () => {
+          const slot = slotOf(view.id);
+          const alternatives = slot && slotViews.get(slot.id);
+          if (!slot) removeScene(view);
+          else if (alternatives) removeAlternativeHere(alternatives, view.id);
+        },
       },
     }).catch((error: unknown) => {
       warning.textContent = message(error);
     });
   };
+  /** A new, empty alternative after the telling `telling`, shown with the caret in it; a slot is
+   * made in its place when it isn't in one yet (ADR 0566). Undo takes it out again. */
+  const addAlternativeTo = (telling: string) =>
+    job(async () => {
+      await settle();
+      const slot = slotOf(telling);
+      const count = slot?.alternatives.length ?? 1;
+      const made = await addAlternative(
+        tenant,
+        telling,
+        slot?.id ?? null,
+        `Alternative ${count + 1}`,
+      );
+      rememberAlternative(tenant, made.slot, made.alternative);
+      caretInto = made.alternative;
+      await page.refresh({ kind: 'key', key: `scene-${made.alternative}` });
+      page.done(
+        `Added “Alternative ${count + 1}”`,
+        slot
+          ? // Its place in the slot goes; its Scene stays, as Remove leaves one.
+            async () => {
+              const now = await outlineOf(tenant, made.slot);
+              await unwrap(
+                await client.PUT('/tenants/{tenant_id}/writing/entries/{id}/composition', {
+                  params: {
+                    path: { tenant_id: tenant, id: made.slot },
+                    header: { 'if-match': now.version },
+                  },
+                  body: {
+                    elements: now.elements.map((e) => e.id).filter((id) => id !== made.alternative),
+                  },
+                }),
+              );
+            }
+          : // The slot it made goes, with the Scene that was there in its place again.
+            async () => {
+              await keepOnly(tenant, made.slot);
+            },
+        { kind: 'key', key: `scene-${telling}` },
+      );
+    });
+  /** Readers get `telling` from now on: one step with Undo, which gives them the earlier one. */
+  const useAlternative = (view: SlotView, telling: string) => {
+    const was = view.chosen();
+    if (!was || was === telling) return;
+    const name = sceneViews.get(telling)?.name() ?? 'this alternative';
+    const choose = async (to: string) => {
+      const now = slotViews.get(view.id) ?? view;
+      // Shown at once, then made on the server; a refusal puts the page back as it is there.
+      const inset = slotOf(to);
+      if (inset?.id === view.id) inset.chosen = to;
+      now.update(now.alternatives(), to);
+      refreshCount();
+      try {
+        await chooseAlternative(tenant, view.id, to);
+      } catch (error) {
+        await page.refresh(null).catch(() => {});
+        throw error;
+      }
+      if (!alive) await page.refresh(null);
+      page.outlined();
+    };
+    job(async () => {
+      await choose(telling);
+      page.step({
+        title: `Readers now get “${name}”`,
+        part,
+        outline: true,
+        undo: () => choose(was),
+        redo: () => choose(telling),
+      });
+    });
+  };
+  /** `telling` leaves its slot, once a question names who still reads its Scene; Undo puts it
+   * back where it was (ADR 0566). The used one stays: readers get it. */
+  const removeAlternativeHere = (view: SlotView, telling: string) => {
+    warning.textContent = '';
+    if (telling === view.chosen()) {
+      warning.textContent = 'Readers get this alternative. Use another one first, then remove it.';
+      return;
+    }
+    const name = sceneViews.get(telling)?.name() ?? 'this alternative';
+    job(async () => {
+      await settle();
+      if (!(await confirmRemoveAlternative(tenant, telling, name))) return;
+      const before = await removeAlternative(tenant, view.id, telling);
+      await page.refresh({ kind: 'key', key: `scene-${view.id}` });
+      page.done(
+        `Removed “${name}” from the alternatives`,
+        async () => {
+          await restoreAlternative(tenant, view.id, telling, before);
+          // Shown again where it was, as the page draws the slot once more.
+          const now = slotViews.get(view.id);
+          if (now && !now.alternatives().includes(telling)) {
+            const list = now.alternatives();
+            const at = before === null ? -1 : list.indexOf(before);
+            list.splice(at < 0 ? list.length : at, 0, telling);
+            now.update(list, now.chosen());
+          }
+          now?.show(telling);
+        },
+        { kind: 'key', key: `scene-${view.id}` },
+      );
+    });
+  };
+  /** The slot goes, `telling` used in its place; the others leave the work, their Scenes stay.
+   * Undo puts the slot back as it was, with the one used before (ADR 0566). */
+  const keepThisOneHere = (view: SlotView, telling: string) => {
+    warning.textContent = '';
+    const name = sceneViews.get(telling)?.name() ?? 'this alternative';
+    job(async () => {
+      await settle();
+      const kept = await keepThisOne(tenant, view.id, telling);
+      await page.refresh({ kind: 'key', key: `scene-${telling}` });
+      page.done(
+        `Kept only “${name}”`,
+        async () => {
+          await undoKeepThisOne(tenant, view.id, kept);
+          rememberAlternative(tenant, view.id, telling);
+        },
+        { kind: 'key', key: `scene-${view.id}` },
+      );
+    });
+  };
+  /** The menu of a slot: its counter's ⋯, and its alternatives' grips (ADR 0566). */
+  const slotMenu = (anchor: HTMLElement, slot: string) => {
+    const view = slotViews.get(slot);
+    const shown = view?.shown();
+    if (!view || !shown) return;
+    const moving = slotPart(slot);
+    const name = sceneViews.get(shown)?.name() ?? 'Scene';
+    openMenu(
+      anchor,
+      [
+        { label: 'Add an alternative', icon: 'add', run: () => addAlternativeTo(shown) },
+        ...(shown !== view.chosen()
+          ? [{ label: 'Use this one', icon: 'list-check', run: () => useAlternative(view, shown) }]
+          : []),
+        { separator: true as const },
+        { label: 'Move up', icon: 'up', keys: 'Alt+↑', run: () => moveScene(moving, -1) },
+        { label: 'Move down', icon: 'down', keys: 'Alt+↓', run: () => moveScene(moving, 1) },
+        { separator: true as const },
+        { label: 'Open the Scene', icon: 'kind-telling', run: () => page.open(shown) },
+        { separator: true as const },
+        {
+          label: 'Keep only this one',
+          icon: 'list-check',
+          run: () => keepThisOneHere(view, shown),
+        },
+        // The used one can't go: readers get it.
+        ...(shown !== view.chosen()
+          ? [
+              {
+                label: 'Remove this alternative…',
+                icon: 'unassign',
+                danger: true,
+                run: () => removeAlternativeHere(view, shown),
+              },
+            ]
+          : []),
+      ],
+      { label: `Alternatives: “${name}”`, sprite: `${BRANDING_CSS_URL}/icons.svg` },
+    );
+  };
   const sceneMenu = (anchor: HTMLElement, view: SceneView) =>
     openMenu(
       anchor,
       [
+        { label: 'Add an alternative', icon: 'add', run: () => addAlternativeTo(view.id) },
+        { separator: true as const },
         { label: 'Move up', icon: 'up', keys: 'Alt+↑', run: () => moveScene(view, -1) },
         { label: 'Move down', icon: 'down', keys: 'Alt+↓', run: () => moveScene(view, 1) },
         { separator: true as const },
@@ -1215,11 +1497,36 @@ async function manuscript(
               'Open the Scene to choose who can see a passage of it: its text is its own.';
           });
         },
-        onMenu: sceneMenu,
+        // An alternative's grip moves its slot, and opens its slot's menu (ADR 0566).
+        drags: slotOf(id)?.id,
+        onMenu: (anchor, scene) => {
+          const slot = slotOf(scene.id);
+          if (slot) slotMenu(anchor, slot.id);
+          else sceneMenu(anchor, scene);
+        },
         onCard: sceneCard,
-        onMove: moveScene,
+        onMove: (scene, step) => {
+          const slot = slotOf(scene.id);
+          moveScene(slot ? slotPart(slot.id) : scene, step);
+        },
         // Its words are the part's words too, once its texts are on the page.
-        onRead: () => refreshCount(true),
+        onRead: () => {
+          refreshCount(true);
+          const slot = slotOf(id);
+          // Its slot's counter names it, now that its name is read.
+          if (slot) slotViews.get(slot.id)?.update(slot.alternatives, slot.chosen);
+          if (caretInto === id) {
+            caretInto = null;
+            // Its first text as the page draws it: the source, or formatted.
+            [
+              ...(view?.element.querySelectorAll<HTMLElement>(
+                'textarea, [contenteditable="true"]',
+              ) ?? []),
+            ]
+              .find((text) => text.getClientRects().length > 0)
+              ?.focus();
+          }
+        },
         onError: (said) => {
           warning.textContent = said;
         },
@@ -1238,22 +1545,47 @@ async function manuscript(
     const last = before.at(-1)?.dataset.payload ?? null;
     return { after: before.length === blocks.length ? null : last };
   };
+  const slotOfPage = (inset: { id: string; alternatives: string[]; chosen: string | null }) => {
+    let view = slotViews.get(inset.id);
+    if (!view) {
+      view = slotView({
+        tenant,
+        id: inset.id,
+        sprite: `${BRANDING_CSS_URL}/icons.svg`,
+        alternatives: inset.alternatives,
+        chosen: inset.chosen,
+        scene: (telling) => sceneOfPage(telling),
+        name: (telling) => sceneViews.get(telling)?.name() ?? 'Scene',
+        onUse: (slot, telling) => useAlternative(slot, telling),
+        onMenu: (anchor, slot) => slotMenu(anchor, slot.id),
+      });
+      slotViews.set(inset.id, view);
+    } else view.update(inset.alternatives, inset.chosen);
+    return view.element;
+  };
   const insetsBefore = (block: string | null) =>
     (places.get(block) ?? []).map((place) =>
-      place.kind === 'passage' ? viewOf(place.id) : sceneOfPage(place.id),
+      place.kind === 'passage'
+        ? viewOf(place.id)
+        : place.kind === 'alternatives'
+          ? slotOfPage(place)
+          : sceneOfPage(place.id),
     );
   /** A Scene's grip dropped before or after a block or another Scene: it moves there. */
   const sceneDrop = (event: DragEvent, commit: boolean) => {
     if (!event.dataTransfer?.types.includes(SCENE_DRAG)) return;
-    const over = (event.target as Element | null)?.closest<HTMLElement>(
-      '.work-text [data-payload], .work-scene, .work-passage',
-    );
+    const at = event.target as Element | null;
+    // An alternative stands in its slot's place: a drop on it is a drop on the slot (ADR 0566).
+    const over =
+      at?.closest<HTMLElement>('.work-slot') ??
+      at?.closest<HTMLElement>('.work-text [data-payload], .work-scene, .work-passage');
     for (const marked of host.querySelectorAll<HTMLElement>(
-      '.work-scene[data-drop], .work-passage[data-drop], [data-payload][data-drop]',
+      '.work-scene[data-drop], .work-passage[data-drop], .work-slot[data-drop], [data-payload][data-drop]',
     ))
       delete marked.dataset.drop;
     if (!over) return;
-    const target = over.dataset.payload ?? over.dataset.telling ?? over.dataset.passage;
+    const target =
+      over.dataset.slot ?? over.dataset.payload ?? over.dataset.telling ?? over.dataset.passage;
     if (!target) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
@@ -1264,19 +1596,123 @@ async function manuscript(
       return;
     }
     const dragged = event.dataTransfer.getData(SCENE_DRAG);
-    const view = sceneViews.get(dragged);
+    const view = slotViews.has(dragged) ? slotPart(dragged) : sceneViews.get(dragged);
     if (!view) return;
     const to = dropTo(shownOrder(), dragged, target, after);
     if (to !== undefined) reorderScene(view, to, `Moved “${view.name()}”`);
   };
   host.addEventListener('dragover', (event) => sceneDrop(event, false), { signal: off.signal });
   host.addEventListener('drop', (event) => sceneDrop(event, true), { signal: off.signal });
+  addAlternativeHere = addAlternativeTo;
+  host.addEventListener(
+    'focusin',
+    (event) => {
+      const scene = (event.target as Element | null)?.closest<HTMLElement>('.work-scene');
+      if (scene?.dataset.telling) lastScene = scene.dataset.telling;
+    },
+    { signal: off.signal },
+  );
   const workReaders = () =>
     readPassage(tenant, informationId)
       .then((found) => found.readers)
       .catch(() => null);
 
   const partName = () => (heading.textContent ?? '').trim() || 'this part';
+
+  // Comments on the part and the Scenes told in it (ADR 0567): read with the page, and again
+  // after each change; a mark beside each block they are on, in the margin.
+  let threads: Thread[] = [];
+  const commentOptions = {
+    tenant,
+    changed: () => loadComments(),
+    anchorOf: (thread: Thread) => markOf(thread) ?? heading,
+    failed: (title: string) => shell?.toast({ kind: 'error', title }),
+  };
+  const openComment = (thread: Thread, anchor: HTMLElement) =>
+    openThread(anchor, thread, commentOptions);
+  const drawComments = () => {
+    if (alive) drawMarks(area, threads, openComment);
+  };
+  const loadComments = async () => {
+    try {
+      threads = await readThreads(tenant, part);
+    } catch {
+      // Comments are read again with the next change; the text never waits for them.
+      return threads;
+    }
+    drawComments();
+    // A thread chosen in Comments on another part opens here, once its part is drawn.
+    const waiting = threads.find((t) => t.id === openingThread);
+    openingThread = null;
+    if (waiting && alive) openComment(waiting, markOf(waiting) ?? heading);
+    return threads;
+  };
+  const markOf = (thread: Thread) => {
+    if (!thread.payload_id) return null;
+    const id = CSS.escape(thread.payload_id);
+    return area.querySelector<HTMLElement>(
+      `[data-payload="${id}"] > .comment-mark, [data-passage-payload="${id}"] > .comment-mark, [data-scene-payload="${id}"] > .comment-mark`,
+    );
+  };
+  // A Scene's text and a passage's are drawn after the part's: a block that has threads and no
+  // mark yet gets its mark then.
+  const unmarked = () =>
+    threads.some((t) => {
+      if (t.resolved || !t.payload_id) return false;
+      const id = CSS.escape(t.payload_id);
+      const block = area.querySelector(
+        `[data-payload="${id}"], [data-passage-payload="${id}"], [data-scene-payload="${id}"]`,
+      );
+      return block !== null && !block.querySelector(':scope > .comment-mark');
+    });
+  const markWatcher = new MutationObserver(() => {
+    if (unmarked()) drawComments();
+  });
+  markWatcher.observe(area, { childList: true, subtree: true });
+  const commentOn = (anchor: HTMLElement, target: ReturnType<typeof targetOf>) =>
+    newComment(anchor, target, commentOptions);
+  // Every thread of the part and the parts below it, each with the name of its part. One on a part
+  // drawn on this page opens here; one on a part below opens that part, then its card.
+  const showComments = async () => {
+    const names = new Map<string, string>([
+      [part, partName()],
+      ...[...sceneViews.values()].map((v) => [v.id, v.name()] as const),
+    ]);
+    await Promise.all(
+      [...new Set(threads.map((t) => t.entry_id))]
+        .filter((id) => !names.has(id))
+        .map((id) =>
+          entityOf(tenant, id)
+            .then(({ entity }) => names.set(id, entity.name))
+            .catch(() => {}),
+        ),
+    );
+    listThreads(threads, names, (thread) => {
+      if (thread.entry_id === part || sceneViews.has(thread.entry_id))
+        openComment(thread, markOf(thread) ?? heading);
+      else {
+        openingThread = thread.id;
+        page.open(thread.entry_id);
+      }
+    });
+  };
+  const commentHere = () => {
+    // From the text the caret was last in, on the words selected there, or else on the part.
+    const text = lastText?.isConnected ? lastText : null;
+    const block = text?.closest<HTMLElement>(
+      '[data-payload], [data-passage-payload], [data-scene-payload]',
+    );
+    if (text && block)
+      commentOn(
+        block,
+        targetOf(text, part, text.value.slice(text.selectionStart, text.selectionEnd)),
+      );
+    else commentOn(heading, { entry: part, payload: null, quote: null });
+  };
+  let lastText: HTMLTextAreaElement | null = null;
+  area.addEventListener('focusin', (event) => {
+    if (event.target instanceof HTMLTextAreaElement) lastText = event.target;
+  });
 
   /** "Who can see this…" on blocks: they become a passage in their place, with the readers chosen.
    * `blocks` makes the blocks first when they are paragraphs of a text, and answers the splits. */
@@ -1655,14 +2091,17 @@ async function manuscript(
     const control = (layout === 'live' ? createLiveEditor : createEditor)({
       textarea: text,
       reviewEntitySelection: () => review.open(),
+      // After `[[#`, the parts of the work, by number and title (ADR 0568); else entries' names.
       completeNames: async (q) =>
-        (
-          await unwrap(
-            await client.GET('/tenants/{tenant_id}/entities', {
-              params: { path: { tenant_id: tenant }, query: { q, page: 1, size: 8 } },
-            }),
-          )
-        ).items.map((entry) => entry.name),
+        q.startsWith('#')
+          ? await readParts().then(() => partCompletions(q))
+          : (
+              await unwrap(
+                await client.GET('/tenants/{tenant_id}/entities', {
+                  params: { path: { tenant_id: tenant }, query: { q, page: 1, size: 8 } },
+                }),
+              )
+            ).items.map((entry) => entry.name),
       highlight: true,
       pasteFromWord: true,
       // Find and replace is the page's, over the whole work (RFC 0058 M15).
@@ -1684,6 +2123,14 @@ async function manuscript(
     const review = linkReview(tenant, text, control, {
       linked: (title) => shell?.toast({ kind: 'ok', title }),
     });
+    // "Link to a part…": the words, a cross-reference to a part of the work (ADR 0568).
+    const toPart = partLinker(
+      text,
+      control,
+      () => workParts().map((p) => ({ id: p.id, label: partLabel(p) })),
+      { linked: (title) => shell?.toast({ kind: 'ok', title }) },
+    );
+    text.addEventListener('focus', () => linkPartHere(() => toPart.open()));
 
     // The page's one formatting bar works on this text while it is being written (ADR 0537).
     const forget = bar.add({
@@ -1691,6 +2138,12 @@ async function manuscript(
       text,
       control,
       thisIs: () => review.open(),
+      comment: () =>
+        commentOn(
+          container,
+          targetOf(container, part, text.value.slice(text.selectionStart, text.selectionEnd)),
+        ),
+      linkPart: () => toPart.open(),
       whoCanSee:
         who ??
         (() => {
@@ -1867,6 +2320,16 @@ async function manuscript(
               makeWho(async () => ({ blocks: [payload.id], splits: [] }), placeOf(payload.id)),
           },
           {
+            label: 'Comment',
+            group: 'Readers and versions' as const,
+            run: () => {
+              const block = area.querySelector<HTMLElement>(
+                `[data-payload="${CSS.escape(payload.id)}"]`,
+              );
+              if (block) commentOn(block, targetOf(block, part, null));
+            },
+          },
+          {
             label: 'Copy link',
             group: 'Readers and versions' as const,
             run: () =>
@@ -1889,6 +2352,7 @@ async function manuscript(
     });
 
     area.replaceChildren(editor.element);
+    drawComments();
     sessionGoal.rebase();
     refreshCount(true);
     observed = fingerprint(editor.read());
@@ -1918,6 +2382,7 @@ async function manuscript(
 
   const otherDrafts = await readDrafts(key).catch(() => []);
   mount(initial);
+  void loadComments();
   if (otherDrafts.length > 1) {
     const alternatives = element('details');
     alternatives.append(element('summary', 'Other unsent drafts'));
@@ -2256,6 +2721,7 @@ async function manuscript(
       stop();
       off.abort();
       watcher.disconnect();
+      markWatcher.disconnect();
       bar.destroy();
       if (parts.get(part) === self) parts.delete(part);
     },
@@ -2304,6 +2770,12 @@ async function manuscript(
             ]
           : []),
         {
+          label: 'Comment on this part',
+          icon: 'quote',
+          run: () => commentOn(heading, { entry: part, payload: null, quote: null }),
+        },
+        { label: 'Comments…', icon: 'quote', run: () => void showComments() },
+        {
           label: 'Export…',
           icon: 'export',
           run: () =>
@@ -2334,6 +2806,22 @@ async function manuscript(
       ],
     }),
     details: () => showDetails(drawer.dataset.open !== 'true'),
+    // Comment and Comments, in the palette with the key (ADR 0567).
+    commands: () => [
+      {
+        id: 'writing.comment',
+        name: 'Comment',
+        keys: 'Ctrl Alt M',
+        keywords: ['comment', 'note', 'review', 'remark'],
+        run: commentHere,
+      },
+      {
+        id: 'writing.comments',
+        name: 'Comments',
+        keywords: ['comments', 'notes', 'threads', 'review'],
+        run: () => void showComments(),
+      },
+    ],
     focusMode,
     source: toggleSource,
     history: async (place, leave) => {

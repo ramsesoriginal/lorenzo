@@ -26,6 +26,7 @@ from lorenzo_api.exceptions import (
     ManuscriptMovePreconditionRequiredError,
     PreconditionFailedError,
 )
+from lorenzo_api.manuscript_alternatives import require_no_slot
 from lorenzo_api.models import (
     Chapter,
     Edition,
@@ -145,6 +146,8 @@ async def move(
         )
     if target is None and body.before_element_id is not None:
         raise InvalidKindRequestError(detail="Unassigned writing has no insertion position.")
+    # A slot moves as one part; its alternatives don't move in or out of it (ADR 0566).
+    await require_no_slot(session, [source, target])
     # Lock bundles before evaluating versions; prose edits cannot change anchors mid-move.
     await manuscript_payloads(session, tenant_id, id, lock=True)
     current = await result(session, tenant_id, id, user, response)
