@@ -130,3 +130,7 @@ After G10 the built app was checked item by item against [the design](../design/
 - `apps/social`'s four large view files are cut into the components of the pages they draw, as Calendars and Maps were; the end-to-end scenarios (24 in five specs) are the net under that work.
 - The graph's pointer and keyboard behaviour is the renderer's and is not touched; what changes is where its controls are and what they are called.
 - The slices are independent enough that a stop after any of them leaves a working app: G0 alone already puts it in the shell.
+
+## Addendum 2026-12-16: `/webs/` stays the list of webs
+
+The Context says `/matrix/` and `/webs/` both redirect. Only `/matrix/` does: it carries on to the web page with the same query. `/webs/` stays the library's list of webs (`apps/social/src/pages/webs/index.astro`, `mountWebs`), next to Home, and keeps working as built; the maintainer confirmed on 2026-12-16 that this is intended.
