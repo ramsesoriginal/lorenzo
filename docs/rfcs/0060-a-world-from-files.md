@@ -157,12 +157,15 @@ The first step is W1: it needs no API change and ends the case in which an edit 
 
 ## What the API does not have
 
-Filed as issues, worked around until they are built:
+Filed as issues, worked around until they are built. The work is tracked in issue #1669:
 
-- The API document calls `If-Match` optional on nine writes that refuse without it. The CLI always sends it there.
+- The API document calls `If-Match` optional on writes that refuse without it: nine were tried, and the code has about forty such checks
+  (issue #1666). The CLI always sends it on a change.
 - An inventory item, a campaign and a verdict take no client id. The document finds the first two by slug and a verdict by its two
-  notes, so a lost answer is settled by reading again. A group needs none: it is a bare entry, which `POST /entities` makes under an id.
-- Participants, order, dates, learning and audiences have no read across a library, so a plan reads them once per event.
+  notes, so a lost answer is settled by reading again. A group needs none: it is a
+  bare entry, which `POST /entities` makes under an id (issue #1667).
+- Participants, order, dates, learning and audiences have no read across a library, so a plan reads them once per event
+  (issue #1668).
 - The bulk write of vocabulary (issue #1272) stays its own work.
 
 ## Not in scope
