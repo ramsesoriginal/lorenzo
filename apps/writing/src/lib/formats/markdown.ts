@@ -25,6 +25,34 @@ function* linesOutsideCode(text: string): Generator<[string, boolean]> {
   }
 }
 
+const CROSS_REFERENCE =
+  /\[\[\s*#([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\s*(?:\|([^\]]*))?\]\]/g;
+
+/**
+ * Each cross-reference as what it shows (ADR 0568): its own words, or its part's number or title,
+ * or `??` for a part that isn't in the file. Outside Lorenzo a part's id means nothing, and
+ * Markdown has no heading anchor every reader agrees on, so it is plain text. Code is left as it is.
+ */
+function crossReferencesAsText(content: string, names: Map<string, string>): string {
+  const show = (_: string, id: string, words?: string) =>
+    words?.trim() || literal(names.get(id) ?? '??');
+  const out: string[] = [];
+  for (const [line, code] of linesOutsideCode(content)) {
+    if (code || !line.includes('[[')) {
+      out.push(line);
+      continue;
+    }
+    // Between backticks, a code span: odd pieces of the split are code.
+    out.push(
+      line
+        .split(/(`+[^`]*`+)/)
+        .map((piece, index) => (index % 2 ? piece : piece.replace(CROSS_REFERENCE, show)))
+        .join(''),
+    );
+  }
+  return out.join('\n');
+}
+
 /** Each class block as a fenced div: `{{.epigraph` … `}}` becomes `::: epigraph` … `:::`. */
 export function classBlocksToDivs(content: string): string {
   const out: string[] = [];
@@ -74,7 +102,8 @@ const literal = (text: string) => text.replace(/[\\`*_{}[\]()<>#+!|~]/g, '\\$&')
 
 /** The parts as one Markdown file: headings as #, texts as their source, pictures as data images,
  * and a byline as an italic line under its heading, `*by Orlea Vint*` (ADR 0564). */
-export function toMarkdown(parts: Part[]): string {
+export function toMarkdown(parts: Part[], options: { parts?: Map<string, string> } = {}): string {
+  const names = options.parts ?? new Map<string, string>();
   const texts = parts.filter((part) => part.kind === 'text').length;
   let scope = 0;
   const blocks = parts.map((part) => {
@@ -86,7 +115,10 @@ export function toMarkdown(parts: Part[]): string {
     if (part.kind === 'picture')
       return `![Manuscript illustration](data:${part.mediaType};base64,${part.data})`;
     scope += 1;
-    const content = classBlocksToDivs(part.content.replace(/\r\n?/g, '\n').trim());
+    const content = crossReferencesAsText(
+      classBlocksToDivs(part.content.replace(/\r\n?/g, '\n').trim()),
+      names,
+    );
     return texts > 1 ? scopeFootnotes(content, scope) : content;
   });
   return `${blocks.filter((block) => block.length > 0).join('\n\n')}\n`;

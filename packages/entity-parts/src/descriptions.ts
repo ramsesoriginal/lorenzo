@@ -103,6 +103,9 @@ export type DescriptionsContext = {
   viewerLocales(): Promise<string[]>;
   /** Whether a picture from another address, not an entity's, is shown. Default: it is. */
   externalImages?: boolean;
+  /** What a cross-reference to the part `id` shows and where it leads, or null where it is not
+   * resolved (ADR 0568). An app that writes works passes it; elsewhere a cross-reference is `??`. */
+  part?(tenantId: string, id: string): { href: string; text: string; title?: string } | null;
 };
 
 export function createDescriptions(context: DescriptionsContext) {
@@ -275,6 +278,7 @@ export function createDescriptions(context: DescriptionsContext) {
       }
       const resolverFor = (home: string | undefined): Resolver => ({
         calendar: (expression) => dates.get(expression) ?? null,
+        part: (id) => context.part?.(tenantId, id) ?? null,
         stat: (name) => {
           const found = home ? stats.get(home)?.get(name.toLowerCase()) : undefined;
           return found ? { text: found.text, title: found.name } : null;

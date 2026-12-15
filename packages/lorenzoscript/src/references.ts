@@ -1,5 +1,6 @@
 // `references()` (ADR 0105): what a caller must resolve before rendering, and what
-// stage 7 stores: entity links, entity images, dates, and calendar expressions.
+// stage 7 stores: entity links, entity images, cross-references to parts (ADR 0568), dates, and
+// calendar expressions.
 import type { Block, Document, Inline, Reference } from './ast';
 import { allBlocks } from './block';
 
@@ -12,7 +13,8 @@ export function references(doc: Document): Reference[] {
   };
   const visit = (nodes: Inline[]): void => {
     for (const n of nodes) {
-      if ((n.type === 'link' || n.type === 'image') && n.ref) {
+      if (n.type === 'link' && n.part) add({ kind: 'part', id: n.part });
+      else if ((n.type === 'link' || n.type === 'image') && n.ref) {
         add({ kind: n.type === 'link' ? 'entity' : 'image', ...n.ref });
       } else if (n.type === 'date') add({ kind: 'date', date: n.date });
       else if (n.type === 'calendar') add({ kind: 'calendar', expression: n.expression });

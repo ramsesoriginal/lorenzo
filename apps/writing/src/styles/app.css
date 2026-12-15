@@ -2937,3 +2937,21 @@ article.ls-content .in-world-notes {
   position: fixed;
   z-index: 20;
 }
+
+/* A cross-reference (ADR 0568): the part's number, a quiet link to it. One the work doesn't have
+   is underlined in the warning pattern in Write, and its tip says so; Read shows it unmarked. */
+.work a.ls-part {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 0.2em;
+}
+
+.work a.ls-part:hover {
+  text-decoration-color: currentcolor;
+}
+
+.work a.ls-part[href="#part-missing"] {
+  text-decoration: underline wavy var(--warning);
+  cursor: help;
+}
