@@ -17,10 +17,11 @@ const MAX_EMBEDS_PER_REPLY = 10;
  * `/inventory` - lists what the caller's own characters hold (ADR 0123), one
  * embed per character: Equipped first, then what they carry, then what's
  * held elsewhere (formatInventoryEmbed).
- * Depends on the backend contract noted in ADR 0050
- * (`getControlledCharacters`/`getItemInstancesHeldBy` in lorenzo-client.ts)
- * which isn't fully live in apps/api yet - a 404 from either call is
- * treated as "not available yet" rather than a generic failure.
+ * Built on `getControlledCharacters` (`GET /me`'s `players[]`) and
+ * `getItemInstancesHeldBy` (`GET /tenants/{tenant_id}/item-instances/held-by/{entity_id}`)
+ * in lorenzo-client.ts - a 404 from `getControlledCharacters` is treated as
+ * "not available on this server" (an API that predates them) rather than a
+ * generic failure.
  *
  * Optional `search` (ADR 0068) filters to items whose title contains it,
  * case-insensitively - client-side, same "no server-side search endpoint,
@@ -129,9 +130,9 @@ function filterByTitle(response: HeldByResponse, search: string): HeldByResponse
 /**
  * Runs `fn`, and if it throws a 404 `LorenzoApiError`, replies with a
  * specific "not available yet" message and returns `undefined` instead of
- * rethrowing - the expected outcome while apps/api's own character-
- * resolution endpoint (ADR 0050) hasn't shipped yet. Any other error
- * propagates to commands/index.ts's own generic failure handler.
+ * rethrowing - the outcome against an older apps/api that lacks the
+ * character-resolution endpoint (ADR 0050). Any other error propagates to
+ * commands/index.ts's own generic failure handler.
  */
 async function withNotYetAvailableMessage<T>(
   interaction: { editReply: (content: string) => Promise<unknown> },

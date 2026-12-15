@@ -8,11 +8,9 @@
  * applied live; no server or build step needed.
  *
  * This file declares font-family *names* only (§5.2) - it doesn't load
- * font files itself. A plain static stylesheet with no bundler can't
- * resolve the @fontsource-variable/* package imports the apps that
- * eventually adopt this still use for that, so whatever consumes this
- * file is responsible for loading the actual font files however it
- * wants to (self-hosted package, CDN link, etc).
+ * font files itself. fonts.css (with the woff2 files in ./fonts) declares
+ * the @font-face rules for these names, so whatever consumes this file
+ * loads fonts.css too, or loads the actual font files however it wants to.
  */
 
 :root {

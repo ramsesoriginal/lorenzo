@@ -1,10 +1,8 @@
 /*
  * Minimal modern reset - only the box-model, spacing, and list/media
  * defaults that would otherwise get re-fought in every component. No
- * project-specific decisions here; those live in base.css/tokens.css.
- *
- * Ported verbatim from apps/inventory-web/src/styles/normalize.css - it
- * has zero token references, so it's identical here (see ADR 0098).
+ * project-specific decisions here; those live in base.css/tokens.css. It
+ * has zero token references (see ADR 0098).
  */
 
 *,

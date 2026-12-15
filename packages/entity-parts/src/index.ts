@@ -1,4 +1,4 @@
-// The parts of an entry's page that Beings and Inventory both draw (ADR 0526). What an app brings
+// The parts of an entry's page that Beings, Inventory and Writing draw (ADR 0526). What an app brings
 // (its client, how a protected picture is read, its languages and its words) is given once, by
 // createEntityParts; the Astro templates are exported beside this
 // (`@lorenzo/entity-parts/TagEditor.astro`).

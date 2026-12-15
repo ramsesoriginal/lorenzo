@@ -15,15 +15,17 @@ export type HttpServer = Readonly<{
 
 /**
  * A bare node:http server, deliberately not a framework (Fastify/Express) -
- * this only ever needs a couple of routes (/livez, /auth/callback), and a
+ * this only ever needs a handful of routes (/livez, /auth/callback,
+ * /interactions, /internal/deliver-notifications), and a
  * framework's real value-adds (schema validation, plugin ecosystem) don't
  * engage at that scale. Mirrors apps/api/scripts/get_dev_token.py's own
  * precedent of using the plainest possible HTTP listener for a small OAuth
  * callback - see ADR 0050.
  *
  * Routes are matched on `url.pathname` only (no method routing, no path
- * params) - everything this app needs so far is a distinct GET path; revisit
- * if that stops being true.
+ * params) - everything this app needs so far is a distinct path, and a
+ * route that cares about the method checks it itself; revisit if that
+ * stops being true.
  */
 export function createHttpServer(
   routes: ReadonlyMap<string, RouteHandler>,
