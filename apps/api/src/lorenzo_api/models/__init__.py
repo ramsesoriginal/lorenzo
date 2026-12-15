@@ -110,7 +110,7 @@ __all__ = [
     "ManuscriptExtraction",
     "ManuscriptSceneExtraction",
     "WritingReviewGrant",
-    "WritingReviewNote",
+    "WritingComment",
     "ManuscriptRevision",
     "Clock",
     "ClockRelationship",
@@ -311,7 +311,8 @@ from lorenzo_api.models.story_session import (
     SessionPlayer,
     StorySession,
 )
-from lorenzo_api.models.writing_review import WritingReviewGrant, WritingReviewNote
+from lorenzo_api.models.writing_comment import WritingComment
+from lorenzo_api.models.writing_review import WritingReviewGrant
 
 from .manuscript import SceneTelling as SceneTelling
 from .manuscript import WritingBiography as WritingBiography

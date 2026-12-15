@@ -1418,13 +1418,6 @@ textarea.ls-hl-text {
   color: var(--text-secondary);
 }
 
-/* The reviewer's note composer: in the page on a wide screen, a sheet from the bottom on a phone
-   (ADR 0494, W7). */
-.review-toggle,
-.review-close {
-  display: none;
-}
-
 @media (max-width: 720px) {
   .settings-level {
     grid-template-columns: minmax(0, 1fr) 6rem;
@@ -1436,34 +1429,6 @@ textarea.ls-hl-text {
 
   .work-place {
     padding-inline: var(--space-3);
-  }
-
-  .review-toggle {
-    display: inline-flex;
-    position: sticky;
-    bottom: var(--space-4);
-    z-index: 2;
-  }
-
-  .review-close {
-    display: inline-flex;
-  }
-
-  .review-composer {
-    display: none;
-  }
-
-  .review-composer[data-open="true"] {
-    display: block;
-    position: fixed;
-    inset-inline: 0;
-    bottom: var(--docked-bar);
-    z-index: 19;
-    max-height: 80vh;
-    overflow-y: auto;
-    padding: var(--space-4);
-    background: var(--fill-soft);
-    border-top: 1px solid var(--border-subtle);
   }
 }
 
@@ -2802,4 +2767,173 @@ article.ls-content .in-world-notes {
   .work-readas-chip {
     display: none;
   }
+}
+
+/* Comments on a passage (ADR 0567): a quiet mark beside a block that threads are on, in the
+   right margin where the page has room, and the thread's card beside it; on a phone the card is a
+   sheet from the bottom. Read draws none of them. */
+.has-comment {
+  position: relative;
+}
+
+.comment-mark {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-end;
+  gap: var(--space-1);
+  min-height: 1.5rem;
+  padding: 1px var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+
+.comment-mark:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.comment-mark .icon {
+  flex: none;
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+@container sheet (min-width: 66rem) {
+  .work-frame:not(:has(.side-drawer[data-docked="true"][data-open="true"])) .comment-mark {
+    position: absolute;
+    top: 2px;
+    left: calc(100% + var(--space-4));
+  }
+}
+
+/* Under the menus its "⋯" opens (40), over the page. */
+.comment-card {
+  z-index: 30;
+  width: min(24rem, calc(100vw - 1rem));
+  max-height: min(32rem, calc(100vh - 2rem));
+  overflow-y: auto;
+}
+
+.comment-quote {
+  margin: var(--space-2) 0;
+  padding-inline-start: var(--space-2);
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-secondary);
+  font-family: var(--font-document);
+}
+
+.comment-messages {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-2) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comment-who {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+}
+
+.comment-who strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.comment-text > :first-child {
+  margin-top: var(--space-1);
+}
+
+.comment-text > :last-child {
+  margin-bottom: 0;
+}
+
+.comment-input {
+  margin-top: var(--space-2);
+}
+
+.comment-who {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.comment-more {
+  margin-inline-start: auto;
+  min-height: auto;
+  padding: 2px;
+}
+
+.comment-more .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.comments-section {
+  margin: var(--space-2) 0 0;
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-meta);
+  font-weight: 600;
+}
+
+.comments-threads {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comments-thread {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.comments-thread:hover {
+  border-color: var(--border-strong);
+}
+
+@media (max-width: 720px) {
+  .comment-card[data-sheet="true"] {
+    inset: auto 0 0;
+    width: 100%;
+    max-height: 70vh;
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
+  }
+}
+
+/* The review page's comments (ADR 0567, C3): a part's line holds its Comment and the mark of the
+   threads on the whole part; a block with threads has its mark at its end, to the right; the
+   Comment beside the words selected floats over the text. */
+.review-part {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.review-text.has-comment {
+  display: flex;
+  flex-direction: column;
+}
+
+.review-comment {
+  position: fixed;
+  z-index: 20;
 }

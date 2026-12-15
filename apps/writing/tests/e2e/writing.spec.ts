@@ -169,6 +169,27 @@ const undoToast = (page: Page, title: string | RegExp) =>
     .filter({ hasText: title })
     .getByRole('button', { name: 'Undo', exact: true });
 
+/** Select `words` in the review page's text, as a reader drags over them. */
+async function selectWords(page: Page, words: string) {
+  await page
+    .locator('article section')
+    .filter({ hasText: words })
+    .first()
+    .evaluate((section, w) => {
+      const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const at = node.textContent?.indexOf(w) ?? -1;
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + w.length);
+        document.getSelection()?.removeAllRanges();
+        document.getSelection()?.addRange(range);
+        return;
+      }
+    }, words);
+}
+
 /** The rail's row for the part named `name`, the line itself, not the parts nested in it. */
 const railRow = (page: Page, name: string) =>
   page
@@ -717,7 +738,7 @@ test('reusing a Scene keeps tellings independent and supports a viewpoint biogra
   }
 });
 
-test('an invited reviewer reads one Edition, writes private notes and loses access on revocation', async ({
+test('an invited reviewer reads one Edition, comments on its words and loses access on revocation (ADR 0567)', async ({
   browser,
 }) => {
   test.setTimeout(150000);
@@ -771,20 +792,35 @@ test('an invited reviewer reads one Edition, writes private notes and loses acce
     await expect(
       reviewPage.getByText('Assembled manuscript · 6 words', { exact: true }),
     ).toBeVisible();
-    await reviewPage
-      .getByLabel('Review note', { exact: true })
+    // The reviewer selects words and comments on them; a mark beside the block opens the thread.
+    await selectWords(reviewPage, 'the old bridge');
+    await reviewPage.getByRole('button', { name: 'Comment', exact: true }).click();
+    const card = reviewPage.locator('.comment-card');
+    await expect(card.locator('.comment-quote')).toHaveText('the old bridge');
+    await card
+      .getByRole('textbox', { name: 'Comment', exact: true })
       .fill('Could the bridge appear earlier?');
-    await reviewPage.getByRole('button', { name: 'Save note', exact: true }).click();
-    await expect(
-      reviewPage.getByText('Could the bridge appear earlier?', { exact: true }).first(),
-    ).toBeVisible();
-    await reviewPage.getByRole('button', { name: 'Edit your note', exact: true }).click();
-    await reviewPage
-      .getByLabel('Review note', { exact: true })
+    await card.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect(card).toBeHidden();
+    const mark = reviewPage.getByRole('button', { name: '1 comment on this block. Open' });
+    await mark.click();
+    await expect(card).toContainText('Could the bridge appear earlier?');
+    // Their own words, edited from the message's ⋯.
+    await card.getByRole('button', { name: 'Your message: more' }).click();
+    await reviewPage.getByRole('menuitem', { name: 'Edit' }).click();
+    await card
+      .getByRole('textbox', { name: 'Your comment', exact: true })
       .fill('Could the bridge appear in Chapter one?');
-    await reviewPage.getByRole('button', { name: 'Save note', exact: true }).click();
+    await card.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(card).toContainText('Could the bridge appear in Chapter one?');
+    await reviewPage.keyboard.press('Escape');
+    await expect(card).toBeHidden();
+    // A thread on the whole part, from the part's own Comment.
+    await reviewPage.getByRole('button', { name: 'Comment on A review copy' }).click();
+    await card.getByRole('textbox', { name: 'Comment', exact: true }).fill('A lovely start.');
+    await card.getByRole('button', { name: 'Comment', exact: true }).click();
     await expect(
-      reviewPage.getByText('Could the bridge appear in Chapter one?', { exact: true }).first(),
+      reviewPage.getByRole('button', { name: '1 comment on this part. Open' }),
     ).toBeVisible();
     await reviewPage.getByRole('button', { name: 'Export', exact: true }).focus();
     await reviewPage.getByRole('button', { name: 'Export', exact: true }).press('Enter');
@@ -811,40 +847,57 @@ test('an invited reviewer reads one Edition, writes private notes and loses acce
       path: test.info().outputPath('review-phone.png'),
       fullPage: true,
     });
-    await reviewPage
-      .getByRole('button', { name: /^Add note on /i })
-      .first()
-      .click();
-    await expect(
-      reviewPage.getByText(/Your notes are private: only you and the Authors/),
-    ).toBeVisible();
-    await expect(reviewPage.getByLabel('Note on', { exact: true })).not.toHaveValue('');
+    // On a phone a thread opens as a sheet from the bottom, in the dark too.
     await reviewPage.emulateMedia({ colorScheme: 'dark' });
     await reviewPage.reload();
-    await reviewPage
-      .getByRole('button', { name: /^Add note on /i })
-      .first()
-      .click();
-    await expect(reviewPage.getByLabel('Note on', { exact: true })).toBeVisible();
+    await reviewPage.getByRole('button', { name: '1 comment on this block. Open' }).click();
+    await expect(card).toBeVisible();
+    const sheet = await card.boundingBox();
+    expect(Math.round((sheet?.y ?? 0) + (sheet?.height ?? 0))).toBe(844);
     expect(
       (await new AxeBuilder({ page: reviewPage }).exclude('.shell-bottom').analyze()).violations,
     ).toEqual([]);
-    for (const name of ['Save note', 'Close']) {
-      const box = await reviewPage.getByRole('button', { name, exact: true }).first().boundingBox();
-      expect(box?.height ?? 0, name).toBeGreaterThanOrEqual(44);
-    }
+    await reviewPage.keyboard.press('Escape');
     await reviewPage.emulateMedia({ colorScheme: 'light' });
+    // The Author reads the reviewer's threads, and replies; the reviewer reads the reply.
     await page.reload();
+    await page.getByRole('button', { name: '1 comment on this block. Open' }).click();
+    const authorCard = page.locator('.comment-card');
+    await expect(authorCard).toContainText('Could the bridge appear in Chapter one?');
+    await authorCard.getByRole('textbox', { name: 'Reply', exact: true }).fill('Moved it up.');
+    await authorCard.getByRole('button', { name: 'Reply', exact: true }).click();
+    await expect(authorCard).toContainText('Moved it up.');
+    // The card stays open with the thread as saved, ready for another reply; Escape closes it.
+    await expect(authorCard.getByRole('textbox', { name: 'Reply', exact: true })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(authorCard).toBeHidden();
+    // A thread the Author starts is not the reviewer's to read.
+    await page.getByRole('button', { name: 'Comment on A review copy' }).click();
+    await authorCard.getByRole('textbox', { name: 'Comment', exact: true }).fill('Note to self.');
+    await authorCard.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect(page.getByRole('button', { name: '2 comments on this part. Open' })).toBeVisible();
+    await reviewPage.reload();
+    await reviewPage.getByRole('button', { name: '1 comment on this block. Open' }).click();
+    await expect(card).toContainText('Moved it up.');
+    await reviewPage.keyboard.press('Escape');
     await expect(
-      page.getByText('Could the bridge appear in Chapter one?', { exact: true }),
+      reviewPage.getByRole('button', { name: '1 comment on this part. Open' }),
     ).toBeVisible();
+    await reviewPage.getByRole('button', { name: 'Comments', exact: true }).click();
+    await expect(reviewPage.getByRole('dialog', { name: 'Comments' })).not.toContainText(
+      'Note to self.',
+    );
+    await reviewPage
+      .getByRole('dialog', { name: 'Comments' })
+      .getByRole('button', { name: 'Close' })
+      .click();
     await page.getByText('Reviewers', { exact: true }).click();
     await page.getByRole('button', { name: 'Revoke review access', exact: true }).click();
     // An already-open review is cleared by its next periodic authorization check.
     await expect(reviewPage.locator('article')).toHaveCount(0, { timeout: 40000 });
     await expect(reviewPage.getByRole('alert')).toBeVisible();
     await expect(reviewPage.getByRole('alert')).toContainText('no longer open to you');
-    await expect(reviewPage.getByLabel('Review note', { exact: true })).toHaveCount(0);
+    await expect(reviewPage.locator('.comment-mark')).toHaveCount(0);
     await expect(reviewPage.getByText('Word count', { exact: true })).toHaveCount(0);
     await reviewPage.reload();
     await expect(reviewPage.getByRole('alert')).toBeVisible();
@@ -5609,34 +5662,6 @@ test('the source shows its markers quietly, in the same place as the text', asyn
   }
 });
 
-test('on a phone the reviewer writes a note in a sheet', async ({ browser }) => {
-  test.setTimeout(150000);
-  const { page, context, tenant } = await world(browser);
-  try {
-    await page.goto(`/?tenant=${tenant.id}`);
-    await startAs(page, 'book', 'Sheet book');
-    await expect(page.getByRole('heading', { name: 'Sheet book' })).toBeVisible();
-    const edition = new URL(page.url()).searchParams.get('entry');
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`/?tenant=${tenant.id}&review=${edition}`);
-    const note = page.getByLabel('Review note', { exact: true });
-    await expect(note).toBeHidden();
-    await page.getByRole('button', { name: 'Write a note', exact: true }).click();
-    await expect(note).toBeVisible();
-    const axe = await new AxeBuilder({ page }).exclude('.shell-bottom').analyze();
-    expect(axe.violations).toEqual([]);
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(note).toBeHidden();
-    await page
-      .getByRole('button', { name: /^Add note on /i })
-      .first()
-      .click();
-    await expect(note).toBeVisible();
-  } finally {
-    await context.close();
-  }
-});
-
 test('the header carries the bell with the unread count', async ({ browser }) => {
   const { owner, user, tenant, page, context } = await world(browser);
   try {
@@ -7166,6 +7191,122 @@ test('Read as a player shows their copy, with gaps where theirs has less, as the
     await expect(readAs).toHaveAccessibleName('Reading as you');
     await expect(article).toContainText('Only the GMs know.');
     await expect(article.locator('.read-gap')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a comment on selected words gets a mark in the margin, a reply, and is resolved and reopened (ADR 0567)', async ({
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { page, context } = await world(browser);
+  try {
+    const text = page.getByRole('textbox', { name: 'Manuscript', exact: true });
+    await text.fill('The ferryman waits by the water.');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    const select = (from: number, to: number) =>
+      text.evaluate(
+        (el: HTMLTextAreaElement, [a, z]) => {
+          el.focus();
+          el.setSelectionRange(a as number, z as number);
+          el.dispatchEvent(new Event('select', { bubbles: true }));
+        },
+        [from, to],
+      );
+
+    // Comment in the formatting bar starts a thread on the selected words.
+    await select(4, 12);
+    const bar = page.getByRole('toolbar', { name: 'Formatting' });
+    await bar.getByRole('button', { name: /^Comment/ }).click();
+    const card = page.getByRole('dialog', { name: 'Comment', exact: true });
+    await expect(card.locator('.comment-quote')).toHaveText('ferryman');
+    await card.getByRole('textbox', { name: 'Comment' }).fill('Name him here?');
+    await card.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect(card).toHaveCount(0);
+    const mark = page.locator('.comment-mark');
+    await expect(mark).toHaveAccessibleName('1 comment on this block. Open');
+
+    // The mark opens the thread; a reply joins it.
+    await mark.click();
+    await expect(card).toContainText('Name him here?');
+    await card.getByRole('textbox', { name: 'Reply' }).fill('Yes, in the first line.');
+    await card.getByRole('button', { name: 'Reply', exact: true }).click();
+    // The card stays open, with the reply in it.
+    await expect(card.locator('.comment-message')).toHaveCount(2);
+    await expect(card).toContainText('Yes, in the first line.');
+    await expect(mark).toHaveAccessibleName('1 comment on this block. Open');
+
+    // One's own message is changed from its ⋯.
+    await card.getByRole('button', { name: 'Your message: more' }).last().click();
+    await page.getByRole('menuitem', { name: 'Edit' }).click();
+    await card.getByRole('textbox', { name: 'Your comment' }).fill('Yes, in the opening line.');
+    await card.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(card).toContainText('Yes, in the opening line.');
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+
+    // Resolved, it leaves the margin; Comments in ⋯ still lists it, and Reopen brings it back.
+    await mark.click();
+    await card.getByRole('button', { name: 'Resolve', exact: true }).click();
+    await expect(mark).toHaveCount(0);
+    await more(page, 'Comments…');
+    const list = page.getByRole('dialog', { name: 'Comments' });
+    await expect(list).toContainText('“ferryman”');
+    await expect(list.getByRole('heading', { name: 'Resolved' })).toBeVisible();
+    await expect(list).toContainText('2 messages');
+    await list.getByRole('button', { name: /ferryman/ }).click();
+    const resolved = page.getByRole('dialog', { name: 'Comment, resolved' });
+    await resolved.getByRole('button', { name: 'Reopen', exact: true }).click();
+    await expect(mark).toHaveAccessibleName('1 comment on this block. Open');
+
+    // The block menu comments on the whole block, and Ctrl+Alt+M on the words selected.
+    await page.getByRole('button', { name: 'Block options' }).first().click();
+    await page.getByRole('menuitem', { name: /^Comment/ }).click();
+    await expect(card.locator('.comment-quote')).toHaveCount(0);
+    await card.getByRole('textbox', { name: 'Comment' }).fill('The whole line is slow.');
+    await card.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect(mark).toHaveAccessibleName('2 comments on this block. Open');
+    await expect(mark).toHaveText('2');
+    await select(26, 31);
+    await page.keyboard.press('Control+Alt+KeyM');
+    await expect(card.locator('.comment-quote')).toHaveText('water');
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+
+    // A comment on the whole part has no mark, and Comments lists it with the others.
+    await more(page, 'Comment on this part');
+    await expect(card).toContainText('On the whole part');
+    await card.getByRole('textbox', { name: 'Comment' }).fill('Too short for a chapter?');
+    await card.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect(card).toHaveCount(0);
+    await more(page, 'Comments…');
+    await expect(list.locator('.comments-thread')).toHaveCount(3);
+    await list.getByRole('button', { name: 'Close' }).click();
+
+    // Two threads on one block: the mark offers each.
+    await mark.click();
+    await expect(page.getByRole('menuitem')).toHaveCount(2);
+    await page.getByRole('menuitem', { name: 'The whole line is slow.' }).click();
+    await expect(card).toContainText('The whole line is slow.');
+    expect((await new AxeBuilder({ page }).include('.comment-card').analyze()).violations).toEqual(
+      [],
+    );
+    await page.keyboard.press('Escape');
+
+    // On a phone the card is a sheet at the bottom.
+    await page.setViewportSize({ width: 430, height: 900 });
+    await mark.click();
+    await page.getByRole('menuitem', { name: 'The whole line is slow.' }).click();
+    const sheet = await card.boundingBox();
+    expect(Math.round((sheet?.y ?? 0) + (sheet?.height ?? 0))).toBe(900);
+    expect(sheet?.width).toBe(430);
+    await page.keyboard.press('Escape');
+
+    // Read shows none of them.
+    await page.getByRole('button', { name: 'Read', exact: true }).click();
+    await expect(page.locator('article')).toContainText('The ferryman waits by the water.');
+    await expect(page.locator('.comment-mark')).toHaveCount(0);
   } finally {
     await context.close();
   }

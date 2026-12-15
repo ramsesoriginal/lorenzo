@@ -1604,3 +1604,7 @@ PUT /tenants/{tenant_id}/writing/tellings/{id}/viewpoint added the new `alternat
 # ADR 0566: the Writing archive's format moves to `lorenzo-writing/1.1`, which can hold a set of alternatives.
 GET /tenants/{tenant_id}/writing/entries/{id}/export the `format` response property const value changed from `lorenzo-writing/1` to `lorenzo-writing/1.1` for the status `200`
 GET /tenants/{tenant_id}/writing/reviews/{id}/export the `format` response property const value changed from `lorenzo-writing/1` to `lorenzo-writing/1.1` for the status `200`
+
+# ADR 0567: a reviewer's notes become comment threads, read and written through the comment routes.
+GET /tenants/{tenant_id}/writing/reviews/{edition_id} removed the required property `notes` from the response with the `200` status
+PUT /tenants/{tenant_id}/writing/reviews/{edition_id}/notes/{note_id} api path removed without deprecation

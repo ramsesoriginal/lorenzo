@@ -59,6 +59,8 @@ export type Mounted = {
   menu(): { view: MenuItem[]; work: MenuItem[]; other: MenuItem[] };
   /** Show or hide Details. */
   details(): void;
+  /** The part's own entries in the palette. */
+  commands?(): PaletteCommand[];
   /** Hide everything but the text, or show it again. */
   focusMode(): void;
   /** Show the source, or formatted again (Ctrl+/). */
@@ -942,6 +944,7 @@ export async function workPage(
             },
           ]
         : []),
+      ...(mounted?.commands?.() ?? []),
       {
         id: 'writing.print',
         name: 'Print',

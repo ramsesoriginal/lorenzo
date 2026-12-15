@@ -24,6 +24,8 @@ export type BarText = {
   thisIs(): void;
   /** "Who can see this…": a passage of the paragraphs the selection touches (ADR 0546). */
   whoCanSee?(): void;
+  /** "Comment": a thread on the block, quoting the selected words (ADR 0567). */
+  comment?(): void;
 };
 
 export type BarOptions = {
@@ -182,7 +184,8 @@ export function selectionBar(options: BarOptions) {
   const note = make('Footnote', 'Ctrl+Alt+F', () => run(footnote));
   const thisIs = make('This is…', 'Ctrl+K', () => current?.thisIs());
   const who = make('Who can see this…', 'Ctrl+Alt+V', () => current?.whoCanSee?.());
-  const all = [block, bold, italic, note, thisIs, who];
+  const comment = make('Comment', 'Ctrl+Alt+M', () => current?.comment?.());
+  const all = [block, bold, italic, note, thisIs, who, comment];
   bar.append(...all);
   (block as HTMLButtonElement).tabIndex = 0;
   // A press keeps the focus, and the selection, in the text.
@@ -310,6 +313,7 @@ export function selectionBar(options: BarOptions) {
     bar.toggleAttribute('data-docked', show && docked);
     block.textContent = docked ? 'Paragraph' : 'Text';
     who.hidden = !current?.whoCanSee;
+    comment.hidden = !current?.comment;
     if (!show || !docked) document.documentElement.style.removeProperty('--docked-bar');
     if (!show) return;
     bar.style.bottom = '';
@@ -374,6 +378,8 @@ export function selectionBar(options: BarOptions) {
     else if (ctrl && event.altKey && !altGr && event.code === 'KeyF') take(() => run(footnote));
     else if (ctrl && event.altKey && !altGr && event.code === 'KeyV' && text.whoCanSee)
       take(() => text.whoCanSee?.());
+    else if (ctrl && event.altKey && !altGr && event.code === 'KeyM' && text.comment)
+      take(() => text.comment?.());
     else if (ctrl && event.altKey && !altGr && /^Digit[0-3]$/.test(event.code)) {
       const n = Number(event.code.slice(5));
       take(() => run(blockKind(n ? (n as BlockKind) : 'paragraph')));
