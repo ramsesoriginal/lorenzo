@@ -27,7 +27,7 @@ mise run //apps/beings:test-e2e   # Playwright against the real API; needs Postg
 
 Copy `.env.example` to `.env` and fill in the Authgear endpoint and client id (see [docs/operations/beings-setup.md](../../docs/operations/beings-setup.md); it needs an Authgear client of its own, with `http://127.0.0.1:4323/auth/redirect/` as a redirect address). `PUBLIC_API_BASE_URL` defaults to the deployed API. `PUBLIC_BRANDING_CSS_URL` is optional (default: its own `/branding/`). Where inventory-web lives comes from the API's app-links registry ([ADR 0273](../../docs/adr/0273-app-links-registry.md)); `PUBLIC_INVENTORY_WEB_BASE_URL` is only the fallback.
 
-The end-to-end tests start a fake Authgear (4410), the real API on a fresh database (8775, database `lorenzo_beings_e2e`, `E2E_DATABASE` overrides it; the name must end in `_e2e`) and the built site (4341), so they can run beside inventory-web's. Playwright's `E2E_REUSE_SERVERS=1` reuses servers already running.
+The end-to-end tests start a fake Authgear, the real API on a fresh database and the built site, on ports and a database of this app's own so they can run beside inventory-web's (`tests/e2e/support/env.ts`; `E2E_DATABASE` overrides the database, whose name must end in `_e2e`). Playwright's `E2E_REUSE_SERVERS=1` reuses servers already running.
 
 ## Shape
 
@@ -35,7 +35,7 @@ The end-to-end tests start a fake Authgear (4410), the real API on a fresh datab
 
 ## Parts shared with Inventory
 
-The tag editor, the link name field, the description editor and the form a note is written in, and the list of libraries are the shared parts of [`@lorenzo/entity-parts`](../../packages/entity-parts/README.md) ([ADR 0526](../../docs/adr/0526-the-entity-parts-package.md)), bound to this app once in `src/lib/entityParts.ts`; [`apps/inventory-web`](../inventory-web/README.md) draws the same ones.
+The parts of an entry's page it shares with [`apps/inventory-web`](../inventory-web/README.md) are in [`@lorenzo/entity-parts`](../../packages/entity-parts/README.md) ([ADR 0526](../../docs/adr/0526-the-entity-parts-package.md)), bound in `src/lib/entityParts.ts`.
 
 ## Who can read this
 
