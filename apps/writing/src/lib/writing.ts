@@ -43,6 +43,15 @@ import {
 import { renameEntry } from './book';
 import { bylineChip, CARRIES_BYLINES } from './bylines';
 import {
+  drawMarks,
+  listThreads,
+  newComment,
+  openThread,
+  readThreads,
+  type Thread,
+  targetOf,
+} from './comments';
+import {
   compositionScreen,
   editorOf,
   entityRead as entityOf,
@@ -320,7 +329,7 @@ export async function start() {
       shell?.account({ state: 'signed-in', label: me.email ?? undefined });
       shell?.reveal();
       shell?.statusBar({ sync: 'synced', syncedAt: new Date() });
-      await reviewScreen(host, reviewTenant, reviewEdition, me.id);
+      await reviewScreen(host, reviewTenant, reviewEdition);
       return;
     }
 
@@ -416,6 +425,9 @@ function warmPart(tenant: string, id: string, telling = false) {
 
 /** A telling of a Scene in a work, which writes in the Scene's own text (ADR 0536). */
 type Telling = { id: string; scene: string };
+
+/** A thread chosen in Comments on another part, opened once that part is drawn (ADR 0567). */
+let openingThread: string | null = null;
 
 async function manuscript(
   host: HTMLElement,
@@ -1592,6 +1604,101 @@ async function manuscript(
 
   const partName = () => (heading.textContent ?? '').trim() || 'this part';
 
+  // Comments on the part and the Scenes told in it (ADR 0567): read with the page, and again
+  // after each change; a mark beside each block they are on, in the margin.
+  let threads: Thread[] = [];
+  const commentOptions = {
+    tenant,
+    changed: () => loadComments(),
+    anchorOf: (thread: Thread) => markOf(thread) ?? heading,
+    failed: (title: string) => shell?.toast({ kind: 'error', title }),
+  };
+  const openComment = (thread: Thread, anchor: HTMLElement) =>
+    openThread(anchor, thread, commentOptions);
+  const drawComments = () => {
+    if (alive) drawMarks(area, threads, openComment);
+  };
+  const loadComments = async () => {
+    try {
+      threads = await readThreads(tenant, part);
+    } catch {
+      // Comments are read again with the next change; the text never waits for them.
+      return threads;
+    }
+    drawComments();
+    // A thread chosen in Comments on another part opens here, once its part is drawn.
+    const waiting = threads.find((t) => t.id === openingThread);
+    openingThread = null;
+    if (waiting && alive) openComment(waiting, markOf(waiting) ?? heading);
+    return threads;
+  };
+  const markOf = (thread: Thread) => {
+    if (!thread.payload_id) return null;
+    const id = CSS.escape(thread.payload_id);
+    return area.querySelector<HTMLElement>(
+      `[data-payload="${id}"] > .comment-mark, [data-passage-payload="${id}"] > .comment-mark, [data-scene-payload="${id}"] > .comment-mark`,
+    );
+  };
+  // A Scene's text and a passage's are drawn after the part's: a block that has threads and no
+  // mark yet gets its mark then.
+  const unmarked = () =>
+    threads.some((t) => {
+      if (t.resolved || !t.payload_id) return false;
+      const id = CSS.escape(t.payload_id);
+      const block = area.querySelector(
+        `[data-payload="${id}"], [data-passage-payload="${id}"], [data-scene-payload="${id}"]`,
+      );
+      return block !== null && !block.querySelector(':scope > .comment-mark');
+    });
+  const markWatcher = new MutationObserver(() => {
+    if (unmarked()) drawComments();
+  });
+  markWatcher.observe(area, { childList: true, subtree: true });
+  const commentOn = (anchor: HTMLElement, target: ReturnType<typeof targetOf>) =>
+    newComment(anchor, target, commentOptions);
+  // Every thread of the part and the parts below it, each with the name of its part. One on a part
+  // drawn on this page opens here; one on a part below opens that part, then its card.
+  const showComments = async () => {
+    const names = new Map<string, string>([
+      [part, partName()],
+      ...[...sceneViews.values()].map((v) => [v.id, v.name()] as const),
+    ]);
+    await Promise.all(
+      [...new Set(threads.map((t) => t.entry_id))]
+        .filter((id) => !names.has(id))
+        .map((id) =>
+          entityOf(tenant, id)
+            .then(({ entity }) => names.set(id, entity.name))
+            .catch(() => {}),
+        ),
+    );
+    listThreads(threads, names, (thread) => {
+      if (thread.entry_id === part || sceneViews.has(thread.entry_id))
+        openComment(thread, markOf(thread) ?? heading);
+      else {
+        openingThread = thread.id;
+        page.open(thread.entry_id);
+      }
+    });
+  };
+  const commentHere = () => {
+    // From the text the caret was last in, on the words selected there, or else on the part.
+    const text = lastText?.isConnected ? lastText : null;
+    const block = text?.closest<HTMLElement>(
+      '[data-payload], [data-passage-payload], [data-scene-payload]',
+    );
+    if (text && block)
+      commentOn(
+        block,
+        targetOf(text, part, text.value.slice(text.selectionStart, text.selectionEnd)),
+      );
+    else commentOn(heading, { entry: part, payload: null, quote: null });
+  };
+  let lastText: HTMLTextAreaElement | null = null;
+  area.addEventListener('focusin', (event) => {
+    if (event.target instanceof HTMLTextAreaElement) lastText = event.target;
+  });
+
   /** "Who can see this…" on blocks: they become a passage in their place, with the readers chosen.
    * `blocks` makes the blocks first when they are paragraphs of a text, and answers the splits. */
   const makeWho = (
@@ -2005,6 +2112,11 @@ async function manuscript(
       text,
       control,
       thisIs: () => review.open(),
+      comment: () =>
+        commentOn(
+          container,
+          targetOf(container, part, text.value.slice(text.selectionStart, text.selectionEnd)),
+        ),
       whoCanSee:
         who ??
         (() => {
@@ -2181,6 +2293,16 @@ async function manuscript(
               makeWho(async () => ({ blocks: [payload.id], splits: [] }), placeOf(payload.id)),
           },
           {
+            label: 'Comment',
+            group: 'Readers and versions' as const,
+            run: () => {
+              const block = area.querySelector<HTMLElement>(
+                `[data-payload="${CSS.escape(payload.id)}"]`,
+              );
+              if (block) commentOn(block, targetOf(block, part, null));
+            },
+          },
+          {
             label: 'Copy link',
             group: 'Readers and versions' as const,
             run: () =>
@@ -2203,6 +2325,7 @@ async function manuscript(
     });
 
     area.replaceChildren(editor.element);
+    drawComments();
     sessionGoal.rebase();
     refreshCount(true);
     observed = fingerprint(editor.read());
@@ -2232,6 +2355,7 @@ async function manuscript(
 
   const otherDrafts = await readDrafts(key).catch(() => []);
   mount(initial);
+  void loadComments();
   if (otherDrafts.length > 1) {
     const alternatives = element('details');
     alternatives.append(element('summary', 'Other unsent drafts'));
@@ -2570,6 +2694,7 @@ async function manuscript(
       stop();
       off.abort();
       watcher.disconnect();
+      markWatcher.disconnect();
       bar.destroy();
       if (parts.get(part) === self) parts.delete(part);
     },
@@ -2618,6 +2743,12 @@ async function manuscript(
             ]
           : []),
         {
+          label: 'Comment on this part',
+          icon: 'quote',
+          run: () => commentOn(heading, { entry: part, payload: null, quote: null }),
+        },
+        { label: 'Comments…', icon: 'quote', run: () => void showComments() },
+        {
           label: 'Export…',
           icon: 'export',
           run: () =>
@@ -2648,6 +2779,22 @@ async function manuscript(
       ],
     }),
     details: () => showDetails(drawer.dataset.open !== 'true'),
+    // Comment and Comments, in the palette with the key (ADR 0567).
+    commands: () => [
+      {
+        id: 'writing.comment',
+        name: 'Comment',
+        keys: 'Ctrl Alt M',
+        keywords: ['comment', 'note', 'review', 'remark'],
+        run: commentHere,
+      },
+      {
+        id: 'writing.comments',
+        name: 'Comments',
+        keywords: ['comments', 'notes', 'threads', 'review'],
+        run: () => void showComments(),
+      },
+    ],
     focusMode,
     source: toggleSource,
     history: async (place, leave) => {

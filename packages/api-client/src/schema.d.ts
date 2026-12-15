@@ -3854,7 +3854,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/tenants/{tenant_id}/writing/reviews/{edition_id}/notes/{note_id}": {
+    "/tenants/{tenant_id}/writing/entries/{id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Comments
+         * @description The threads the caller reads on this part and on every part it holds, each with its
+         *     replies, oldest first (ADR 0567).
+         */
+        get: operations["read_comments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/writing/comments/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -3862,10 +3883,44 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Write Note */
-        put: operations["write_note"];
+        /**
+         * Write Comment
+         * @description Writes one message: a new thread, a reply (`parent_id`), or new words for one's own
+         *     message, with its `version` in `If-Match`. The same id and the same body again is a retry.
+         *     Answers with the whole thread. A reply to a resolved thread opens it again.
+         */
+        put: operations["write_comment"];
         post?: never;
-        delete?: never;
+        /**
+         * Delete Comment
+         * @description Deletes one's own message; a thread's first message takes its replies with it. Those who
+         *     may write the work delete any thread, but nobody else's reply.
+         */
+        delete: operations["delete_comment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/writing/comments/{id}/resolved": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Resolve Comment
+         * @description Resolves a thread: by those who may write the work, or by the person who started it.
+         */
+        put: operations["resolve_comment"];
+        post?: never;
+        /**
+         * Reopen Comment
+         * @description Opens a resolved thread again.
+         */
+        delete: operations["reopen_comment"];
         options?: never;
         head?: never;
         patch?: never;
@@ -10444,6 +10499,99 @@ export interface components {
             /** Choices */
             choices: ("rename" | "merge" | "skip")[];
         };
+        /** CommentInput */
+        CommentInput: {
+            /**
+             * Entry Id
+             * Format: uuid
+             */
+            entry_id: string;
+            /**
+             * Parent Id
+             * @description The thread this message replies to; leave out for a thread.
+             */
+            parent_id?: string | null;
+            /**
+             * Payload Id
+             * @description The block a thread is on; leave out for the whole part.
+             */
+            payload_id?: string | null;
+            /**
+             * Quote
+             * @description The words a thread is on, within its block; leave out for the whole block.
+             */
+            quote?: string | null;
+            /** Content */
+            content: string;
+        };
+        /** CommentMessage */
+        CommentMessage: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Author Id */
+            author_id: string | null;
+            /** Author Name */
+            author_name: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Content */
+            content: string;
+            /** Version */
+            version: number;
+            /** Mine */
+            mine: boolean;
+        };
+        /** CommentThread */
+        CommentThread: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Author Id */
+            author_id: string | null;
+            /** Author Name */
+            author_name: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Content */
+            content: string;
+            /** Version */
+            version: number;
+            /** Mine */
+            mine: boolean;
+            /**
+             * Entry Id
+             * Format: uuid
+             */
+            entry_id: string;
+            /** Payload Id */
+            payload_id: string | null;
+            /** Quote */
+            quote: string | null;
+            /** Resolved */
+            resolved: boolean;
+            /** Resolved At */
+            resolved_at: string | null;
+            /** Resolved By Name */
+            resolved_by_name: string | null;
+            /** Replies */
+            replies: components["schemas"]["CommentMessage"][];
+        };
+        /** CommentThreads */
+        CommentThreads: {
+            /** Threads */
+            threads: components["schemas"]["CommentThread"][];
+        };
         /**
          * Comparator
          * @enum {string}
@@ -15595,16 +15743,6 @@ export interface components {
             /** Label */
             label: string | null;
         };
-        /** NoteInput */
-        NoteInput: {
-            /**
-             * Entry Id
-             * Format: uuid
-             */
-            entry_id: string;
-            /** Content */
-            content: string;
-        };
         /** NoteSummaryOut */
         NoteSummaryOut: {
             /**
@@ -18905,8 +19043,6 @@ export interface components {
             can_manage: boolean;
             /** Entries */
             entries: components["schemas"]["ReviewEntry"][];
-            /** Notes */
-            notes: components["schemas"]["ReviewNote"][];
         };
         /** ReviewElement */
         ReviewElement: {
@@ -18945,27 +19081,6 @@ export interface components {
             shows_title: boolean;
             /** Elements */
             elements: components["schemas"]["ReviewElement"][];
-        };
-        /** ReviewNote */
-        ReviewNote: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Entry Id
-             * Format: uuid
-             */
-            entry_id: string;
-            /** Author Id */
-            author_id: string | null;
-            /** Author Name */
-            author_name?: string | null;
-            /** Content */
-            content: string;
-            /** Version */
-            version: number;
         };
         /** ReviewRow */
         ReviewRow: {
@@ -36751,7 +36866,76 @@ export interface operations {
             };
         };
     };
-    write_note: {
+    read_comments: {
+        parameters: {
+            query?: {
+                /** @description `false` leaves out resolved threads; leave out for every thread. */
+                resolved?: boolean | null;
+            };
+            header?: never;
+            path: {
+                tenant_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentThreads"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    write_comment: {
         parameters: {
             query?: never;
             header?: {
@@ -36759,14 +36943,13 @@ export interface operations {
             };
             path: {
                 tenant_id: string;
-                edition_id: string;
-                note_id: string;
+                id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NoteInput"];
+                "application/json": components["schemas"]["CommentInput"];
             };
         };
         responses: {
@@ -36776,7 +36959,203 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReviewNote"];
+                    "application/json": components["schemas"]["CommentThread"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    delete_comment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    resolve_comment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentThread"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reopen_comment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentThread"];
                 };
             };
             /** @description Validation Error */

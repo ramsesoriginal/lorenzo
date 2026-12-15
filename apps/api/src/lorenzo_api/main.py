@@ -113,6 +113,7 @@ from lorenzo_api.routers.tenants import router as tenants_router
 from lorenzo_api.routers.users import router as users_router
 from lorenzo_api.routers.vocabulary_check import router as vocabulary_check_router
 from lorenzo_api.routers.writing import router as writing_router
+from lorenzo_api.routers.writing_comments import router as writing_comments_router
 from lorenzo_api.routers.writing_reviews import router as writing_reviews_router
 
 install_repository_quotas()
@@ -221,6 +222,7 @@ def create_app() -> FastAPI:
     app.include_router(manuscript_joins_router)
     app.include_router(manuscript_extraction_router)
     app.include_router(writing_reviews_router)
+    app.include_router(writing_comments_router)
     app.include_router(beings_router)
     app.include_router(calendars_router)
     app.include_router(clocks_router)
