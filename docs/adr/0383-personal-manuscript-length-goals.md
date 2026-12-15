@@ -1,5 +1,7 @@
 # 0383 - Personal manuscript-length goals
 
+Status: accepted and built, a slice of RFC 0047.
+
 RFC 0047 W8a implements the personal manuscript-length measure under ADR 0327.
 
 ## Decision

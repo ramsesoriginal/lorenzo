@@ -1,5 +1,7 @@
 # 0435 - Repository text updates for nested leaf Chapters
 
+Status: accepted and built, a slice of RFC 0047.
+
 RFC 0047 W9d extends ADR 0430 and retains the structural locks and reviewer boundaries of ADR 0344.
 
 ## Decision

@@ -1,5 +1,7 @@
 # 0398 - Comparing copied manuscript bundles
 
+Status: accepted and built, a slice of RFC 0047.
+
 RFC 0047 W9a adds a read-only manuscript comparison before update application.
 
 ## Decision

@@ -1,6 +1,6 @@
 # RFC: Core domain data model (entity/component architecture)
 
-Status: proposed — three open questions below need resolving before this can become an ADR
+Status: proposed — three open questions below need resolving before this can become an ADR. Update 2026-12-15: the file lists four open questions. #2 (tenancy split) is settled by [RFC 0024](0024-repositories.md) ([ADR 0118](../adr/0118-repository-tenants-subscriptions-and-a-gated-read.md)); #3 (several game systems) by RFC 0024's bridge entities (its section 9) and [RFC 0052](0052-game-systems-in-one-library.md) ([ADR 0448](../adr/0448-a-game-system-as-a-row.md)); #4 (campaign facts) by [RFC 0044](0044-facts-audiences-and-information-bundles.md) ([ADR 0305](../adr/0305-facts-and-entry-audiences.md)). #1 is built as authored truths ([ADR 0028](../adr/0028-knowledge-and-group-membership.md)); whether some facts should instead be one truth redacted per audience is still open.
 
 ## Context
 

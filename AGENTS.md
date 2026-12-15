@@ -4,7 +4,7 @@ Orientation for AI coding agents (and humans in a hurry) working in this repo.
 
 ## What this is
 
-Lorenzo: a multi-tenant REST API plus static web apps, an authoring app, a Discord bot, a command line and mobile apps, for tabletop/worldbuilding campaign management: where things are, who knows what, which shared settings a game draws on, and the text, stats and secrets attached to every entry, split by who may see it. Every app is built on `apps/api`; the apps and the shared packages are each listed once, in [apps/README.md](apps/README.md) and [packages/README.md](packages/README.md).
+Lorenzo: a multi-tenant REST API (`apps/api`) for tabletop/worldbuilding campaign management: where things are, who knows what, which shared settings a game draws on, and the text, stats and secrets attached to every entry, split by who may see it. Every other app is built on it; the apps and the shared packages are each listed once, in [apps/README.md](apps/README.md) and [packages/README.md](packages/README.md).
 
 Where to read more: [README.md](README.md) for the pitch, [docs/domain](docs/domain/README.md) for what the system actually models (not technical), [docs/architecture/overview.md](docs/architecture/overview.md) for the system shape, the [ADR index](docs/adr/README.md) for what is decided and why, and [v1.0.md](v1.0.md) for what the finished product is meant to do and how far each part has got.
 
@@ -17,6 +17,9 @@ The domain model and API were built as a series of small, tested sub-slices (see
 | `apps/*` | One directory per deployable app, named by purpose (not type); a new one is added only once explicitly scoped. [apps/README.md](apps/README.md) is the list of every app, what it is and where it runs; the API's `GET /app-links` registry ([ADR 0273](docs/adr/0273-app-links-registry.md)) says where the apps live and links between them |
 | `packages/*` | Extracted generic libraries, each its own small, independently versioned package; [packages/README.md](packages/README.md) is the list of every package |
 | `docs/adr` | Why things are the way they are — read before proposing an architectural change |
+| `infra/` | `docker-compose.yml`: the local Postgres for `apps/api` |
+| `tools/` | Helpers the apps share; today `tools/brand`, the brand CSS guard and the Vite plugin that serves the brand files in development |
+| `.github/` | Workflows (CI, security, docs, releases, deploys), the CI dependency graph `ci-graph.toml`, the scripts behind them, the `main` ruleset, Dependabot and issue and PR templates |
 
 ## Commands
 
@@ -29,7 +32,7 @@ mise run test                                      # ditto
 mise run check                                     # lint + test - the full pre-PR gate
 ```
 
-Every app owns `dev`/`lint`/`test`/`build` tasks in its own `mise.toml`, and every package owns `dev`/`lint`/`test` (some also `build`); the roots are listed in `config_roots` in the root `mise.toml`, and the lists are [apps/README.md](apps/README.md) and [packages/README.md](packages/README.md) (see [ADR 0007](docs/adr/0007-apps-layout-and-multiplicity.md) and [docs/guides/adding-an-app.md](docs/guides/adding-an-app.md)). CI discovers them automatically, and the next app just needs the same contract. PR CI tests only what a change can affect, so a node in a language whose dependencies CI can't read (Kotlin, C#, ...) must also be declared in `.github/ci-graph.toml`, see [ADR 0148](docs/adr/0148-dependency-aware-pr-ci.md).
+Every app owns `dev`/`lint`/`test`/`build` tasks in its own `mise.toml`, and every package owns `dev`/`lint`/`test` (some also `build`); the roots are listed in `config_roots` in the root `mise.toml`, and the lists are [apps/README.md](apps/README.md) and [packages/README.md](packages/README.md) (see [ADR 0007](docs/adr/0007-apps-layout-and-multiplicity.md) and [docs/guides/adding-an-app.md](docs/guides/adding-an-app.md)). CI discovers them automatically, and the next app just needs the same contract. PR CI tests only what a change can affect, so a node in a language whose dependencies CI can't read (Kotlin, Swift, ...) must also be declared in `.github/ci-graph.toml`, see [ADR 0148](docs/adr/0148-dependency-aware-pr-ci.md).
 
 ## Conventions
 

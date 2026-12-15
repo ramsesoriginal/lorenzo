@@ -1,5 +1,7 @@
 # 0394 - Personal net-new writing-session goals
 
+Status: accepted and built, a slice of RFC 0047.
+
 RFC 0047 W8c follows length targets (ADR 0383) and the personal timer (ADR 0393).
 
 ## Decision

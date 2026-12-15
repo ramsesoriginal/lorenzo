@@ -1,12 +1,12 @@
 # Writing: design
 
-A fresh design of Lorenzo Writing, from the jobs people do there. The system it is built on is in [the web design](../README.md): the shell, the templates, the states and the decisions D1 to D29. This page holds the brief, the questions and the decision log for this app.
+A fresh design of Lorenzo Writing, from the jobs people do there. The system it is built on is in [the web design](../README.md): the shell, the templates, the states and the decisions D1 to D32. This page holds the brief, the questions and the decision log for this app.
 
-Status: the brief is answered (WR1 to WR10), a direction is chosen, and the prototype is built, with the later slices of RFC 0047 drawn into it. Those slices are now built in the app, as the old one-page interface; [WR11](#wr11-what-the-built-features-changed-proposed) records where what was built differs from what was drawn, and what the design now says. The prototype and its screens are the drawing as it was before that and are not redrawn; WR11 wins where they differ.
+Status: the brief is answered (WR1 to WR10), a direction is chosen, and the prototype is built, with the later slices of RFC 0047 drawn into it. Those slices are now built in the app, as the old one-page interface; [WR11](#wr11-what-the-built-features-changed) records where what was built differs from what was drawn, and what the design now says. The prototype and its screens are the drawing as it was before that and are not redrawn; WR11 wins where they differ.
 
 ## The rework (RFC 0058)
 
-[RFC 0058](../../../rfcs/0058-the-writing-app-reworked.md) reworks this app's own interface. Its prototype, direction C ("the margin"), is in [`rework/`](rework/README.md); where it and the older drawing below differ, the rework is the current proposal.
+[RFC 0058](../../../rfcs/0058-the-writing-app-reworked.md) reworks this app's own interface. Its prototype, direction C ("the margin"), is in [`rework/`](rework/README.md); where it and the older drawing below differ, the rework wins. It is decided ([ADR 0536](../../../adr/0536-the-writing-page-the-margin.md) to [ADR 0545](../../../adr/0545-an-edition-has-its-own-number-and-in-world-date.md)) and built (see the RFC's status).
 
 ## What the app is for
 
@@ -141,9 +141,9 @@ From [issue #878](https://github.com/ramsesoriginal/lorenzo/issues/878) and the 
 
 When this was drawn, ADR 0393 and 0394 were on another branch, and suggestions, updates and export were drawn from RFC 0047 alone, so their screens were proposals. All of them are built now (ADR 0393 to 0398, 0429 to 0438 and 0478), and they are not quite what was drawn: see WR11.
 
-### WR11. What the built features changed (proposed)
+### WR11. What the built features changed
 
-Proposed 2026-11-18, after reading what was built against the drawing, and not yet decided with the maintainer. The first part says what the built app forces; the second what stands. Where the prototype and its screens show something this contradicts, this wins.
+Written 2026-11-18, after reading what was built against the drawing; [ADR 0494](../../../adr/0494-writing-moves-into-the-web-shell.md) built Writing in the shell on it, and the rework ([RFC 0058](../../../rfcs/0058-the-writing-app-reworked.md)) builds on it. The first part says what the built app forces; the second what stands. Where the prototype and its screens show something this contradicts, this wins.
 
 **What the built app is.** All the slices of RFC 0047 are built and tested, in the app's old one-page interface: the app's own header, a form and a list for Home, a plain text area per piece of writing, one column of closed panels (Word count, Details, Export, Saved revisions) under it, and Up and Down buttons and a panel each for Move, Join, Extract and Split in the outline. That was the app when this was written. [ADR 0494](../../../adr/0494-writing-moves-into-the-web-shell.md) has since moved it into the web shell, and the [app's README](../../../../apps/writing/README.md#the-interface) lists what is built of the drawn interface (the shelf, the page as blocks with grips and menus, the Layout menu, the outline beside the pages, the status bar and a leave dialog) and what is not yet. What follows changes the drawing only where the built behaviour is not what was drawn.
 
@@ -172,9 +172,9 @@ Proposed 2026-11-18, after reading what was built against the drawing, and not y
 
 **What was open, and the answers (2026-11-18).** Moving blocks between Chapters: no new operation, so blocks move by extraction. Undo for split, extract and join: yes, built before the gestures. A list of what is shared with me, for the shelf: yes. A last-edited time for the shelf: not yet, so Continue is the work last opened in this browser. The addresses: yes. "Select all clean": yes. ADR 0494 has them.
 
-### WR12. Three habits (proposed)
+### WR12. Three habits
 
-Asked 2026-11-18, and reviewed against the built app and WR11, not against the prototype: would an author who has only used Word, LibreOffice and Google Docs find it usable and familiar, a GM who lives in Obsidian feel at home, and a player who knows Overleaf apply their instincts, with no feature lost for anyone? The test is the first minute and then the first week: what each person reaches for, and what they would look for and not find.
+Asked 2026-11-18, and reviewed against the built app and WR11, not against the prototype: would an author who has only used Word, LibreOffice and Google Docs find it usable and familiar, a GM who lives in Obsidian feel at home, and a player who knows Overleaf apply their instincts, with no feature lost for anyone? The test is the first minute and then the first week: what each person reaches for, and what they would look for and not find. Its rows are taken into [ADR 0494](../../../adr/0494-writing-moves-into-the-web-shell.md) and the rework ([RFC 0058](../../../rfcs/0058-the-writing-app-reworked.md), which lists what is not built).
 
 **What already suits all three.** LorenzoScript is a Markdown dialect with `[[Name]]` links, footnotes, tables and a subset of TeX maths, so an Obsidian or an Overleaf person reads the source at once. The editor already has a split layout, source on one side and the preview on the other, as Overleaf has. Autosave with a visible "Saved", saved revisions, a word count, reviewers with their own notes, a review address that is a link to share, and "Download LorenzoScript" (a ZIP of plain text and the original pictures) are what a Docs, an Obsidian and an Overleaf person each look for first.
 
