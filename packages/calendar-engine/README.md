@@ -6,6 +6,8 @@ No database, clock, setting data, or inferred current date. Years include zero.
 `CalendarDefinition` validates a definition. `to_day` / `from_day` convert local dates
 and calendar-relative day numbers; `preview_year` returns bounded month/festival data,
 weekdays and moon phases. References are calculation anchors, not story timestamps.
+`weekday(definition, date)` (None for a day outside the week) and `moon_phases(definition, date)`
+(each moon's phase, 0 to 7) give those for one date.
 
 Run `mise run //packages/calendar-engine:test` and `:lint`.
 

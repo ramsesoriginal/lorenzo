@@ -38,5 +38,4 @@ preview.destroy();
   any other failure.
 
 `mise run //packages/entry-preview:test` covers the timing, the cache, the words and the stylesheet.
-The drawing and the listeners are covered by the end-to-end tests of the apps that use it
-(inventory-web's links, Maps' marks and list rows).
+The drawing and the listeners are covered by the end-to-end tests of the apps that use it.

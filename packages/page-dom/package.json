@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "version": "1.0.0",
-  "description": "The small DOM builders the Maps, Sessions and Social pages draw with: elements, fields, buttons, headings, cards, status lines and page states.",
+  "description": "The small DOM builders that pages draw with: elements, fields, buttons, headings, cards, status lines and page states.",
   "exports": {
     ".": "./src/index.ts"
   },

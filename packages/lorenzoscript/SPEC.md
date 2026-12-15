@@ -12,12 +12,13 @@ Every example renders with `locale: 'en-GB'` and a fixture resolver:
 - It reads the calendar date `harptos 1492-mirtul-12` as "12 Mirtul 1492 DR".
 - It links `harptos 1492/Mirtul/12` to its computed calendar date.
 - It knows one stat, `weight`, which reads "1.5 kg".
+- It knows two parts of the work, by id: a Chapter shown as its number "14" and a Scene shown by its title "The crossing". A part links to `/part/<id>`.
 
 The sections cover three stages:
 
 - the core syntax (RFC 0027 stage 1)
 - the standard extensions (stage 2, [ADR 0102](../../docs/adr/0102-lorenzoscript-standard-extensions.md)), from [Strikethrough, subscript, superscript](#strikethrough-subscript-superscript) on
-- Lorenzo's own extensions (stage 3, [ADR 0105](../../docs/adr/0105-lorenzoscript-entity-references-and-resolver.md)), from [Entity links and images](#entity-links-and-images) on
+- Lorenzo's own extensions (stage 3, [ADR 0105](../../docs/adr/0105-lorenzoscript-entity-references-and-resolver.md) and [ADR 0568](../../docs/adr/0568-a-cross-reference-names-a-part-by-identity.md)), from [Entity links and images](#entity-links-and-images) on
 
 ## Paragraphs
 

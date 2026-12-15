@@ -6,7 +6,7 @@ run = "pnpm install --frozen-lockfile"
 hide = true
 
 [tasks.dev]
-description = "Nothing to run - inventory-web uses this package"
+description = "Nothing to run - this package is a table and its reader"
 run = "echo 'packages/inventory-names has no dev server - run the tests, or an app that uses it.'"
 
 [tasks.lint]

@@ -1,6 +1,6 @@
 # @lorenzo/app-shell
 
-The head, header, footer and page frame of the Lorenzo apps that share it, over the shared brand ([ADR 0322](../../docs/adr/0322-calendars-and-sessions-share-a-header-and-the-brand-base.md)). It ships its source (Astro components and TypeScript) and has no build and no styles of its own: everything is `apps/brand`'s classes and tokens.
+The head, header, bottom bar and page frame of the Lorenzo apps that share it, over the shared brand ([ADR 0322](../../docs/adr/0322-calendars-and-sessions-share-a-header-and-the-brand-base.md)). It ships its source (Astro components and TypeScript) and has no build and no styles of its own: everything is `apps/brand`'s classes and tokens.
 
 ## Using it
 
@@ -25,7 +25,7 @@ import AppPage from '@lorenzo/app-shell/AppPage.astro';
 </AppPage>
 ```
 
-It draws the skip link, the header (the SVG lockup, and the spark alone at 720px and below; the product's name; the page links, collapsing under "Navigation" on a phone; the library switcher; the account; the theme toggle), a welcome section with a status line while the session is checked, the page inside `[data-page]`, and the footer.
+It draws the skip link, the header (`WebHeader.astro`: the brand, the library switcher, the palette button, the bell and the account over the product's name and its page links, and the state strip), a welcome section with a status line while the session is checked, the page inside `[data-page]`, and the bottom (`WebBottom.astro`: the status bar, the phone's tab bar and the sheet; [below](#the-web-shell)).
 
 The page's script then starts the header:
 
@@ -42,15 +42,15 @@ shell?.status('Log in to open your calendars.');
 shell?.reveal(); // hide the welcome and show the page
 ```
 
-`bindShell` returns null on a page without a header (the auth redirect page). The theme toggle and its attribute handling across Astro's view transitions are done here; the toggle says the theme it switches to ("Dark theme" or "Light theme") and `aria-pressed` says whether dark is on.
+`bindShell` returns null on a page without a header (the auth redirect page). It also keeps the theme across Astro's view transitions. The header's theme toggle (`[data-theme-toggle]`) is a hidden placeholder: the theme is chosen in the Appearance dialog (below).
 
 ## Markup the apps rely on
 
-`[data-site-header]`, `[data-welcome]`, `[data-session]` (the status line, with `[data-session-text]` for its words), and `[data-page]` are this package's own; an app does not draw them. The page links carry `data-path`, and `data-needs-library` marks the ones that need a library.
+`[data-site-header]`, `[data-welcome]`, `[data-session]` (the status line, with `[data-session-text]` for its words), and `[data-page]` are this package's own; an app does not draw them. The page links carry `data-path`, and `data-needs-library` marks the ones that need a library. A `NavItem` also has `also` (other paths that keep it marked as the current page) and `query` and `without` (tabs of one page told apart by the address' query: `query: 'mine=1'` is current only with it, `without: 'mine'` only without it).
 
-## The web shell (opt-in)
+## The web shell
 
-The web interface's shell ([ADR 0426](../../docs/adr/0426-the-web-shell-grows-in-app-shell-opt-in.md), [ADR 0410](../../docs/adr/0410-the-web-shell-header-navigation-and-status-bar.md)) is what `AppPage` draws ([ADR 0528](../../docs/adr/0528-ui-h-retiring-the-old-frame-and-auditing-the-apps.md), UI-H, retired the older one-row header and its `shell` prop). Bench and Legal draw their own pages and use `AppPage` for nothing.
+The web interface's shell ([ADR 0426](../../docs/adr/0426-the-web-shell-grows-in-app-shell-opt-in.md), [ADR 0410](../../docs/adr/0410-the-web-shell-header-navigation-and-status-bar.md)) is the only frame `AppPage` draws ([ADR 0528](../../docs/adr/0528-ui-h-retiring-the-old-frame-and-auditing-the-apps.md), UI-H, retired the older one-row header, the footer and the `shell` prop). Bench and Legal draw their own pages and use `AppPage` for nothing.
 
 ```astro
 <AppPage ... version="1.2.0" legal={{ notice: '/legal/' }} nav={[{ label: 'Home', href: '/', icon: 'library' }, ...]}>
@@ -72,7 +72,7 @@ A status-bar part with `onActivate` is a quiet button, reached by Tab; without i
 
 ### Legal and support links
 
-The legal notice, the privacy policy and the support link ([ADR 0439](../../docs/adr/0439-legal-notice-and-privacy-policy.md)) are drawn by `LegalLinks.astro` (also exported, `layout="list"` for the apps sheet, `"inline"` for the old footer) and stay hidden until the registry names them. `@lorenzo/app-shell/legal` fills them: `bindLegalLinksFromApi(apiBaseUrl)` reads `GET /app-links` and binds the result, `bindLegalLinks(registry)` binds a registry the page already has, and `legalLinks(registry, lang)`, `langOf` and `LEGAL_LABELS` are the pure parts (all five are also exported from the package root). A deployment that has not set the addresses shows no link; an address in `legal` on `AppPage` is shown at once. `legalHolders(lang)` and `rebindLegalLinks()`, on the subpath only, serve a page that draws its own bar.
+The legal notice, the privacy policy and the support link ([ADR 0439](../../docs/adr/0439-legal-notice-and-privacy-policy.md)) are drawn by `LegalLinks.astro` (also exported; `layout="list"`, the default, for the apps sheet, `"inline"` for a single line) and stay hidden until the registry names them. `@lorenzo/app-shell/legal` fills them: `bindLegalLinksFromApi(apiBaseUrl)` reads `GET /app-links` and binds the result, `bindLegalLinks(registry)` binds a registry the page already has, and `legalLinks(registry, lang)`, `langOf` and `LEGAL_LABELS` are the pure parts (all five are also exported from the package root). A deployment that has not set the addresses shows no link; an address in `legal` on `AppPage` is shown at once. `legalHolders(lang)` and `rebindLegalLinks()`, on the subpath only, serve a page that draws its own bar.
 
 ### The palette and the keys
 
@@ -83,10 +83,6 @@ The legal notice, the privacy policy and the support link ([ADR 0439](../../docs
 - **Pure parts:** `search`, `matchRanges`, `nextScope`, `moveSelection` (`palette.ts`) and `createKeymap` (`keys.ts`) need no page and are tested without one; the dialog is `palette-ui.ts`.
 
 `openDialog`, `closeDialog` and `fadeOnDismiss` (`dialog.ts`) are the one place the dialog closing fade lives: a dialog sets `data-closing`, waits for `animationend`, then closes, and a reopen in the middle wins. The styles are the brand's ([apps/brand](../../apps/brand/README.md#the-web-interface-parts)).
-
-## Tests
-
-`mise run //packages/app-shell:test` covers what needs no page (the first theme, the toggle's wording, a library link's address, the current-page rule, the apps by job, the clock and the tab split) and the web shell: `test/web-shell.test.ts` renders the real `AppPage` with Astro's container API and drives it in a jsdom window, so a markup change that breaks `bindShell` fails here and not in an app. The real-browser checks come with each app's own end-to-end tests when it moves over; the brand's parts have their own in `packages/brand/tests/e2e`.
 
 ### Feedback, confirmations and the account menu
 
@@ -120,3 +116,13 @@ A `NavItem` may carry `requires: 'signed-in'` (any name the app uses): the link 
 ## Appearance in the account
 
 `bindShell({ preferences: { load, save } })` keeps a person's theme, density and motion in their account as well as on the device ([ADR 0532](../../docs/adr/0532-preferences-and-saved-views-in-the-account.md), [ADR 0528](../../docs/adr/0528-ui-h-retiring-the-old-frame-and-auditing-the-apps.md) H4b). Once `account({ state: 'signed-in' })` is called, what the account names is applied; a change in the Appearance dialog is saved back. `accountPreferences(client)` in `@lorenzo/api-client` is the usual pair. Without `preferences` nothing changes: the device's choice is the only one.
+
+## Also exported
+
+- `home-tiles.css`, `list-parts.css`, `page-parts.css` (subpaths of the package): sheets an app imports at the top of its own. They hold the tiles of a home page; a list's search field and the thin bar that shows how full a stat or a load is; and the parts of a page (page head and crumbs, a section's head, a collapsible panel, an ordered list, a checkbox with its words, a busy or empty region).
+- `mountSavedViews({ store, current, apply, say? })` and `viewNameOf`: the control that names and restores the filters of a list ([ADR 0532](../../docs/adr/0532-preferences-and-saved-views-in-the-account.md)). It knows neither the list nor the API: `store` is given, and `savedViewStore` in `@lorenzo/api-client` is the usual one.
+- `relativeTime(iso, now?, locale?)` ("2 hours ago", "yesterday") and `formatTimestamp(iso)` (the full date and time in the reader's format).
+
+## Tests
+
+`mise run //packages/app-shell:test` covers what needs no page (the first theme, the toggle's wording, a library link's address, the current-page rule, the apps by job, the clock and the tab split) and the web shell: `test/web-shell.test.ts` renders the real `AppPage` with Astro's container API and drives it in a jsdom window, so a markup change that breaks `bindShell` fails here and not in an app. The real-browser checks are in each app's own end-to-end tests; the brand's parts have their own in `packages/brand/tests/e2e`.
