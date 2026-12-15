@@ -35,3 +35,7 @@ and prose to parse. Colour is the only signal in several places, and `NO_COLOR` 
 - Every command waits visibly, and a pipe or `--json` gets no animation and no stray bytes.
 - A script reads one object on success and on failure; changing a `--json` shape raises its `format`.
 - Each command's output goes through one place, so a style change is one change.
+
+## Addendum (2026-12-15)
+
+[ADR 0576](0576-progress-interruption-and-read-back-of-a-large-apply.md) proposes, for the levels of a plan, one plain line as each level ends where nothing animates.
