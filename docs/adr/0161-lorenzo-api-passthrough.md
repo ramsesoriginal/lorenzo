@@ -47,3 +47,7 @@ Every list in the API is a page (`items`, `total`, `page`, `size`, `pages`). `--
 - A script or an assistant can do anything the API allows with the login that already works, without a token pasted into a shell history.
 - The CLI becomes a way to make a destructive request with one line. That is true of `curl` too, and the API's own authorization is what stands between a person and a route they may not use.
 - The transport gains one lower-level method that returns the raw response; the typed `call` is built on it, so the retry and renewal rules stay in one place.
+
+## Addendum (2026-12-15)
+
+[ADR 0575](0575-lorenzo-batch.md) adds `lorenzo batch` for many requests from a file. This command stays as it is, for one.

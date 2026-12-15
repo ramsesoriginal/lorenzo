@@ -20,3 +20,7 @@ Bench writes a change down before it sends it, and sends later, possibly after a
 - Bench can queue a create and a rename or a note on the new entry in one go, offline or not, and send them in order.
 - A client that sends ids must make them random (v4); an id guessed or reused clashes, which is a 409 and not a leak.
 - The generated clients (`packages/api-client`, the CLI's models) carry the new field.
+
+## Addendum (2026-12-15)
+
+Decided in [RFC 0060](../rfcs/0060-a-world-from-files.md): a note written from a file may have an id made from its entry and its key instead of a random one ([ADR 0572](0572-a-notes-key-makes-its-id.md)), and the replay rule is extended to the eight creates that took an `id` without it ([ADR 0577](0577-a-create-replays-its-id-and-a-taken-name-is-a-409.md)).

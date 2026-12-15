@@ -90,3 +90,7 @@ a document carries every kind an entry has, never only some of them and never `i
   by id, a calendar period from the period list, a Scene telling's Scene from the writing entry, and an Edition's Book and a Scene
   appearance's Scene from the entry detail (`edition_book_id`, `appearance_scene_id`). A kind whose data it still cannot read (a
   target the reader cannot see, or one with no slug) is left out with a notice.
+
+## Addendum (2026-12-15): a world
+
+Decided in [RFC 0060](../rfcs/0060-a-world-from-files.md), not built: format 3 holds notes, knowledge and links ([ADR 0570](0570-the-library-document-holds-a-world.md)) and play ([ADR 0574](0574-play-in-a-document.md)), a document may be a folder with Markdown in it ([ADR 0571](0571-a-document-is-a-file-or-a-folder.md)), and every field it names is compared and written ([ADR 0573](0573-the-document-wins.md)), which ends the two exceptions under "As built" and in the addendum above.

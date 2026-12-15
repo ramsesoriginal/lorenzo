@@ -32,3 +32,7 @@ made, by slug or name. ADR 0164's line is printed once, before the plan, when th
 - `lorenzo X --dry-run` and `lorenzo X` without `--yes` in a script are both safe, and both exit 2 when there is something to do.
 - `repo copy` and `repo updates --apply` no longer write without `--yes` in a script; the README and the end-to-end tests say so.
 - A command added later follows the rule by using the shared helper, not by its own flags.
+
+## Addendum (2026-12-15)
+
+[ADR 0576](0576-progress-interruption-and-read-back-of-a-large-apply.md) proposes exit code 130 for an interrupted run, with the summary of what was written.
