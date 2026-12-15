@@ -1,7 +1,7 @@
 # Lorenzo — Account Hub
 
-Static Astro frontend for a user's own account: profile, notifications,
-the libraries and campaigns they belong to, and character management —
+Static Astro frontend for a user's own account: profile, notifications, access tokens,
+connecting a device, libraries, campaigns, roster and repositories —
 backed directly by the deployed [Lorenzo API](https://lorenzo-api-100817212329.europe-west1.run.app/openapi.json).
 See [RFC 0013](../../docs/rfcs/0013-account-hub-app.md) (scope) and
 [ADR 0071](../../docs/adr/0071-account-hub-stack-auth-deploy.md) (stack,
@@ -14,7 +14,7 @@ repo root:
 
 | Command | Action |
 | --- | --- |
-| `mise run dev` | Start the dev server at `localhost:4322` |
+| `mise run dev` | Start the dev server at `127.0.0.1:4322` |
 | `mise run lint` | Biome + `astro check` + Prettier (`.astro`) |
 | `mise run format` | Autoformat |
 | `mise run test` | Run the unit test suite (Vitest) |
@@ -37,6 +37,8 @@ repo root:
 | `/join` | Accept an invite link |
 | `/repositories`, `/studio`, `/discover` | Shelf, Studio and Discover, below |
 | `/device` | Approve a device code |
+| `/auth/redirect` | Where Authgear sends the browser back after login; it finishes the sign-in and returns you to the page you came from |
+| `/debug/me` | The raw `GET /me` answer for the signed-in account |
 
 ## Environment
 
@@ -116,6 +118,6 @@ Libraries and repositories have People with Owner, Organizer and Author roles (A
 Run `mise run //apps/account-hub:test-real-api` with the local Postgres from
 `infra/docker-compose.yml` and a Playwright Chromium installation (or
 `E2E_BROWSER_CHANNEL=msedge` to use an installed Edge). It recreates only
-`lorenzo_account_hub_e2e`; run it and inventory-web's browser suite separately,
+its own database (`playwright.real-api.config.ts`); run it and inventory-web's browser suite separately,
 since they use the same ports. CI runs the smoke suite and every real-API spec
 through `test:real-api:ci`. See [tests/real-api/README.md](tests/real-api/README.md).
