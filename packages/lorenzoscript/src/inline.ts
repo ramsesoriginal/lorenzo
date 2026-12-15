@@ -42,6 +42,8 @@ const WIKILINK = /^\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/;
 /** A link target naming an entity (RFC 0027 §3): `slug` or `hint/slug`, no scheme or path. */
 const ENTITY_TARGET = /^(?:([a-z_]+)\/)?([A-Za-z0-9][A-Za-z0-9_-]*)$/;
 const HINTED = /^([a-z_]+)\/(.+)$/;
+/** `[[#id]]`: a cross-reference, when the id is in its canonical form (ADR 0568). */
+const PART_ID = /^#([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const DIRECTIVE_NAME = /^\{\{([A-Za-z]+)[ \t]/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -291,6 +293,24 @@ function footnoteRef(s: string): Token {
 function wikilink(s: string): Token {
   const m = WIKILINK.exec(s);
   const target = m?.[1]?.trim() ?? '';
+  const part = PART_ID.exec(target)?.[1];
+  if (m && part) {
+    // `[[#id]]` shows what the resolver says; `[[#id|words]]` shows the words.
+    const words = m[2]?.trim();
+    const raw = m[1] as string;
+    return {
+      node: nest({
+        type: 'link',
+        url: target,
+        title: '',
+        part,
+        children: words ? [textNode(words)] : [],
+      }),
+      length: m[0].length,
+      open: 2 + (words ? raw.length + 1 : raw.length),
+      close: 2,
+    };
+  }
   const hinted = HINTED.exec(target);
   const name = hinted?.[2] ?? target;
   const slug = slugify(name);

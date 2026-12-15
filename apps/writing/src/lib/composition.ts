@@ -128,7 +128,7 @@ export async function compositionScreen(
         if (payload.kind === 'description') {
           const text = node('div');
           text.className = 'ls-content';
-          text.innerHTML = await renderWithMentions(tenant, payload.content, id);
+          text.innerHTML = await renderWithMentions(tenant, payload.content, id, true);
           section.append(text);
         } else if (payload.kind === 'picture') {
           const picture = node('img');
@@ -313,7 +313,7 @@ export async function compositionScreen(
     } else if (task.payload.kind === 'description') {
       const part = node('section');
       part.id = `element-${task.payload.id}`;
-      part.innerHTML = await renderWithMentions(tenant, task.payload.content);
+      part.innerHTML = await renderWithMentions(tenant, task.payload.content, undefined, true);
       put(task.into, part);
       passages.push(part);
     } else if (task.payload.kind === 'picture') {

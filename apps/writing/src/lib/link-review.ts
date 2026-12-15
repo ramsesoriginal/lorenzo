@@ -9,6 +9,7 @@ import { client, unwrap } from './api';
 import { el } from './entry-dialog';
 import { entrySearch, entrySearchParts } from './entry-picker';
 import { linked, trimmed } from './link-words';
+import { reviewedLink } from './reviewed-link';
 
 export function linkReview(
   tenant: string,
@@ -105,5 +106,105 @@ export function linkReview(
     void searching.find();
   }
 
+  return { open };
+}
+
+/**
+ * "Link to a part…" (ADR 0568): the selected words become a cross-reference to a part of the
+ * work, `[[#id|words]]`, or with nothing selected `[[#id]]` is written at the caret, showing the
+ * part's number. It lists the parts in reading order, with their numbers, narrowed by its search.
+ */
+export function partLinker(
+  text: HTMLTextAreaElement,
+  editor: Editor,
+  parts: () => { id: string; label: string }[],
+  options: { linked?(title: string): void } = {},
+) {
+  function open() {
+    const source = text.value;
+    const [start, end] = trimmed(source, text.selectionStart, text.selectionEnd);
+    const words = source.slice(start, end);
+
+    const dialog = el('dialog', '', 'share-dialog link-dialog');
+    const form = el('form', '', 'stack-tight');
+    const heading = el('h2', words ? `Link “${words}” to a part` : 'Link to a part');
+    heading.id = `part-link-${crypto.randomUUID()}`;
+    dialog.setAttribute('aria-labelledby', heading.id);
+    const search = el('input', '', 'text-input');
+    search.type = 'search';
+    search.setAttribute('aria-label', 'Find a part');
+    search.placeholder = 'A number or a title';
+    const list = el('div', '', 'stack-tight link-picks');
+    list.setAttribute('role', 'group');
+    list.setAttribute('aria-label', 'Parts');
+    const status = el('p', '', 'caption');
+    status.setAttribute('role', 'status');
+    const row = el('div', '', 'row');
+    const cancel = el('button', 'Cancel', 'btn btn-secondary');
+    cancel.type = 'button';
+    row.append(cancel);
+    form.append(heading, search, list, status, row);
+    dialog.append(form);
+    document.body.append(dialog);
+    fadeOnDismiss(dialog);
+
+    let done = false;
+    const pick = async (id: string, label: string) => {
+      if (text.value !== source) {
+        status.textContent = 'The text changed while this was open. Close it and select again.';
+        return;
+      }
+      const markup = start === end ? `[[#${id}]]` : reviewedLink(source, start, end, `#${id}`);
+      if (!markup) {
+        status.textContent = 'These words can’t hold a link: select words in plain text.';
+        return;
+      }
+      done = true;
+      closeDialog(dialog);
+      text.value = source.slice(0, start) + markup + source.slice(end);
+      await editor.refresh();
+      text.dispatchEvent(new Event('input', { bubbles: true }));
+      editor.select(start + markup.length);
+      options.linked?.(words ? `“${words}” links to ${label}` : `Linked ${label}`);
+    };
+    const show = () => {
+      const query = search.value.trim().toLowerCase();
+      const found = parts().filter((part) => part.label.toLowerCase().includes(query));
+      list.replaceChildren(
+        ...found.map((part) => {
+          const button = el('button', part.label, 'btn btn-text link-pick');
+          button.type = 'button';
+          button.dataset.pick = part.id;
+          button.addEventListener('click', () => void pick(part.id, part.label));
+          return button;
+        }),
+      );
+      status.textContent = found.length
+        ? `${found.length} ${found.length === 1 ? 'part' : 'parts'}`
+        : 'No part of this work has these words.';
+    };
+    search.addEventListener('input', show);
+    search.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeDialog(dialog);
+    });
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      list.querySelector<HTMLButtonElement>('[data-pick]')?.click();
+    });
+    cancel.addEventListener('click', () => closeDialog(dialog));
+    dialog.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') event.stopPropagation();
+    });
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      if (!done) editor.select(start, end);
+    });
+    show();
+    openDialog(dialog);
+    search.focus();
+  }
   return { open };
 }

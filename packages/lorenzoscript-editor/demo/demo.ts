@@ -49,6 +49,8 @@ function describe(ref: Reference): string {
       return `Date: ${ref.date}`;
     case 'calendar':
       return `In-world date "${ref.expression}": ${CALENDAR[ref.expression] ?? 'not a date this calendar reads'}`;
+    case 'part':
+      return `Cross-reference to the part ${ref.id}: the demo has no work to find it in`;
   }
 }
 

@@ -74,6 +74,31 @@ describe('Word out', () => {
     expect(get('word/_rels/document.xml.rels')).not.toContain('Ash');
   });
 
+  it('writes a cross-reference as its number, linked to the heading of its part (ADR 0568)', () => {
+    const three = '33333333-3333-4333-8333-333333333333';
+    const gone = '99999999-9999-4999-8999-999999999999';
+    const files = unzipSync(
+      toDocx(
+        [
+          { kind: 'heading', depth: 2, text: '3 The ford', id: three },
+          text(`See Chapter [[#${three}]], [[#${three}|the ford]] and [[#${gone}]].`),
+        ],
+        { parts: new Map([[three, '3']]) },
+      ),
+    );
+    const document = strFromU8(files['word/document.xml'] ?? new Uint8Array());
+    const mark = '_p33333333333343338333333333333333';
+    expect(document).toContain(`<w:bookmarkStart w:id="0" w:name="${mark}"/>`);
+    expect(document).toContain(`<w:hyperlink w:anchor="${mark}">`);
+    expect(document).toMatch(
+      /w:anchor="[^"]+"><w:r><w:rPr><w:rStyle w:val="Hyperlink"\/><\/w:rPr><w:t xml:space="preserve">3<\/w:t>/,
+    );
+    expect(document).toContain('>the ford</w:t>');
+    // A part the document doesn't hold is `??`, with no link.
+    expect(document).toContain('<w:r><w:t xml:space="preserve">??</w:t></w:r>');
+    expect(document.match(/w:anchor=/g)).toHaveLength(2);
+  });
+
   it('escapes what XML cannot hold', () => {
     const { document } = read([text('a < b & c \u0001 d')]);
     expect(document).toContain('a &lt; b &amp; c  d');

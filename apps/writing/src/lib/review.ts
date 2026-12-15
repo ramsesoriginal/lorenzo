@@ -121,6 +121,17 @@ export async function reviewScreen(
         });
         return add;
       };
+      // A cross-reference names a part by its number as printed, or its title (ADR 0568); one that
+      // isn't in this review reads `??`, as print shows it.
+      const partOf = (id: string) => {
+        const entry = byId.get(id);
+        if (!entry) return null;
+        return {
+          href: entry.id === edition ? '#' : `#review-entry-${entry.id}`,
+          text: entry.number ?? entry.name,
+          title: numberedTitle(entry.name, entry.number),
+        };
+      };
       const passages: HTMLElement[] = [];
       const article = node('article');
       article.className = 'ls-content';
@@ -157,7 +168,10 @@ export async function reviewScreen(
           for (const el of [...entry.elements].reverse()) pending.push(el);
         } else if (part.kind === 'text') {
           const section = node('section');
-          section.innerHTML = render(parse(part.content ?? ''), { externalImages: false });
+          section.innerHTML = render(parse(part.content ?? ''), {
+            externalImages: false,
+            resolve: { part: partOf },
+          });
           article.append(section);
           passages.push(section);
         } else if (part.url) {

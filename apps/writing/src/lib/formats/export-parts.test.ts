@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { ExportSnapshot } from '../manuscript-export';
-import { exportParts } from './export-parts';
+import { exportParts, partNames } from './export-parts';
 
+/** The parts as they read; a heading's part id is checked on its own. */
+const shown = (snapshot: ExportSnapshot) =>
+  exportParts(snapshot).map((part) => {
+    if (part.kind !== 'heading') return part;
+    const { id: _, ...rest } = part;
+    return rest;
+  });
 const text = (id: string, content: string) => ({ id, kind: 'description', content });
 
 describe('exportParts', () => {
@@ -26,7 +33,7 @@ describe('exportParts', () => {
         text('d', 'End.'),
       ],
     } as unknown as ExportSnapshot;
-    expect(exportParts(snapshot)).toEqual([
+    expect(shown(snapshot)).toEqual([
       { kind: 'heading', depth: 1, text: 'The ferry' },
       { kind: 'text', content: 'Open.' },
       { kind: 'text', content: 'Kept.' },
@@ -63,7 +70,7 @@ describe('exportParts', () => {
       ],
       payloads: [text('a', 'Open.'), text('b', 'Across.'), text('c', 'Ashore.')],
     } as unknown as ExportSnapshot;
-    expect(exportParts(snapshot)).toEqual([
+    expect(shown(snapshot)).toEqual([
       { kind: 'heading', depth: 1, text: 'The ferry' },
       { kind: 'text', content: 'Open.' },
       { kind: 'text', content: 'Across.' },
@@ -71,7 +78,7 @@ describe('exportParts', () => {
       { kind: 'text', content: 'Ashore.' },
     ]);
     // Exported on its own, a Scene keeps its name as the file's title.
-    expect(exportParts({ ...snapshot, root_id: 'quiet' })[0]).toEqual({
+    expect(shown({ ...snapshot, root_id: 'quiet' })[0]).toEqual({
       kind: 'heading',
       depth: 1,
       text: 'The crossing',
@@ -103,7 +110,7 @@ describe('exportParts, bylines (ADR 0564)', () => {
       ],
       payloads: [text('a', 'Gossip.'), text('b', 'More.')],
     } as unknown as ExportSnapshot;
-    expect(exportParts(snapshot)).toEqual([
+    expect(shown(snapshot)).toEqual([
       { kind: 'heading', depth: 1, text: 'Whispers' },
       { kind: 'byline', text: 'by Orlea Vint and The Editor' },
       { kind: 'text', content: 'Gossip.' },
@@ -139,7 +146,7 @@ describe('exportParts, newspaper pieces (ADR 0544)', () => {
       ],
       payloads: [],
     } as unknown as ExportSnapshot;
-    expect(exportParts(snapshot)).toEqual([
+    expect(shown(snapshot)).toEqual([
       { kind: 'heading', depth: 1, text: 'The Crier' },
       { kind: 'piece', slot: 'lead' },
       { kind: 'heading', depth: 2, text: 'Fire' },
@@ -158,7 +165,7 @@ describe('exportParts, newspaper pieces (ADR 0544)', () => {
       ],
       payloads: [],
     } as unknown as ExportSnapshot;
-    expect(exportParts(snapshot).some((part) => part.kind === 'piece')).toBe(false);
+    expect(shown(snapshot).some((part) => part.kind === 'piece')).toBe(false);
   });
 });
 
@@ -180,7 +187,7 @@ describe('exportParts, an issue (ADR 0545)', () => {
       ],
       payloads: [text('a', 'Smoke.')],
     } as unknown as ExportSnapshot;
-    expect(exportParts(snapshot).filter((part) => part.kind !== 'piece')).toEqual([
+    expect(shown(snapshot).filter((part) => part.kind !== 'piece')).toEqual([
       { kind: 'heading', depth: 1, text: 'The Crier' },
       { kind: 'dateline', text: 'No. 14 · 14 Reaping 1347' },
       { kind: 'byline', text: 'by The Editor' },
@@ -194,7 +201,7 @@ describe('exportParts, an issue (ADR 0545)', () => {
       root_id: 'ed',
       entries: [{ id: 'ed', name: 'The Crier', kind: 'edition', elements: [] }],
     } as unknown as ExportSnapshot;
-    expect(exportParts(snapshot)).toEqual([{ kind: 'heading', depth: 1, text: 'The Crier' }]);
+    expect(shown(snapshot)).toEqual([{ kind: 'heading', depth: 1, text: 'The Crier' }]);
   });
 
   it('writes a slot of alternatives as the one it uses, with no trace of the others', () => {
@@ -223,11 +230,37 @@ describe('exportParts, an issue (ADR 0545)', () => {
       ],
       payloads: [text('a', 'Open.'), text('b', 'In the dark.'), text('c', 'In the sun.')],
     } as unknown as ExportSnapshot;
-    expect(exportParts(snapshot)).toEqual([
+    expect(shown(snapshot)).toEqual([
       { kind: 'heading', depth: 1, text: 'The ferry' },
       { kind: 'text', content: 'Open.' },
       { kind: 'heading', depth: 2, text: 'By day' },
       { kind: 'text', content: 'In the sun.' },
     ]);
+  });
+
+  it('names each heading by its part, and each part by its number or title (ADR 0568)', () => {
+    const snapshot = {
+      root_id: 'ch',
+      entries: [
+        {
+          id: 'ch',
+          name: 'The ferry',
+          number: '3',
+          elements: [{ id: 's', kind: 'scene_telling' }],
+        },
+        { id: 's', name: 'The landing', elements: [] },
+      ],
+      payloads: [],
+    } as unknown as ExportSnapshot;
+    expect(exportParts(snapshot).map((part) => part.kind === 'heading' && part.id)).toEqual([
+      'ch',
+      's',
+    ]);
+    expect(partNames(snapshot)).toEqual(
+      new Map([
+        ['ch', '3'],
+        ['s', 'The landing'],
+      ]),
+    );
   });
 });

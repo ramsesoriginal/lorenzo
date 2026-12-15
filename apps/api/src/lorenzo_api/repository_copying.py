@@ -46,6 +46,7 @@ from lorenzo_api.exceptions import (
     RepositoryProtectedError,
 )
 from lorenzo_api.frames import AXES
+from lorenzo_api.lorenzoscript import rename_parts
 from lorenzo_api.manuscript_comparison import copy_baselines
 from lorenzo_api.manuscript_graph import snapshots as manuscript_snapshots
 from lorenzo_api.manuscript_graph import source_identities
@@ -1349,12 +1350,16 @@ class _Planner:
                     "order": payload.order,
                 }
             )
+            fields = payload.fields
+            if payload.kind == "description":
+                # A cross-reference names the copied part's new id (ADR 0568).
+                fields = fields | {"content": rename_parts(fields["content"], self.local["entity"])}
             self.rows[f"payload_{payload.kind}"].append(
-                {"payload_id": new, "tenant_id": tenant_id} | payload.fields
+                {"payload_id": new, "tenant_id": tenant_id} | fields
             )
             if payload.kind == "description":
                 for position, (kind, hint, target_text) in enumerate(
-                    reference_values(payload.fields["content"])
+                    reference_values(fields["content"])
                 ):
                     self.rows["content_reference"].append(
                         {

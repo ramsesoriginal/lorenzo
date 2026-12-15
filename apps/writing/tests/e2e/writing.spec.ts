@@ -7067,3 +7067,111 @@ test('an alternative is removed or kept alone, and a player reads only the one u
     await context.close();
   }
 });
+
+test('a cross-reference names a part by its number: offered after [[#, linked from the palette, ?? where the work has no such part (ADR 0568)', async ({
+  browser,
+}) => {
+  test.setTimeout(180000);
+  const { page, context, tenant, api } = await world(browser);
+  try {
+    const text = await bookWith(page, tenant.id, ['The ford', 'The return']);
+    // The book's Chapters numbered, as a work made on Home is.
+    const here = await ok(
+      api.GET('/tenants/{tenant_id}/writing/entries/{id}', {
+        params: {
+          path: {
+            tenant_id: tenant.id,
+            id: new URL(page.url()).searchParams.get('entry') as string,
+          },
+        },
+      }),
+    );
+    const edition = here.parent_id as string;
+    const numbering = await ok(
+      api.GET('/tenants/{tenant_id}/writing/entries/{id}/numbering', {
+        params: { path: { tenant_id: tenant.id, id: edition } },
+      }),
+    );
+    await ok(
+      api.PUT('/tenants/{tenant_id}/writing/entries/{id}/numbering', {
+        params: {
+          path: { tenant_id: tenant.id, id: edition },
+          header: { 'if-match': numbering.version },
+        },
+        body: { ...numbering.settings, enabled: true },
+      }),
+    );
+    await page.reload();
+    await expect(text).toHaveValue('The return words here.', { timeout: 20000 });
+    // After [[#, the parts of the work, by number and title; the chosen one is written by its id.
+    await text.fill('See Chapter ');
+    await text.press('End');
+    await text.pressSequentially('[[#ford');
+    await expect(page.getByRole('listbox', { name: 'Names' })).toBeVisible();
+    await page.getByRole('option', { name: '1 · The ford' }).click();
+    await expect(text).toHaveValue(/^See Chapter \[\[#[0-9a-f-]{36}\]\]$/);
+    const ford = /#([0-9a-f-]{36})/.exec(await text.inputValue())?.[1] as string;
+    // "Link to a part…" links the words selected, from the palette.
+    await text.fill(`See Chapter [[#${ford}]], or go back by the crossing.`);
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await text.evaluate((area: HTMLTextAreaElement) => {
+      const at = area.value.indexOf('the crossing');
+      area.focus();
+      area.setSelectionRange(at, at + 'the crossing'.length);
+    });
+    // In the text, Ctrl+K is the editor's own link; the palette's is the page's.
+    await page.locator('[data-page-title]').click();
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.getByRole('dialog').getByRole('combobox').fill('Link to a part');
+    await page
+      .getByRole('dialog')
+      .getByRole('option', { name: /Link to a part/ })
+      .click();
+    const linker = page.getByRole('dialog', { name: 'Link “the crossing” to a part' });
+    await linker.getByRole('button', { name: '1 · The ford' }).click();
+    await expect(linker).toBeHidden();
+    await expect(text).toHaveValue(
+      `See Chapter [[#${ford}]], or go back by [[#${ford}|the crossing]].`,
+    );
+
+    // One the work doesn't have reads ?? as print shows it.
+    const gone = randomUUID();
+    await text.fill(
+      `See Chapter [[#${ford}]], or go back by [[#${ford}|the crossing]]. Not [[#${gone}]].`,
+    );
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    // Formatted while typing, out of the paragraph being written, it reads as the number the work
+    // prints; one the work doesn't have is marked, and says so.
+    await more(page, 'Show the source');
+    await page.locator('[data-page-title]').click();
+    const work = page.locator('.ls-semilive');
+    const live = work.locator('a.ls-part', { hasText: /^1$/ });
+    await expect(live).toBeVisible();
+    await expect(live).toHaveAttribute('title', '1 The ford');
+    const missing = work.locator('a.ls-part[href="#part-missing"]');
+    await expect(missing).toHaveText('??');
+    await expect(missing).toHaveAttribute('title', 'This part isn’t in this work');
+
+    // A number follows the outline: with the ford moved down, it is 2.
+    await rowMenu(page, 'The ford', 'Move down');
+    await expect(work.locator('a.ls-part', { hasText: /^2$/ })).toBeVisible({ timeout: 20000 });
+    await rowMenu(page, 'The ford', 'Move up');
+    await expect(live).toBeVisible({ timeout: 20000 });
+
+    // Read: the number, linked, and ?? unmarked; the link opens the part, in Read.
+    await page.getByRole('button', { name: 'Read', exact: true }).click();
+    const read = page.locator('.work-body article.ls-content');
+    await expect(read).toContainText('See Chapter 1, or go back by the crossing. Not ??.');
+    await expect(read.locator('a.ls-part')).toHaveCount(2);
+    expect((await new AxeBuilder({ page }).exclude('.shell-bottom').analyze()).violations).toEqual(
+      [],
+    );
+    await read.getByRole('link', { name: '1', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`entry=${ford}`));
+    await expect(page.locator('.work-body article.ls-content')).toContainText(
+      'The ford words here.',
+    );
+  } finally {
+    await context.close();
+  }
+});
