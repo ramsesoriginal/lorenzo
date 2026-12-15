@@ -92,6 +92,13 @@ def test_links_images_missing_stats_and_unsafe_schemes(parser: Parser) -> None:
     assert "{unknown}" in text
 
 
+def test_a_cross_reference_is_its_words_or_unresolved(parser: Parser) -> None:
+    part = "33333333-3333-4333-8333-333333333333"
+    text = draw(parser, f"See [[#{part}]] and [[#{part}|the ford]].")
+    assert "See ?? and the ford." in text
+    assert part not in text
+
+
 def test_control_sequences_and_rich_markup_are_plain_text(parser: Parser) -> None:
     text = draw(parser, "\x1b]52;c;secret\x07 [bold red]plain[/bold red]")
     assert "\x1b" not in text and "\x07" not in text

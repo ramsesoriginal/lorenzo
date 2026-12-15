@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Response
+from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 
@@ -23,6 +23,7 @@ from lorenzo_api.exceptions import (
 from lorenzo_api.information_visibility import resolve_information_visibility
 from lorenzo_api.manuscript_redirects import require_unjoined
 from lorenzo_api.models import Chapter, Edition, Entity, ManuscriptNumbering, ManuscriptPlacement
+from lorenzo_api.read_as import AS_DESCRIPTION, read_as_reader
 from lorenzo_api.routers.writing import author, entry
 
 router = APIRouter(
@@ -86,8 +87,16 @@ async def read_numbering(
 
 @router.get("/entries/{id}/numbering")
 async def get_numbering(
-    tenant_id: uuid.UUID, id: uuid.UUID, response: Response, session: SessionDep, user: CurrentUser
+    tenant_id: uuid.UUID,
+    id: uuid.UUID,
+    response: Response,
+    session: SessionDep,
+    user: CurrentUser,
+    as_: Annotated[str | None, Query(alias="as", description=AS_DESCRIPTION)] = None,
 ) -> ChapterNumberingOut:
+    # Read as one of the work's readers (ADR 0569): their own tree, so their numbers.
+    if as_ is not None:
+        await read_as_reader(session, tenant_id, id, user, as_)
     return await read_numbering(session, tenant_id, id, user, response)
 
 

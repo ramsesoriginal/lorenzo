@@ -44,12 +44,17 @@ export type Inline =
   | { type: 'text'; text: string }
   | { type: 'codespan'; text: string; attrs?: Attrs }
   | { type: Span; attrs?: Attrs; children: Inline[] }
-  /** With a `ref`, the target is an entity, resolved when rendering; `url` is the raw target. */
+  /**
+   * With a `ref`, the target is an entity, resolved when rendering; `url` is the raw target. With a
+   * `part`, a link is a cross-reference (`[[#id]]`, ADR 0568) to the part with that id, and its
+   * children are the writer's own words, or none when the resolver says what it shows.
+   */
   | {
       type: 'link' | 'image';
       url: string;
       title: string;
       ref?: EntityRef;
+      part?: string;
       attrs?: Attrs;
       children: Inline[];
     }
@@ -67,5 +72,6 @@ export type Inline =
 /** Everything `references()` finds that a renderer needs resolved, or stage 7 stores. */
 export type Reference =
   | ({ kind: 'entity' | 'image' } & EntityRef)
+  | { kind: 'part'; id: string }
   | { kind: 'date'; date: string }
   | { kind: 'calendar'; expression: string };

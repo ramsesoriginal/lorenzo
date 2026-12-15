@@ -27,6 +27,22 @@ describe('Markdown out', () => {
     expect(md.endsWith('\n')).toBe(true);
   });
 
+  it('writes a cross-reference as what it shows, and leaves code alone (ADR 0568)', () => {
+    const three = '33333333-3333-4333-8333-333333333333';
+    const gone = '99999999-9999-4999-8999-999999999999';
+    const md = toMarkdown(
+      [
+        {
+          kind: 'text',
+          content: `See Chapter [[#${three}]], [[#${three}|the ford]], [[#${gone}]] and \`[[#${three}]]\`.\n\n\`\`\`\n[[#${three}]]\n\`\`\``,
+        },
+      ],
+      { parts: new Map([[three, 'The *ford*']]) },
+    );
+    expect(md).toContain('See Chapter The \\*ford\\*, the ford, ?? and `[[#');
+    expect(md).toContain(`\`\`\`\n[[#${three}]]\n\`\`\``);
+  });
+
   it('keeps the footnotes of different texts apart', () => {
     const md = toMarkdown(parts);
     expect(md).toContain('[^t1-a]');

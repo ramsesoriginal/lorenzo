@@ -137,6 +137,12 @@ def snapshots(
                 **(
                     {"slot": content.manuscript_slots[id]} if id in content.manuscript_slots else {}
                 ),
+                # A slot's used alternative only for a slot, likewise for ADR 0566.
+                **(
+                    {"chosen": identity(content.manuscript_alternatives[id])}
+                    if id in content.manuscript_alternatives
+                    else {}
+                ),
                 # An Edition's number only when it has one (ADR 0545).
                 **(
                     {"issue_number": content.edition_numbers[id]}
@@ -161,7 +167,7 @@ def passage_owners(graph: dict[str, dict[str, Any]]) -> dict[str, str]:
 
 def references(record: dict[str, Any]) -> set[str]:
     structure = record["structure"]
-    values = [structure.get("book")]
+    values = [structure.get("book"), structure.get("chosen")]
     for field, keys in (
         ("telling", ("scene", "viewpoint")),
         ("placement", ("parent", "before")),

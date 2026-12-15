@@ -34,6 +34,7 @@ from lorenzo_api.models import (
     Edition,
     Entity,
     Information,
+    ManuscriptAlternatives,
     ManuscriptByline,
     ManuscriptPassage,
     ManuscriptPlacement,
@@ -42,6 +43,7 @@ from lorenzo_api.models import (
     PayloadDescription,
     SceneTelling,
 )
+from lorenzo_api.read_as import AS_DESCRIPTION, read_as_reader
 from lorenzo_api.routers.writing import entry, passage_versions, result
 
 DEFAULT_PAGE_SIZE = 100
@@ -70,6 +72,8 @@ class OutlineEntryTexts(BaseModel):
     bylines: list[Byline] = []
     # Its place on the page, when it is placed directly in an Edition (ADR 0544).
     slot: Literal["lead", "box", "full"] | None = None
+    # An alternative its slot doesn't use (ADR 0566): Read doesn't show it, so counts leave it out.
+    unused: bool = False
 
 
 class OutlineTextsPage(BaseModel):
@@ -110,6 +114,12 @@ async def outline_texts(
     carriers = set(
         await session.scalars(select(Carrier.entity_id).where(Carrier.tenant_id == tenant_id))
     )
+    slots_of_alternatives = {
+        row.entity_id: row.chosen_entity_id
+        for row in await session.scalars(
+            select(ManuscriptAlternatives).where(ManuscriptAlternatives.tenant_id == tenant_id)
+        )
+    }
     bylines: dict[uuid.UUID, list[ManuscriptByline]] = defaultdict(list)
     for byline in await session.scalars(
         select(ManuscriptByline)
@@ -212,7 +222,11 @@ async def outline_texts(
             repr(
                 (
                     rows[id].updated_at,
-                    (telling.uses_scene_manuscript, telling.viewpoint_entity_id)
+                    (
+                        telling.uses_scene_manuscript,
+                        telling.viewpoint_entity_id,
+                        telling.shows_title,
+                    )
                     if telling
                     else None,
                     [(p.id, p.updated_at, p.order) for p in own if readable_text],
@@ -226,8 +240,13 @@ async def outline_texts(
             ).encode()
         ).hexdigest()
         version = f'W/"{token}"'
-        if id in carriers:
-            # A carrier's version also covers the texts it carries: take the read's own answer.
+        if (
+            id in carriers
+            or id in slots_of_alternatives
+            or any(link.child_entity_id in slots_of_alternatives for link in below)
+        ):
+            # A carrier's version also covers the texts it carries, and a slot's, and its
+            # parent's, the alternative it uses (ADR 0566): take the read's own answer.
             version = (await result(session, tenant_id, id, user, Response())).version
         out.append(
             OutlineEntryTexts(
@@ -249,6 +268,7 @@ async def outline_texts(
                 slot=cast(Literal["lead", "box", "full"], slots[id])
                 if id in slots and id in placed and placed[id].parent_entity_id in editions
                 else None,
+                unused=parent in slots_of_alternatives and slots_of_alternatives[parent] != id,
             )
         )
         # Parts in the order the entry's read lists them: those anchored before each of its
@@ -296,6 +316,7 @@ async def read_outline_texts(
     ] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
     if_none_match: Annotated[str | None, Header()] = None,
+    as_: Annotated[str | None, Query(alias="as", description=AS_DESCRIPTION)] = None,
 ) -> OutlineTextsPage:
     """The manuscript texts of this entry and of every part below it in its outline, in outline
     order, each part once, `limit` entries at a time (ADR 0542).
@@ -304,9 +325,13 @@ async def read_outline_texts(
     `If-None-Match` with it answers `304`. A cursor remembers it; if the outline or its texts
     changed before the next page is read, the answer is `409` and the read starts again.
     """
+    if as_ is not None:
+        await read_as_reader(session, tenant_id, id, user, as_)
     items = await outline_texts(session, tenant_id, id, user)
     token = outline_token(items)
-    headers = {"ETag": f'W/"{token}"', "Cache-Control": "private, no-cache"}
+    # A reader's copy is the caller's alone, and never kept (ADR 0569).
+    cache = "private, no-store" if as_ is not None else "private, no-cache"
+    headers = {"ETag": f'W/"{token}"', "Cache-Control": cache}
     start = 0
     if cursor is not None:
         began_with, after = decode_cursor(cursor)

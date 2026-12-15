@@ -54,6 +54,8 @@ export function sceneView(options: {
   onMenu(anchor: HTMLElement, view: SceneView): void;
   /** Its note in the margin was chosen: the Scene's card, taking focus when chosen by a key. */
   onCard(anchor: HTMLElement, view: SceneView, takeFocus: boolean): void;
+  /** What its grip drags: its own telling, or the slot it is an alternative in (ADR 0566). */
+  drags?: string;
   /** Alt and an arrow on the grip: move it one place up (-1) or down (1). */
   onMove(view: SceneView, step: -1 | 1): void;
   /** Its texts are on the page: the part's words count them. */
@@ -234,7 +236,7 @@ export function sceneView(options: {
     options.onMove(view, event.key === 'ArrowUp' ? -1 : 1);
   });
   grip.addEventListener('dragstart', (event) => {
-    event.dataTransfer?.setData(SCENE_DRAG, id);
+    event.dataTransfer?.setData(SCENE_DRAG, options.drags ?? id);
     if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
     // Marked after the drag has begun: Chromium ends a drag whose source changes as it starts.
     setTimeout(() => {

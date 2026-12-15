@@ -24,6 +24,7 @@ from lorenzo_api.exceptions import (
     ManuscriptMoveConflictError,
 )
 from lorenzo_api.manuscript_access import require_no_new_readers
+from lorenzo_api.manuscript_alternatives import require_no_slot
 from lorenzo_api.manuscript_digests import payload_digests, require_unchanged
 from lorenzo_api.manuscript_passages import Passage, passages_of
 from lorenzo_api.models import (
@@ -137,6 +138,8 @@ async def extract_elements(
     placed_id = body.telling_id if isinstance(body, ExtractScene) else target_id
     if id in {target_id, placed_id} or (as_scene and target_id == placed_id):
         raise ManuscriptMoveConflictError(detail="Use new identities for the extracted writing.")
+    # A slot has no text to take blocks from (ADR 0566).
+    await require_no_slot(session, [id])
 
     def acknowledgement() -> ExtractionAcknowledgement | SceneExtractionAcknowledgement:
         if isinstance(body, ExtractScene):

@@ -5,7 +5,7 @@ import { bylineWords } from './byline-words';
 import { BRANDING_CSS_URL } from './config';
 import { contentsNavigation } from './contents';
 import { toDocx } from './formats/docx-export';
-import { exportParts } from './formats/export-parts';
+import { exportParts, partNames } from './formats/export-parts';
 import { fileStem, toMarkdown } from './formats/markdown';
 import { dateline } from './issue-words';
 import type { Look } from './look-sheet';
@@ -160,6 +160,15 @@ export function exportArticle(snapshot: ExportSnapshot) {
         pending.push({
           kind: 'entry',
           id: element.id,
+          parent: section,
+          scope: part.scope,
+          depth: part.depth + 1,
+        });
+      // A slot of alternatives is printed as the one it uses, in its place (ADR 0566).
+      else if (element.kind === 'alternatives' && element.chosen_id)
+        pending.push({
+          kind: 'entry',
+          id: element.chosen_id,
           parent: section,
           scope: part.scope,
           depth: part.depth + 1,
@@ -320,7 +329,9 @@ export function exportControls(
     if (!snapshot) return;
     const name = snapshot.entries.find((entry) => entry.id === snapshot?.root_id)?.name ?? '';
     const url = URL.createObjectURL(
-      new Blob([toMarkdown(exportParts(snapshot))], { type: 'text/markdown;charset=utf-8' }),
+      new Blob([toMarkdown(exportParts(snapshot), { parts: partNames(snapshot) })], {
+        type: 'text/markdown;charset=utf-8',
+      }),
     );
     const link = node('a');
     link.href = url;
@@ -334,9 +345,15 @@ export function exportControls(
     if (!snapshot) return;
     const name = snapshot.entries.find((entry) => entry.id === snapshot?.root_id)?.name ?? '';
     const url = URL.createObjectURL(
-      new Blob([toDocx(exportParts(snapshot), { look: style }).slice().buffer as ArrayBuffer], {
-        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      }),
+      new Blob(
+        [
+          toDocx(exportParts(snapshot), { look: style, parts: partNames(snapshot) }).slice()
+            .buffer as ArrayBuffer,
+        ],
+        {
+          type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        },
+      ),
     );
     const link = node('a');
     link.href = url;
