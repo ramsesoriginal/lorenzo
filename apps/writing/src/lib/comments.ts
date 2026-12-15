@@ -328,18 +328,22 @@ export function newComment(anchor: HTMLElement, target: CommentTarget, options: 
 
 /**
  * The marks in the margin of `host`: one beside each block that threads are on, saying how many
- * messages they hold, unresolved ones only. Marks drawn before are taken away first.
+ * messages they hold, unresolved ones only. Marks drawn before are taken away first. `blockOf`
+ * says which block a thread's mark goes beside, by its `data-payload`: by default its own block,
+ * and none for a thread on the whole part.
  */
 export function drawMarks(
   host: HTMLElement,
   threads: Thread[],
   open: (thread: Thread, mark: HTMLElement) => void,
+  blockOf: (thread: Thread) => string | null = (thread) => thread.payload_id,
 ) {
   for (const old of host.querySelectorAll('.comment-mark')) old.remove();
   const byBlock = new Map<string, Thread[]>();
   for (const thread of threads) {
-    if (thread.resolved || !thread.payload_id) continue;
-    byBlock.set(thread.payload_id, [...(byBlock.get(thread.payload_id) ?? []), thread]);
+    const block = blockOf(thread);
+    if (thread.resolved || !block) continue;
+    byBlock.set(block, [...(byBlock.get(block) ?? []), thread]);
   }
   for (const [payload, on] of byBlock) {
     const id = CSS.escape(payload);
@@ -352,7 +356,9 @@ export function drawMarks(
     // The comment icon, and for more than one thread, how many.
     mark.append(svg('quote'));
     if (on.length > 1) mark.append(el('span', String(on.length)));
-    mark.setAttribute('aria-label', `${countWords(on)} on this block. Open`);
+    // A part's own line holds the threads on the whole part (the review page draws one).
+    const where = block.dataset.whole === undefined ? 'this block' : 'this part';
+    mark.setAttribute('aria-label', `${countWords(on)} on ${where}. Open`);
     mark.title = countWords(on);
     mark.addEventListener('click', () => {
       const thread = on[0];
@@ -365,7 +371,7 @@ export function drawMarks(
             label: (t.quote ?? t.content).slice(0, 60),
             run: () => open(t, mark),
           })),
-          { label: 'Comments on this block', sprite: SPRITE },
+          { label: `Comments on ${where}`, sprite: SPRITE },
         );
     });
     block.classList.add('has-comment');

@@ -329,7 +329,7 @@ export async function start() {
       shell?.account({ state: 'signed-in', label: me.email ?? undefined });
       shell?.reveal();
       shell?.statusBar({ sync: 'synced', syncedAt: new Date() });
-      await reviewScreen(host, reviewTenant, reviewEdition, me.id);
+      await reviewScreen(host, reviewTenant, reviewEdition);
       return;
     }
 

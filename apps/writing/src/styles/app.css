@@ -1418,13 +1418,6 @@ textarea.ls-hl-text {
   color: var(--text-secondary);
 }
 
-/* The reviewer's note composer: in the page on a wide screen, a sheet from the bottom on a phone
-   (ADR 0494, W7). */
-.review-toggle,
-.review-close {
-  display: none;
-}
-
 @media (max-width: 720px) {
   .settings-level {
     grid-template-columns: minmax(0, 1fr) 6rem;
@@ -1436,34 +1429,6 @@ textarea.ls-hl-text {
 
   .work-place {
     padding-inline: var(--space-3);
-  }
-
-  .review-toggle {
-    display: inline-flex;
-    position: sticky;
-    bottom: var(--space-4);
-    z-index: 2;
-  }
-
-  .review-close {
-    display: inline-flex;
-  }
-
-  .review-composer {
-    display: none;
-  }
-
-  .review-composer[data-open="true"] {
-    display: block;
-    position: fixed;
-    inset-inline: 0;
-    bottom: var(--docked-bar);
-    z-index: 19;
-    max-height: 80vh;
-    overflow-y: auto;
-    padding: var(--space-4);
-    background: var(--fill-soft);
-    border-top: 1px solid var(--border-subtle);
   }
 }
 
@@ -2866,4 +2831,24 @@ article.ls-content .in-world-notes {
     max-height: 70vh;
     border-radius: var(--radius-card) var(--radius-card) 0 0;
   }
+}
+
+/* The review page's comments (ADR 0567, C3): a part's line holds its Comment and the mark of the
+   threads on the whole part; a block with threads has its mark at its end, to the right; the
+   Comment beside the words selected floats over the text. */
+.review-part {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.review-text.has-comment {
+  display: flex;
+  flex-direction: column;
+}
+
+.review-comment {
+  position: fixed;
+  z-index: 20;
 }

@@ -169,6 +169,27 @@ const undoToast = (page: Page, title: string | RegExp) =>
     .filter({ hasText: title })
     .getByRole('button', { name: 'Undo', exact: true });
 
+/** Select `words` in the review page's text, as a reader drags over them. */
+async function selectWords(page: Page, words: string) {
+  await page
+    .locator('article section')
+    .filter({ hasText: words })
+    .first()
+    .evaluate((section, w) => {
+      const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const at = node.textContent?.indexOf(w) ?? -1;
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + w.length);
+        document.getSelection()?.removeAllRanges();
+        document.getSelection()?.addRange(range);
+        return;
+      }
+    }, words);
+}
+
 /** The rail's row for the part named `name`, the line itself, not the parts nested in it. */
 const railRow = (page: Page, name: string) =>
   page
@@ -717,7 +738,7 @@ test('reusing a Scene keeps tellings independent and supports a viewpoint biogra
   }
 });
 
-test('an invited reviewer reads one Edition, writes private notes and loses access on revocation', async ({
+test('an invited reviewer reads one Edition, comments on its words and loses access on revocation (ADR 0567)', async ({
   browser,
 }) => {
   test.setTimeout(150000);
@@ -771,20 +792,35 @@ test('an invited reviewer reads one Edition, writes private notes and loses acce
     await expect(
       reviewPage.getByText('Assembled manuscript · 6 words', { exact: true }),
     ).toBeVisible();
-    await reviewPage
-      .getByLabel('Review note', { exact: true })
+    // The reviewer selects words and comments on them; a mark beside the block opens the thread.
+    await selectWords(reviewPage, 'the old bridge');
+    await reviewPage.getByRole('button', { name: 'Comment', exact: true }).click();
+    const card = reviewPage.locator('.comment-card');
+    await expect(card.locator('.comment-quote')).toHaveText('the old bridge');
+    await card
+      .getByRole('textbox', { name: 'Comment', exact: true })
       .fill('Could the bridge appear earlier?');
-    await reviewPage.getByRole('button', { name: 'Save note', exact: true }).click();
-    await expect(
-      reviewPage.getByText('Could the bridge appear earlier?', { exact: true }).first(),
-    ).toBeVisible();
-    await reviewPage.getByRole('button', { name: 'Edit your note', exact: true }).click();
-    await reviewPage
-      .getByLabel('Review note', { exact: true })
+    await card.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect(card).toBeHidden();
+    const mark = reviewPage.getByRole('button', { name: '1 comment on this block. Open' });
+    await mark.click();
+    await expect(card).toContainText('Could the bridge appear earlier?');
+    // Their own words, edited from the message's ⋯.
+    await card.getByRole('button', { name: 'Your message: more' }).click();
+    await reviewPage.getByRole('menuitem', { name: 'Edit' }).click();
+    await card
+      .getByRole('textbox', { name: 'Your comment', exact: true })
       .fill('Could the bridge appear in Chapter one?');
-    await reviewPage.getByRole('button', { name: 'Save note', exact: true }).click();
+    await card.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(card).toContainText('Could the bridge appear in Chapter one?');
+    await reviewPage.keyboard.press('Escape');
+    await expect(card).toBeHidden();
+    // A thread on the whole part, from the part's own Comment.
+    await reviewPage.getByRole('button', { name: 'Comment on A review copy' }).click();
+    await card.getByRole('textbox', { name: 'Comment', exact: true }).fill('A lovely start.');
+    await card.getByRole('button', { name: 'Comment', exact: true }).click();
     await expect(
-      reviewPage.getByText('Could the bridge appear in Chapter one?', { exact: true }).first(),
+      reviewPage.getByRole('button', { name: '1 comment on this part. Open' }),
     ).toBeVisible();
     await reviewPage.getByRole('button', { name: 'Export', exact: true }).focus();
     await reviewPage.getByRole('button', { name: 'Export', exact: true }).press('Enter');
@@ -811,40 +847,57 @@ test('an invited reviewer reads one Edition, writes private notes and loses acce
       path: test.info().outputPath('review-phone.png'),
       fullPage: true,
     });
-    await reviewPage
-      .getByRole('button', { name: /^Add note on /i })
-      .first()
-      .click();
-    await expect(
-      reviewPage.getByText(/Your notes are private: only you and the Authors/),
-    ).toBeVisible();
-    await expect(reviewPage.getByLabel('Note on', { exact: true })).not.toHaveValue('');
+    // On a phone a thread opens as a sheet from the bottom, in the dark too.
     await reviewPage.emulateMedia({ colorScheme: 'dark' });
     await reviewPage.reload();
-    await reviewPage
-      .getByRole('button', { name: /^Add note on /i })
-      .first()
-      .click();
-    await expect(reviewPage.getByLabel('Note on', { exact: true })).toBeVisible();
+    await reviewPage.getByRole('button', { name: '1 comment on this block. Open' }).click();
+    await expect(card).toBeVisible();
+    const sheet = await card.boundingBox();
+    expect(Math.round((sheet?.y ?? 0) + (sheet?.height ?? 0))).toBe(844);
     expect(
       (await new AxeBuilder({ page: reviewPage }).exclude('.shell-bottom').analyze()).violations,
     ).toEqual([]);
-    for (const name of ['Save note', 'Close']) {
-      const box = await reviewPage.getByRole('button', { name, exact: true }).first().boundingBox();
-      expect(box?.height ?? 0, name).toBeGreaterThanOrEqual(44);
-    }
+    await reviewPage.keyboard.press('Escape');
     await reviewPage.emulateMedia({ colorScheme: 'light' });
+    // The Author reads the reviewer's threads, and replies; the reviewer reads the reply.
     await page.reload();
+    await page.getByRole('button', { name: '1 comment on this block. Open' }).click();
+    const authorCard = page.locator('.comment-card');
+    await expect(authorCard).toContainText('Could the bridge appear in Chapter one?');
+    await authorCard.getByRole('textbox', { name: 'Reply', exact: true }).fill('Moved it up.');
+    await authorCard.getByRole('button', { name: 'Reply', exact: true }).click();
+    await expect(authorCard).toContainText('Moved it up.');
+    // The card stays open with the thread as saved, ready for another reply; Escape closes it.
+    await expect(authorCard.getByRole('textbox', { name: 'Reply', exact: true })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(authorCard).toBeHidden();
+    // A thread the Author starts is not the reviewer's to read.
+    await page.getByRole('button', { name: 'Comment on A review copy' }).click();
+    await authorCard.getByRole('textbox', { name: 'Comment', exact: true }).fill('Note to self.');
+    await authorCard.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect(page.getByRole('button', { name: '2 comments on this part. Open' })).toBeVisible();
+    await reviewPage.reload();
+    await reviewPage.getByRole('button', { name: '1 comment on this block. Open' }).click();
+    await expect(card).toContainText('Moved it up.');
+    await reviewPage.keyboard.press('Escape');
     await expect(
-      page.getByText('Could the bridge appear in Chapter one?', { exact: true }),
+      reviewPage.getByRole('button', { name: '1 comment on this part. Open' }),
     ).toBeVisible();
+    await reviewPage.getByRole('button', { name: 'Comments', exact: true }).click();
+    await expect(reviewPage.getByRole('dialog', { name: 'Comments' })).not.toContainText(
+      'Note to self.',
+    );
+    await reviewPage
+      .getByRole('dialog', { name: 'Comments' })
+      .getByRole('button', { name: 'Close' })
+      .click();
     await page.getByText('Reviewers', { exact: true }).click();
     await page.getByRole('button', { name: 'Revoke review access', exact: true }).click();
     // An already-open review is cleared by its next periodic authorization check.
     await expect(reviewPage.locator('article')).toHaveCount(0, { timeout: 40000 });
     await expect(reviewPage.getByRole('alert')).toBeVisible();
     await expect(reviewPage.getByRole('alert')).toContainText('no longer open to you');
-    await expect(reviewPage.getByLabel('Review note', { exact: true })).toHaveCount(0);
+    await expect(reviewPage.locator('.comment-mark')).toHaveCount(0);
     await expect(reviewPage.getByText('Word count', { exact: true })).toHaveCount(0);
     await reviewPage.reload();
     await expect(reviewPage.getByRole('alert')).toBeVisible();
@@ -5604,34 +5657,6 @@ test('the source shows its markers quietly, in the same place as the text', asyn
     expect(colours[0]).not.toBe(colours[1]);
     const axe = await new AxeBuilder({ page }).exclude('.shell-bottom').analyze();
     expect(axe.violations).toEqual([]);
-  } finally {
-    await context.close();
-  }
-});
-
-test('on a phone the reviewer writes a note in a sheet', async ({ browser }) => {
-  test.setTimeout(150000);
-  const { page, context, tenant } = await world(browser);
-  try {
-    await page.goto(`/?tenant=${tenant.id}`);
-    await startAs(page, 'book', 'Sheet book');
-    await expect(page.getByRole('heading', { name: 'Sheet book' })).toBeVisible();
-    const edition = new URL(page.url()).searchParams.get('entry');
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`/?tenant=${tenant.id}&review=${edition}`);
-    const note = page.getByLabel('Review note', { exact: true });
-    await expect(note).toBeHidden();
-    await page.getByRole('button', { name: 'Write a note', exact: true }).click();
-    await expect(note).toBeVisible();
-    const axe = await new AxeBuilder({ page }).exclude('.shell-bottom').analyze();
-    expect(axe.violations).toEqual([]);
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(note).toBeHidden();
-    await page
-      .getByRole('button', { name: /^Add note on /i })
-      .first()
-      .click();
-    await expect(note).toBeVisible();
   } finally {
     await context.close();
   }

@@ -1,6 +1,6 @@
 import { parse, render } from '@lorenzo/lorenzoscript';
-import { createEditor, type Editor } from '@lorenzo/lorenzoscript-editor';
 import { client, LorenzoApiError, loadFile, unwrap } from './api';
+import { drawMarks, listThreads, newComment, openThread, type Thread, targetOf } from './comments';
 import { contentsNavigation } from './contents';
 import { exportControls } from './manuscript-export';
 import { numberedTitle } from './numbering';
@@ -26,12 +26,7 @@ const action = (label: string, run: () => Promise<void>) => {
 export const reviewAddress = (tenant: string, edition: string) =>
   `/?${new URLSearchParams({ tenant, review: edition })}`;
 
-export async function reviewScreen(
-  host: HTMLElement,
-  tenant: string,
-  edition: string,
-  account: string,
-) {
+export async function reviewScreen(host: HTMLElement, tenant: string, edition: string) {
   const path = { tenant_id: tenant, edition_id: edition };
   // The review, and the comment threads this person reads on it (ADR 0567).
   const read = async () => {
@@ -45,24 +40,11 @@ export async function reviewScreen(
     );
     return { ...review, threads };
   };
-  let editor: Editor | undefined;
   let reviewerDetails: HTMLDetailsElement | undefined;
   let reviewersOpen = false;
-  let input: HTMLTextAreaElement | undefined;
-  let select: HTMLSelectElement | undefined;
-  // A new thread, or the words of one's own message: a thread's start keeps its block and quote,
-  // a reply its thread.
-  type Draft = {
-    id: string;
-    entry: string;
-    content: string;
-    version?: number;
-    parent?: string;
-    payload?: string | null;
-    quote?: string | null;
-  };
-  const fresh = (): Draft => ({ id: crypto.randomUUID(), entry: edition, content: '' });
-  let draft: Draft = fresh();
+  let threads: Thread[] = [];
+  let article: HTMLElement | undefined;
+  let status: HTMLElement | undefined;
   let fingerprint = '';
   let generation = 0;
   let stopped = false;
@@ -70,23 +52,18 @@ export async function reviewScreen(
   const urls = new Set<string>();
   const remember = () => {
     if (reviewerDetails) reviewersOpen = reviewerDetails.open;
-    if (input) draft.content = input.value;
-    if (select) draft.entry = select.value;
   };
   const clear = () => {
     generation++;
-    editor?.destroy();
-    editor = undefined;
-    input = undefined;
-    select = undefined;
     for (const url of urls) URL.revokeObjectURL(url);
     urls.clear();
     host.replaceChildren();
+    article = undefined;
+    status = undefined;
     fingerprint = '';
   };
   const fail = (error: unknown) => {
     clear();
-    draft = fresh();
     // A review that was closed to this person is one sentence, not an error to decode.
     const message = node(
       'p',
@@ -99,7 +76,92 @@ export async function reviewScreen(
     message.setAttribute('role', 'alert');
     host.append(message);
   };
-  const refresh = async () => {
+
+  // Comments (ADR 0567, C3): a thread's mark is beside its block, or on its part's line when it
+  // is on the whole part or its block is no longer in the review; the card is Write's.
+  const blockOf = (thread: Thread) => {
+    const has = (key: string) =>
+      article?.querySelector(`[data-payload="${CSS.escape(key)}"]`) ? key : null;
+    return (
+      (thread.payload_id && has(thread.payload_id)) ||
+      has(`part-${thread.entry_id}`) ||
+      `part-${edition}`
+    );
+  };
+  const markOf = (thread: Thread) =>
+    article?.querySelector<HTMLElement>(
+      `[data-payload="${CSS.escape(blockOf(thread))}"] > .comment-mark`,
+    ) ?? null;
+  const options = {
+    tenant,
+    changed: async () => {
+      // A read already under way would answer from before the change: it ends first.
+      while (loading) await new Promise((resolve) => setTimeout(resolve, 50));
+      fingerprint = '';
+      await refresh(true);
+      return threads;
+    },
+    anchorOf: (thread: Thread) =>
+      markOf(thread) ??
+      article?.querySelector<HTMLElement>(`[data-payload="${CSS.escape(blockOf(thread))}"]`) ??
+      host,
+    failed: (message: string) => {
+      if (status) status.textContent = message;
+    },
+  };
+  const open = (thread: Thread) => {
+    const anchor = options.anchorOf(thread);
+    anchor.scrollIntoView({ block: 'nearest' });
+    openThread(anchor, thread, options);
+  };
+
+  // Comment on the words selected in the text, from the button beside them or Ctrl+Alt+M.
+  const commentButton = node('button', 'Comment');
+  commentButton.type = 'button';
+  commentButton.className = 'btn btn-primary review-comment';
+  commentButton.hidden = true;
+  commentButton.setAttribute('aria-keyshortcuts', 'Control+Alt+M');
+  const selected = () => {
+    const selection = document.getSelection();
+    if (!article || !selection?.rangeCount || selection.isCollapsed) return null;
+    const range = selection.getRangeAt(0);
+    const start =
+      range.startContainer instanceof Element
+        ? range.startContainer
+        : range.startContainer.parentElement;
+    const section = start?.closest<HTMLElement>('section[data-payload]');
+    if (!section || !article.contains(section)) return null;
+    return { range, section, target: targetOf(section, edition, selection.toString()) };
+  };
+  const commentOnSelection = () => {
+    const at = selected();
+    if (!at) return false;
+    commentButton.hidden = true;
+    newComment(at.section, at.target, options);
+    return true;
+  };
+  // Pressed, it keeps the selection: the words are read when it is let go.
+  commentButton.addEventListener('mousedown', (event) => event.preventDefault());
+  commentButton.addEventListener('click', () => void commentOnSelection());
+  const onSelection = () => {
+    const at = selected();
+    commentButton.hidden = !at;
+    if (!at) return;
+    const box = at.range.getBoundingClientRect();
+    commentButton.style.top = `${Math.max(8, box.top - 44)}px`;
+    commentButton.style.left = `${Math.max(8, Math.min(box.left, innerWidth - 120))}px`;
+  };
+  const onKey = (event: KeyboardEvent) => {
+    if (!(event.ctrlKey && event.altKey && event.key.toLowerCase() === 'm')) return;
+    if (commentOnSelection()) event.preventDefault();
+  };
+  document.body.append(commentButton);
+  document.addEventListener('selectionchange', onSelection);
+  document.addEventListener('keydown', onKey);
+
+  const refresh = async (asked = false) => {
+    // A thread's card being written in isn't drawn away under the person writing.
+    if (!asked && document.querySelector('.comment-card')) return;
     if (stopped || document.hidden || loading) return;
     loading = true;
     const started = generation;
@@ -112,36 +174,61 @@ export async function reviewScreen(
       clear();
       const drawing = generation;
       fingerprint = next;
+      threads = data.threads;
       const byId = new Map(data.entries.map((e) => [e.id, e]));
-      if (!byId.has(draft.entry)) draft = fresh();
+      status = node('p');
+      status.setAttribute('role', 'status');
+      status.setAttribute('aria-label', 'Review status');
+      const list = node('button', 'Comments');
+      list.type = 'button';
+      list.className = 'btn btn-secondary';
+      list.addEventListener('click', () =>
+        listThreads(threads, new Map(data.entries.map((e) => [e.id, e.name])), open),
+      );
+      // Comments and Export side by side, under the words that say what the page is.
+      const actions = node('div');
+      actions.className = 'row';
+      actions.append(list, exportControls(tenant, edition, true));
       host.append(
         node('h1', data.book_name),
-        node('p', 'Review — manuscript and private notes'),
-        exportControls(tenant, edition, true),
+        node('p', 'Review — manuscript and comments'),
+        node(
+          'p',
+          'Select words to comment on them. Your comments are read by you and those who write this work; no other reviewer reads them.',
+        ),
+        actions,
+        status,
       );
-      // A note on a part, one press away: the note's target is set and the cursor is in it.
-      const addNoteButton = (entry: { id: string; name: string }) => {
-        const add = node('button', 'Add note');
+      // A part's own line: its Comment, for a thread on the whole part, and that thread's mark.
+      const partLine = (entry: { id: string; name: string }) => {
+        const line = node('div');
+        line.className = 'review-part';
+        line.dataset.payload = `part-${entry.id}`;
+        line.dataset.whole = '';
+        const add = node('button', 'Comment');
         add.type = 'button';
-        add.className = 'btn btn-secondary';
-        add.setAttribute('aria-label', `Add note on ${entry.name}`);
-        add.addEventListener('click', () => {
-          draft = { ...draft, entry: entry.id };
-          if (select) select.value = entry.id;
-          const sheet = document.getElementById('review-composer');
-          if (sheet) sheet.dataset.open = 'true';
-          document.querySelector('.review-toggle')?.setAttribute('aria-expanded', 'true');
-          input?.focus();
-        });
-        return add;
+        add.className = 'btn btn-text';
+        add.setAttribute('aria-label', `Comment on ${entry.name}`);
+        add.addEventListener('click', () =>
+          newComment(add, { entry: entry.id, payload: null, quote: null }, options),
+        );
+        line.append(add);
+        return line;
       };
       const passages: HTMLElement[] = [];
-      const article = node('article');
-      article.className = 'ls-content';
-      host.append(article);
+      const text = node('article');
+      text.className = 'ls-content';
+      article = text;
+      host.append(text);
       const pending: (
         | { kind: 'entry'; id: string }
-        | { kind: 'text' | 'picture'; content?: string | null; url?: string | null }
+        | {
+            kind: 'text' | 'picture';
+            id: string;
+            owner: string;
+            content?: string | null;
+            url?: string | null;
+          }
       )[] = [{ kind: 'entry', id: edition }];
       while (pending.length) {
         const part = pending.pop();
@@ -156,28 +243,37 @@ export async function reviewScreen(
                 ? node('span')
                 : node('h2', numberedTitle(entry.name, entry.number));
             title.id = `review-entry-${entry.id}`;
-            article.append(title, addNoteButton(entry));
+            text.append(title, partLine(entry));
           } else {
-            article.append(addNoteButton(entry));
+            text.append(partLine(entry));
           }
           if (entry.contents)
-            article.append(
+            text.append(
               contentsNavigation(
                 entry.contents,
                 (id) => `#review-entry-${id}`,
                 entry.id === edition,
               ),
             );
-          for (const el of [...entry.elements].reverse()) pending.push(el);
+          for (const el of [...entry.elements].reverse())
+            pending.push(
+              el.kind === 'entry'
+                ? { kind: 'entry', id: el.id }
+                : { ...el, kind: el.kind, owner: entry.id },
+            );
         } else if (part.kind === 'text') {
+          // A block: what a comment on its words is on, in the part it is listed in.
           const section = node('section');
+          section.className = 'review-text';
+          section.dataset.payload = part.id;
+          section.dataset.telling = part.owner;
           section.innerHTML = render(parse(part.content ?? ''), { externalImages: false });
-          article.append(section);
+          text.append(section);
           passages.push(section);
         } else if (part.url) {
           const image = node('img');
           image.alt = 'Manuscript illustration';
-          article.append(image);
+          text.append(image);
           const url = await loadFile({ url: part.url });
           if (drawing !== generation || stopped || document.hidden) {
             URL.revokeObjectURL(url);
@@ -187,141 +283,8 @@ export async function reviewScreen(
           image.src = url;
         }
       }
-      article.before(readingCount(article, passages));
-      const status = node('p');
-      status.setAttribute('role', 'status');
-      status.setAttribute('aria-label', 'Review status');
-      host.append(
-        node('h2', 'Review notes'),
-        node(
-          'p',
-          'Your notes are visible to you and the authors. Save a note before leaving this page.',
-        ),
-        status,
-      );
-      for (const thread of data.threads)
-        for (const note of [thread, ...thread.replies]) {
-          const section = node('section');
-          section.className = 'stack-tight';
-          section.append(node('h3', byId.get(thread.entry_id)?.name ?? 'Detached writing'));
-          section.append(node('p', note.author_name ?? 'Reviewer'));
-          const text = node('div');
-          text.className = 'ls-content';
-          text.innerHTML = render(parse(note.content), { externalImages: false });
-          section.append(text);
-          if (note.mine && note.author_id === account && byId.has(thread.entry_id))
-            section.append(
-              action('Edit your note', async () => {
-                draft = {
-                  id: note.id,
-                  entry: thread.entry_id,
-                  content: note.content,
-                  version: note.version,
-                  ...(note === thread
-                    ? { payload: thread.payload_id, quote: thread.quote }
-                    : { parent: thread.id }),
-                };
-                if (input && select) {
-                  input.value = draft.content;
-                  select.value = draft.entry;
-                  await editor?.refresh();
-                  input.focus();
-                }
-              }),
-            );
-          host.append(section);
-        }
-      // The note composer: beside the writing on a wide screen, a sheet from the bottom on a phone,
-      // opened by "Write a note" or by an Add note on a part (ADR 0494, W7).
-      const composer = node('section');
-      composer.className = 'review-composer';
-      composer.dataset.open = 'false';
-      composer.id = 'review-composer';
-      const toggle = node('button', 'Write a note');
-      toggle.type = 'button';
-      toggle.className = 'btn btn-primary review-toggle';
-      toggle.setAttribute('aria-controls', 'review-composer');
-      toggle.setAttribute('aria-expanded', 'false');
-      toggle.addEventListener('click', () => {
-        const open = composer.dataset.open !== 'true';
-        composer.dataset.open = String(open);
-        toggle.setAttribute('aria-expanded', String(open));
-      });
-      const closeSheet = node('button', 'Close');
-      closeSheet.type = 'button';
-      closeSheet.className = 'btn btn-secondary review-close';
-      closeSheet.addEventListener('click', () => {
-        composer.dataset.open = 'false';
-        toggle.setAttribute('aria-expanded', 'false');
-      });
-      composer.append(
-        closeSheet,
-        node(
-          'p',
-          'Your notes are private: only you and the Authors of this library can read them. A note is kept when you choose Save note.',
-        ),
-      );
-      host.append(toggle, composer);
-      select = node('select');
-      select.setAttribute('aria-label', 'Note on');
-      for (const entry of data.entries) {
-        const option = node('option', entry.name);
-        option.value = entry.id;
-        select.append(option);
-      }
-      select.value = draft.entry;
-      composer.append(select);
-      input = node('textarea');
-      input.setAttribute('aria-label', 'Review note');
-      input.value = draft.content;
-      composer.append(input);
-      editor = createEditor({
-        textarea: input,
-        layout: 'tabs',
-        toolbar: ['bold', 'italic', 'bullets', 'undo', 'redo'],
-        render: (source) => render(parse(source), { externalImages: false }),
-      });
-      composer.append(
-        action('Save note', async () => {
-          remember();
-          status.textContent = 'Saving';
-          try {
-            if (!draft.content.trim()) {
-              status.textContent = 'Write a note first.';
-              return;
-            }
-            await unwrap(
-              await client.PUT('/tenants/{tenant_id}/writing/comments/{id}', {
-                params: {
-                  path: { tenant_id: tenant, id: draft.id },
-                  header: draft.version === undefined ? {} : { 'if-match': String(draft.version) },
-                },
-                body: {
-                  entry_id: draft.entry,
-                  content: draft.content,
-                  parent_id: draft.parent ?? null,
-                  payload_id: draft.payload ?? null,
-                  quote: draft.quote ?? null,
-                },
-              }),
-            );
-            draft = fresh();
-            if (input) input.value = '';
-            if (select) select.value = edition;
-            fingerprint = '';
-            await refresh();
-          } catch (error) {
-            // Revalidate after a failed write so revocation cannot leave private content visible.
-            try {
-              await read();
-              status.textContent =
-                error instanceof Error ? error.message : 'The note could not be saved.';
-            } catch (accessError) {
-              fail(accessError);
-            }
-          }
-        }),
-      );
+      text.before(readingCount(text, passages));
+      drawMarks(text, threads, (thread, mark) => openThread(mark, thread, options), blockOf);
       if (data.can_manage) {
         const details = node('details');
         details.open = reviewersOpen;
@@ -355,7 +318,7 @@ export async function reviewScreen(
                 fingerprint = '';
                 await refresh();
               } catch (error) {
-                status.textContent = String(error);
+                if (status) status.textContent = String(error);
               }
             }),
           );
@@ -383,8 +346,9 @@ export async function reviewScreen(
               fingerprint = '';
               await refresh();
             } catch (error) {
-              status.textContent =
-                error instanceof Error ? error.message : 'The reviewer could not be added.';
+              if (status)
+                status.textContent =
+                  error instanceof Error ? error.message : 'The reviewer could not be added.';
             }
           }),
         );
@@ -404,9 +368,11 @@ export async function reviewScreen(
   const stop = () => {
     stopped = true;
     clear();
-    draft.content = '';
     clearInterval(timer);
+    commentButton.remove();
     document.removeEventListener('visibilitychange', visibility);
+    document.removeEventListener('selectionchange', onSelection);
+    document.removeEventListener('keydown', onKey);
   };
   const timer = setInterval(() => void refresh(), 30000);
   document.addEventListener('visibilitychange', visibility);
