@@ -34780,7 +34780,10 @@ export interface operations {
     };
     get_contents: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Read as one of the work's readers (ADR 0569): `player:{id}`, `entry:{id}` for a character or a group, or `everyone`. Only for those who may write the work; the answer is what both the reader and the caller read. */
+                as?: string | null;
+            };
             header?: never;
             path: {
                 tenant_id: string;
@@ -35132,7 +35135,10 @@ export interface operations {
     };
     get_numbering: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Read as one of the work's readers (ADR 0569): `player:{id}`, `entry:{id}` for a character or a group, or `everyone`. Only for those who may write the work; the answer is what both the reader and the caller read. */
+                as?: string | null;
+            };
             header?: never;
             path: {
                 tenant_id: string;

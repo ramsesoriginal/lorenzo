@@ -29,12 +29,14 @@ from lorenzo_api.manuscript_alternatives import may_write_work
 from lorenzo_api.models import (
     Character,
     CharacterPlayer,
+    Edition,
     Entity,
     EntityAudience,
     EntityKnowledge,
     GroupMember,
     Information,
     Knowledge,
+    ManuscriptPlacement,
     Player,
     User,
 )
@@ -56,11 +58,31 @@ class WorkAudience:
 
 
 async def work_audience(session: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID) -> WorkAudience:
-    """The readers of the part and of its manuscript, as Share sets them on both."""
+    """The readers Share names on the part or on a part it is in, up to its work's top: a part
+    read as the work's reader is asked for in its own right when Read draws it (R2), and Share
+    sets its readers on the work, not on each part in it."""
     found = WorkAudience()
+    seen: set[uuid.UUID] = set()
+    here: uuid.UUID | None = id
+    while here is not None and here not in seen:
+        seen.add(here)
+        await named_on(session, tenant_id, here, found)
+        link = await session.get(ManuscriptPlacement, here)
+        if link is not None:
+            here = link.parent_entity_id
+            continue
+        edition = await session.get(Edition, here)
+        here = edition.book_entity_id if edition is not None else None
+    return found
+
+
+async def named_on(
+    session: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, found: WorkAudience
+) -> None:
+    """Add the readers of the entry and of its manuscript, as Share sets them on both."""
     audience = await session.get(EntityAudience, id)
     if audience is not None and audience.tenant_id == tenant_id:
-        found.everyone = audience.is_public
+        found.everyone = found.everyone or audience.is_public
     for player, entry in await session.execute(
         select(EntityKnowledge.knower_player_id, EntityKnowledge.knower_entity_id).where(
             EntityKnowledge.entity_id == id, EntityKnowledge.tenant_id == tenant_id
@@ -87,7 +109,6 @@ async def work_audience(session: AsyncSession, tenant_id: uuid.UUID, id: uuid.UU
                 found.players.add(player)
             if entry is not None:
                 found.entries.add(entry)
-    return found
 
 
 async def groups_of(

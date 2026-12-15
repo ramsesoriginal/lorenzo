@@ -107,7 +107,8 @@ async def passage(world: World, entry: str, text: str, *knowers: uuid.UUID) -> s
 
 async def table(world: World, work: str) -> dict[str, uuid.UUID]:
     """The outsider plays Mira; Tobi is another character; Mira and Tobi are the crew. The work is
-    shared with the outsider's player, Tobi and the crew, on the entry and on its text."""
+    shared with the outsider's player, Tobi and the crew, on the entry and on its text, if it has
+    one."""
     async with admin_session_factory() as session:
         campaign = await make_campaign(session, tenant_id=world.tenant_id)
         player = Player(
@@ -144,7 +145,6 @@ async def table(world: World, work: str) -> dict[str, uuid.UUID]:
             .values(is_public=False)
             .returning(Information.id)
         )
-        assert manuscript is not None
         for knower in (
             dict(knower_player_id=player.id),
             {"knower_entity_id": tobi.entity_id},
@@ -153,7 +153,10 @@ async def table(world: World, work: str) -> dict[str, uuid.UUID]:
             session.add(
                 EntityKnowledge(tenant_id=world.tenant_id, entity_id=uuid.UUID(work), **knower)
             )
-            session.add(Knowledge(tenant_id=world.tenant_id, information_id=manuscript, **knower))
+            if manuscript is not None:
+                session.add(
+                    Knowledge(tenant_id=world.tenant_id, information_id=manuscript, **knower)
+                )
         await session.commit()
         return {
             "player": player.id,
@@ -284,5 +287,92 @@ async def test_a_writer_reads_a_work_as_each_of_its_readers(
         assert (await player.get(url)).status_code == 200
         assert (await author.get(url, params={"as": f"player:{ids['player']}"})).status_code == 422
         assert (await author.get(url, params={"as": f"entry:{ids['tobi']}"})).status_code == 200
+    finally:
+        await world.clean_up()
+
+
+async def test_a_book_is_numbered_and_listed_as_each_reader_has_it(
+    raw_client: AsyncClient, fake_jwks_server: FakeJwksServer
+) -> None:
+    world = await make_world(raw_client, fake_jwks_server)
+    author, player = world.author, world.outsider
+    writing = f"/tenants/{world.tenant_id}/writing"
+    try:
+        book = (await author.post(writing + "/books", json={"name": "Letters"})).json()
+        edition = book["editions"][0]["id"]
+        first, second = [
+            (await author.post(writing + "/chapters", json={"name": name})).json()["id"]
+            for name in ("For Tobi", "For all")
+        ]
+        view = (await author.get(writing + f"/entries/{edition}")).json()
+        arranged = await raw_client.put(
+            writing + f"/entries/{edition}/composition",
+            headers={**author.headers, "If-Match": view["version"]},
+            json={"elements": [first, second]},
+        )
+        assert arranged.status_code == 200, arranged.text
+        url = writing + f"/entries/{edition}/numbering"
+        numbering = (await author.get(url)).json()
+        numbered = await raw_client.put(
+            url,
+            headers={**author.headers, "If-Match": numbering["version"]},
+            json={"enabled": True},
+        )
+        assert numbered.status_code == 200, numbered.text
+        ids = await table(world, edition)
+        async with admin_session_factory() as session:
+            # The first names Tobi alone; the second is open to everyone in the library.
+            session.add(
+                EntityKnowledge(
+                    tenant_id=world.tenant_id,
+                    entity_id=uuid.UUID(first),
+                    knower_entity_id=ids["tobi"],
+                )
+            )
+            open_to_all = await session.get(EntityAudience, uuid.UUID(second))
+            assert open_to_all is not None
+            open_to_all.is_public = True
+            await session.commit()
+
+        async def read(actor: Actor, path: str, reader: str | None = None) -> dict:
+            params = {"as": reader} if reader else {}
+            got = await actor.get(writing + f"/entries/{edition}/{path}", params=params)
+            assert got.status_code == 200, (path, reader, got.text)
+            assert got.headers["cache-control"] == "private, no-store"
+            return got.json()
+
+        # As the player: the numbers and the contents of their own sign-in, not the writer's.
+        assert (await read(author, "numbering"))["labels"] == {first: "1", second: "2"}
+        own = await read(player, "numbering")
+        assert own["labels"] == {second: "1"}
+        as_player = f"player:{ids['player']}"
+        assert (await read(author, "numbering", as_player))["labels"] == own["labels"]
+        own_rows = (await read(player, "contents"))["rows"]
+        assert [(r["id"], r["label"]) for r in own_rows] == [(second, "1 For all")]
+        assert (await read(author, "contents", as_player))["rows"] == own_rows
+        # As Tobi, who is named on both.
+        as_tobi = f"entry:{ids['tobi']}"
+        assert (await read(author, "numbering", as_tobi))["labels"] == {first: "1", second: "2"}
+        assert [r["id"] for r in (await read(author, "contents", as_tobi))["rows"]] == [
+            first,
+            second,
+        ]
+        # A part is read as a reader the work's Share names, as Read asks for each part it draws:
+        # the second, though its own audience names no one, and not the first, which the player
+        # doesn't read.
+        part = writing + "/entries/{}"
+        assert (await author.get(part.format(second), params={"as": as_player})).status_code == 200
+        assert (await author.get(part.format(first), params={"as": as_player})).status_code == 404
+        assert (await author.get(part.format(first), params={"as": as_tobi})).status_code == 200
+        # Only a writer asks, and only as one of the readers.
+        for path in ("numbering", "contents"):
+            refused = await player.get(
+                writing + f"/entries/{edition}/{path}", params={"as": as_player}
+            )
+            assert refused.status_code == 403, refused.text
+            stranger = await author.get(
+                writing + f"/entries/{edition}/{path}", params={"as": f"entry:{ids['mira']}"}
+            )
+            assert stranger.status_code == 422, stranger.text
     finally:
         await world.clean_up()
