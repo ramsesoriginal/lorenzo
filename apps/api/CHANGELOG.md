@@ -1,5 +1,103 @@
 # Changelog
 
+## [2.0.0](https://github.com/ramsesoriginal/lorenzo/compare/api-v1.0.0...api-v2.0.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* **api:** the review read no longer has `notes`, and PUT /writing/reviews/{edition_id}/notes/{note_id} is gone: notes are read and written through the comment routes. Writing's review page uses them.
+* **api:** a Writing export's `format` is now `lorenzo-writing/1.1`, and its elements may be `alternatives` with `chosen_id` and `alternatives`.
+* **api:** a Writing element's `kind` may now be `alternatives`, in every response that carries it.
+* **api:** the `kinds` enum of GET .../repositories/{id}/entities, .../entities/{entity_id} and .../preview (tenant and public routes) widens from nine kinds to every kind (clock, location, map, connection, relationship, social_web, feature, feature_instance, book, carrier, edition, chapter, scene_telling, scene, scene_appearance, session). The 96 oasdiff entries are accepted in openapi-breaking-accepted.txt.
+* **api:** a Writing entry's `look` may now be `newspaper`, in every response that carries it.
+
+### Features
+
+* **api,writing:** alternatives in export, import, restructuring and Keep only this one (ADR 0566 A2) ([d44b2d0](https://github.com/ramsesoriginal/lorenzo/commit/d44b2d0f48cacb4d30c4831139ec4aa527a8cd3e))
+* **api,writing:** alternatives in Writing: counter, switching, Use this one, Add an alternative (ADR 0566 A3) ([e0bdd9a](https://github.com/ramsesoriginal/lorenzo/commit/e0bdd9ae85f26d666708e54b2944e21db81e1c5c))
+* **api:** a look kept on each Edition (ADR 0553 L1) ([bd69719](https://github.com/ramsesoriginal/lorenzo/commit/bd697196e459c809078a12581ef5e3e30a0654a5))
+* **api:** a part says who wrote it (ADR 0564 B1) ([cb3d3c1](https://github.com/ramsesoriginal/lorenzo/commit/cb3d3c10fc81a4e6ebca366e82febbe3ae185768)), refs [#1587](https://github.com/ramsesoriginal/lorenzo/issues/1587)
+* **api:** a scene appearance's session is optional ([06a87a1](https://github.com/ramsesoriginal/lorenzo/commit/06a87a12384917c85afbdaf4f5ad69bd7c977ca7))
+* **api:** a slot holds alternative tellings and one is used (ADR 0566 A1) ([2fe761d](https://github.com/ramsesoriginal/lorenzo/commit/2fe761d279a2971372a9364f80986d6791c31e25))
+* **api:** a Writing archive read back in, as a new work or a new Edition (ADR 0565, I1) ([b261f2f](https://github.com/ramsesoriginal/lorenzo/commit/b261f2f7b23d11b40b8e48f0b3fb089be12b7196))
+* **api:** accept `alternatives` as a Writing element kind (ADR 0566 A1) ([37741d7](https://github.com/ramsesoriginal/lorenzo/commit/37741d79edbd528953cf0b8a51efe02ea67491e5))
+* **api:** accept `newspaper` as a look in Writing responses (ADR 0544 N1) ([6d729c4](https://github.com/ramsesoriginal/lorenzo/commit/6d729c4eae68d3c07bbf40c3d703b45b0c56c40f))
+* **api:** an Edition's own number and in-world date (ADR 0545 D1) ([1235e0d](https://github.com/ramsesoriginal/lorenzo/commit/1235e0dac416617e293963dffb2d0c157db808de)), refs [#1602](https://github.com/ramsesoriginal/lorenzo/issues/1602)
+* **api:** an entry read says the way up to its work ([a278adf](https://github.com/ramsesoriginal/lorenzo/commit/a278adffe6e5628eac5a3b6ebce082839384e2a3))
+* **api:** an Event beside a physical kind holds things, and an entry is made with all its kinds ([8961a60](https://github.com/ramsesoriginal/lorenzo/commit/8961a60615f7761634973f7f2aafaad9ca4f029c))
+* **api:** any entry with a physical kind holds things ([2a1fd65](https://github.com/ramsesoriginal/lorenzo/commit/2a1fd65f62f5c99d2ff0ddc50a3537a28a38141e))
+* **api:** comments on a passage, in threads (ADR 0567, C1) ([13f7dd3](https://github.com/ramsesoriginal/lorenzo/commit/13f7dd34251542f660dcd401d7ed54e1c80ff5ef))
+* **api:** connections and relationships combine with any kind ([083c4e8](https://github.com/ramsesoriginal/lorenzo/commit/083c4e846be40968704854ad4555597d80ce1a56))
+* **api:** every registry line names the kind that owns it ([7a45e77](https://github.com/ramsesoriginal/lorenzo/commit/7a45e77802c32de1e95f60afba6beb148c87924b))
+* **api:** lift the combination guards for the kinds that need no data ([6202fc9](https://github.com/ramsesoriginal/lorenzo/commit/6202fc9a81372507e5a132b571d7b964e76aaf63))
+* **api:** newspaper slots and the Newspaper look (ADR 0544 N1) ([1d54a4b](https://github.com/ramsesoriginal/lorenzo/commit/1d54a4bb3372fef35e17c148eae27c6b2abf6ea8)), refs [#1595](https://github.com/ramsesoriginal/lorenzo/issues/1595)
+* **api:** number and list a work's contents as one of its readers (ADR 0569, R2) ([40c62a8](https://github.com/ramsesoriginal/lorenzo/commit/40c62a88f2e6d46762ca80a22ed10b844a78eca6))
+* **api:** read a work as one of its readers (ADR 0569, R1) ([6f34518](https://github.com/ramsesoriginal/lorenzo/commit/6f34518fe9ee78fd9d3b504547618a5e436d4788))
+* **api:** released rows hashed before parent keys stay released ([78f9a47](https://github.com/ramsesoriginal/lorenzo/commit/78f9a47295d6d70566da24973a128e4d9dd7fe92))
+* **api:** repository updates carry restricted passages (ADR 0546) ([57147b4](https://github.com/ramsesoriginal/lorenzo/commit/57147b440849182cb1a7ec8ecdcc0f31aee294ff))
+* **api:** repository updates carry restricted passages (ADR 0546) ([67fa211](https://github.com/ramsesoriginal/lorenzo/commit/67fa211c0735e2a9f7a56540a7072878a0365711)), refs [#1513](https://github.com/ramsesoriginal/lorenzo/issues/1513)
+* **api:** structural kinds take what they rest on in the kind route ([36f18df](https://github.com/ramsesoriginal/lorenzo/commit/36f18df13fd44025ca0a834df07b6a1f9586fe28))
+* **api:** the entry detail names an appearance's Scene and an Edition's Book ([e66fea3](https://github.com/ramsesoriginal/lorenzo/commit/e66fea3be5b51d650158c3e49f43b450953adfbb))
+* **api:** the publish gate refuses only a kind no content table owns (ADR 0558) ([a0d5685](https://github.com/ramsesoriginal/lorenzo/commit/a0d5685ad4bfaedcbf6b5e9c48dbe56e86ad16d0))
+* **api:** the Writing archive's format is `lorenzo-writing/1.1` (ADR 0566 A2) ([288e2de](https://github.com/ramsesoriginal/lorenzo/commit/288e2de1d93b8772b13a7ce7458589221e8accb2))
+* **api:** updates carry what calendar periods, observances, editions, tellings and appearances rest on ([691de45](https://github.com/ramsesoriginal/lorenzo/commit/691de45ffae14f9e94315b200d8da3824212afda))
+* **api:** updates carry what calendar periods, observances, editions, tellings and appearances rest on ([f8b6b8d](https://github.com/ramsesoriginal/lorenzo/commit/f8b6b8d7863e9e1516197d12be4792e178330b7e))
+* **lorenzoscript:** cross-references to a part by its id (ADR 0568, X1) ([4e1c936](https://github.com/ramsesoriginal/lorenzo/commit/4e1c9360d2c460a28e7089218d8fe47290f8df06))
+* **sessions:** a Scene's page says where it is told in Writing ([6f90049](https://github.com/ramsesoriginal/lorenzo/commit/6f900494bf250b2e3a45960f01c950fbb7936963))
+* **social:** verdicts and retellings in the Kind and certainty section ([3d3ee3c](https://github.com/ramsesoriginal/lorenzo/commit/3d3ee3cca5ed4f4b2791ce77f6b15cad64b556f9))
+* **writing:** bylines in Word, Markdown and the ZIP manifest (ADR 0564 B3) ([bb0ca7f](https://github.com/ramsesoriginal/lorenzo/commit/bb0ca7f7ebaa9e686f04bf2ba193531da9487c6c)), refs [#1589](https://github.com/ramsesoriginal/lorenzo/issues/1589)
+* **writing:** cross-references to a part, written, drawn and exported (ADR 0568, X2) ([0932772](https://github.com/ramsesoriginal/lorenzo/commit/093277262eec7e81c988c07af10e48f8732eece7))
+* **writing:** named styles and looks in Word and Markdown, out and in ([b273144](https://github.com/ramsesoriginal/lorenzo/commit/b27314486370bb221b30cd2c795a32ccefedea8d))
+* **writing:** Reading as, in Read's head (ADR 0569, R2) ([3b800f0](https://github.com/ramsesoriginal/lorenzo/commit/3b800f047d16287df237051c255514289f156b69))
+* **writing:** remove an alternative, or keep only one (ADR 0566 A4) ([3da8a5e](https://github.com/ramsesoriginal/lorenzo/commit/3da8a5e76861167f3ed88576e4440d5358c713c9))
+* **writing:** the issue's dateline in Word, Markdown and print (ADR 0545 D3) ([0b329b5](https://github.com/ramsesoriginal/lorenzo/commit/0b329b5578025d034e22865278191eedd57f02f8))
+* **writing:** the review page comments on passages, in place of notes (ADR 0567, C3) ([53286c3](https://github.com/ramsesoriginal/lorenzo/commit/53286c3b65e8845e1df8a9593e816e1405bec44b))
+* **writing:** use a Scene again where it is wanted, with the text chosen (ADR 0552 N4) ([f5b2a7b](https://github.com/ramsesoriginal/lorenzo/commit/f5b2a7b4838974bd457779aac36c799efaf3589b))
+
+
+### Bug Fixes
+
+* **api,writing,legal:** A3's type check, class clash and stored key (ADR 0566 A3) ([d91e6ec](https://github.com/ramsesoriginal/lorenzo/commit/d91e6ec6a98370645ceadac8b3b497d0fa7dd504))
+* **api:** a being that is an inventory item has the feature managers of both ([45266b3](https://github.com/ramsesoriginal/lorenzo/commit/45266b38b70e2809fece771e800d7aaa1d8e9bdd))
+* **api:** a calendar period or observance needs write access on its calendar ([2f1d8d2](https://github.com/ramsesoriginal/lorenzo/commit/2f1d8d2be19f579db02ce13aa89914547dd83527))
+* **api:** a link preview names every kind of its entry ([f2f5eca](https://github.com/ramsesoriginal/lorenzo/commit/f2f5eca9f81a0ba9ac533dc37715a129a752021e))
+* **api:** a map kind added or removed in a source reaches the library ([998cebb](https://github.com/ramsesoriginal/lorenzo/commit/998cebbab4a37a1fd1921df4a849b2908cd1fd2a))
+* **api:** a purge deletes the bylines naming its entries first (ADR 0564 B1) ([f837bc6](https://github.com/ramsesoriginal/lorenzo/commit/f837bc604239c8a9acd6542e8cb17051f2ae813e))
+* **api:** a repository browse names every kind ([c734fb3](https://github.com/ramsesoriginal/lorenzo/commit/c734fb38d7d0efdd5007f1e5cceded9ffea2d3a0))
+* **api:** a repository browse names every kind an entry has ([814043f](https://github.com/ramsesoriginal/lorenzo/commit/814043f16b4a8f3960cf52c54ed037471784c720))
+* **api:** a restricted physical entry is hidden whole ([beefabe](https://github.com/ramsesoriginal/lorenzo/commit/beefabeb537ec0226c54e78dc10c7e0ad7b05a9b))
+* **api:** a Writing biography stays in an Author's reach (ADR 0562) ([2b3771e](https://github.com/ramsesoriginal/lorenzo/commit/2b3771e558aa3def442fcfc574f9a7eda3a1e325))
+* **api:** an Author gives an entry a Scene through the kind route ([23b8114](https://github.com/ramsesoriginal/lorenzo/commit/23b8114e2c126edb868ca3bebeccaea7325fb6a2))
+* **api:** an Author reaches a scene appearance without a session ([4ad9c33](https://github.com/ramsesoriginal/lorenzo/commit/4ad9c335b1be99865aadc70bacee8d549b475cf2))
+* **api:** an entry's kinds are returned in the order of the kind list ([030ead8](https://github.com/ramsesoriginal/lorenzo/commit/030ead8b3e46478c638cbfcce9532410540bb196))
+* **api:** an instance of a hidden prototype is still read ([5539c25](https://github.com/ramsesoriginal/lorenzo/commit/5539c25acf3d846170954e436ec2469e1264419b))
+* **api:** an update keeps a manuscript kind that still has a place in a manuscript ([c4e30ea](https://github.com/ramsesoriginal/lorenzo/commit/c4e30ea5c490fb0dbcfbadc85b89c179f7495fed))
+* **api:** bylines go on any entry that has a byline kind (ADR 0557) ([452851e](https://github.com/ramsesoriginal/lorenzo/commit/452851e4ee44d79ae9759c81a3616f15b3879180))
+* **api:** changes and give-contents apply the entry audience gate ([fc41df6](https://github.com/ramsesoriginal/lorenzo/commit/fc41df67dd85c086e899b5ae9041870b4263b791))
+* **api:** every kind has a word for the publish refusal ([a67be56](https://github.com/ramsesoriginal/lorenzo/commit/a67be5696cbb4542606aa625ae2953393ded51c0))
+* **api:** fact and event markers stop widening event-manager reach ([aa64f8f](https://github.com/ramsesoriginal/lorenzo/commit/aa64f8f573be6c140b0145df9bc672a00736c198))
+* **api:** five defects in entries of several kinds ([712ffa3](https://github.com/ramsesoriginal/lorenzo/commit/712ffa3abf47a30d99a73fb94ce418a8a11d2d3c))
+* **api:** item reads apply the entry audience gate ([433083c](https://github.com/ramsesoriginal/lorenzo/commit/433083c3cb9e97de6f4b3f5c6b2e5afe8d22a55b))
+* **api:** reach follows the strictest kind ([8d4484d](https://github.com/ramsesoriginal/lorenzo/commit/8d4484d3743c9763545a3df66478b7b128f081c1))
+* **api:** read a Chapter and its slot row in one statement, and count main's new fixture entry ([9b66f6d](https://github.com/ramsesoriginal/lorenzo/commit/9b66f6df13ca175ce83eb72c3aa34a9546487fe5))
+* **api:** read the Editions and their numbers in one query ([cb46c5d](https://github.com/ramsesoriginal/lorenzo/commit/cb46c5d11a80064dabdebc4a7523818e0cd38bf6))
+* **api:** removing one kind keeps the entry's audience row ([9314929](https://github.com/ramsesoriginal/lorenzo/commit/931492916160eb6d8196309b4ecf1b2fea13fa56))
+* **api:** starts_inactive is kept per marker ([f0aadd0](https://github.com/ramsesoriginal/lorenzo/commit/f0aadd07392d9fdd8b0b9ed60c3659300a28b714))
+* CI for any kind on any entry ([263f407](https://github.com/ramsesoriginal/lorenzo/commit/263f407bf0506abafedf21746591c9b5baf08b24))
+
+
+### Performance Improvements
+
+* **api:** an outline read and a composition write work for the part ([bed1878](https://github.com/ramsesoriginal/lorenzo/commit/bed187820ec5330d2335ba287de93e06e3f8452e))
+
+
+### Documentation
+
+* a scene appearance may appear without a session ([0f48e4f](https://github.com/ramsesoriginal/lorenzo/commit/0f48e4ff63d3d56f997bcb4b9b4a77247e72a07f))
+* **api:** hidden physical entries and reach by the strictest kind ([3f308fb](https://github.com/ramsesoriginal/lorenzo/commit/3f308fb29873d3edd7514d2383cc3e67b908dabb))
+* connections and relationships combine with any kind ([b8d1bdf](https://github.com/ramsesoriginal/lorenzo/commit/b8d1bdfddc5b531f4e552851269df5d388250431))
+* structural kinds take what they rest on in the kind route ([365792b](https://github.com/ramsesoriginal/lorenzo/commit/365792ba23f1dee403ecf23580d1e3713e1aac38))
+
 ## [1.0.0](https://github.com/ramsesoriginal/lorenzo/compare/api-v0.7.0...api-v1.0.0) (2026-10-29)
 
 

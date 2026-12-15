@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.1.0](https://github.com/ramsesoriginal/lorenzo/compare/sessions-v1.0.0...sessions-v1.1.0) (2026-12-15)
+
+
+### Features
+
+* **sessions:** a player sets their character's confidence where they read a note (ADR 0548) ([604f4e7](https://github.com/ramsesoriginal/lorenzo/commit/604f4e793869bf8802ad05646c75563549170c0e))
+* **sessions:** a Scene's page says where it is told in Writing ([6f90049](https://github.com/ramsesoriginal/lorenzo/commit/6f900494bf250b2e3a45960f01c950fbb7936963))
+* **sessions:** verdicts and retellings in the Kind and certainty section ([42a6265](https://github.com/ramsesoriginal/lorenzo/commit/42a6265e24db1252e848e1f6fdf7b484ea5e8b3a))
+* **social:** verdicts and retellings in the Kind and certainty section ([3d3ee3c](https://github.com/ramsesoriginal/lorenzo/commit/3d3ee3cca5ed4f4b2791ce77f6b15cad64b556f9))
+
+
+### Bug Fixes
+
+* **sessions:** keep the read-view rule for Kind and certainty (ADR 0548 addendum) ([b6c35e1](https://github.com/ramsesoriginal/lorenzo/commit/b6c35e15d196f69d7356f5bf31ee08475eb92c48))
+* **sessions:** the Kind and certainty summary is a full touch target ([743ea86](https://github.com/ramsesoriginal/lorenzo/commit/743ea8662b7b7bb74dabd8f30c165ef68be372d0))
+
 ## 1.0.0 (2026-10-29)
 
 

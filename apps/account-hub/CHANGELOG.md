@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.3.0](https://github.com/ramsesoriginal/lorenzo/compare/account-hub-v1.2.0...account-hub-v1.3.0) (2026-12-15)
+
+
+### Features
+
+* **account-hub:** the palette offers the raw account page ([4979ec7](https://github.com/ramsesoriginal/lorenzo/commit/4979ec757fcc4b3af636fabb8e8f66fcee7abec2))
+* **account-hub:** the palette offers the raw account page ([b9bb31e](https://github.com/ramsesoriginal/lorenzo/commit/b9bb31e18294b532f103135708c5eb709a05d1f9))
+
+
+### Bug Fixes
+
+* CI for any kind on any entry ([263f407](https://github.com/ramsesoriginal/lorenzo/commit/263f407bf0506abafedf21746591c9b5baf08b24))
+
 ## [1.2.0](https://github.com/ramsesoriginal/lorenzo/compare/account-hub-v1.1.0...account-hub-v1.2.0) (2026-10-29)
 
 

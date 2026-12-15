@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/ramsesoriginal/lorenzo/compare/entry-preview-v1.0.0...entry-preview-v1.1.0) (2026-12-15)
+
+
+### Features
+
+* **entry-preview:** name every kind an entry has on its card ([8230bb0](https://github.com/ramsesoriginal/lorenzo/commit/8230bb005beea9b32eff1e4e395c47cee6751416))
+
 ## 1.0.0 (2026-10-29)
 
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.1.0](https://github.com/ramsesoriginal/lorenzo/compare/calendars-v1.0.0...calendars-v1.1.0) (2026-12-15)
+
+
+### Features
+
+* **calendars:** a player sets their character's confidence where they read a note (ADR 0548) ([4190e23](https://github.com/ramsesoriginal/lorenzo/commit/4190e2385f3d0b4ea85fff17d56cae10af72ddb3))
+* **calendars:** verdicts and retellings in the Kind and certainty section ([ca8e329](https://github.com/ramsesoriginal/lorenzo/commit/ca8e32983b6335e35ba2599cf9c4e6454f6c1437))
+* **social:** verdicts and retellings in the Kind and certainty section ([3d3ee3c](https://github.com/ramsesoriginal/lorenzo/commit/3d3ee3cca5ed4f4b2791ce77f6b15cad64b556f9))
+
 ## 1.0.0 (2026-10-29)
 
 

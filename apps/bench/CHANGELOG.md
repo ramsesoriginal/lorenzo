@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.0](https://github.com/ramsesoriginal/lorenzo/compare/bench-v1.0.0...bench-v1.1.0) (2026-12-15)
+
+
+### Features
+
+* **bench:** a form for each kind that needs data ([32ee922](https://github.com/ramsesoriginal/lorenzo/commit/32ee922d7f5e36aa8a907f3609ff9ab6631b6728))
+* **bench:** give and take away the kinds that need data ([f68785b](https://github.com/ramsesoriginal/lorenzo/commit/f68785b76078d0e01a96611462f1a7e1c91cbffa))
+* **bench:** give and take away the kinds that need data ([07ce694](https://github.com/ramsesoriginal/lorenzo/commit/07ce694224dd2cdb56d488685d75a157932c1eb3))
+* **bench:** give or take away a location or a feature ([0e0b0a8](https://github.com/ramsesoriginal/lorenzo/commit/0e0b0a8e3c6d108e5828125c593be9f949b8432e))
+* **bench:** give or take away any kind that needs no data of its own ([51030c1](https://github.com/ramsesoriginal/lorenzo/commit/51030c1d3e08da9404d7578df792e142e7997189))
+* **bench:** name the entry choices in the kind form, with an e2e test ([e452bb8](https://github.com/ramsesoriginal/lorenzo/commit/e452bb878c1882e2956a024e78b24afdea71a96d))
+
 ## 1.0.0 (2026-10-29)
 
 

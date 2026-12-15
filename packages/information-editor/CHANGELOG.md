@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.1.0](https://github.com/ramsesoriginal/lorenzo/compare/information-editor-v1.0.0...information-editor-v1.1.0) (2026-12-15)
+
+
+### Features
+
+* **information-editor:** draw the parts again where they are ([1a9ce5e](https://github.com/ramsesoriginal/lorenzo/commit/1a9ce5ec47c9da7e89321730adcb5ddf284f37a0))
+* **information-editor:** the section offers a player's own characters' confidence ([9aff5ab](https://github.com/ramsesoriginal/lorenzo/commit/9aff5ab810b100ba7ae09a173b753d0821aadfae))
+* **information-editor:** verdicts and retellings in the Kind and certainty section ([fb8364b](https://github.com/ramsesoriginal/lorenzo/commit/fb8364bdba467e8b4578c16f141875eaffb8c41d))
+* **social:** verdicts and retellings in the Kind and certainty section ([3d3ee3c](https://github.com/ramsesoriginal/lorenzo/commit/3d3ee3cca5ed4f4b2791ce77f6b15cad64b556f9))
+
+
+### Bug Fixes
+
+* **information-editor:** one status per section; verdict messages are a polite live region ([ce9b8d4](https://github.com/ramsesoriginal/lorenzo/commit/ce9b8d42dae0c80b90b7c590055c7b56cf9f2f58))
+
 ## 1.0.0 (2026-10-29)
 
 
