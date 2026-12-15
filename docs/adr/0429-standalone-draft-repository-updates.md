@@ -1,5 +1,7 @@
 # 0429 - Explicit repository text updates for standalone drafts
 
+Status: accepted and built, a slice of RFC 0047.
+
 RFC 0047 W9b builds on ADR 0398. ADR 0419 supplies the three-way review direction;
 this slice adds its first guarded application mechanism to the existing comparison.
 

@@ -16,7 +16,7 @@ Each registered app/package is versioned independently (see `.release-please-man
 
 ## What this doesn't do
 
-Publish built artifacts anywhere (a container registry, PyPI, npm). It also doesn't deploy anything itself — `apps/api`'s own `deploy-api.yml` triggers independently, on any push touching `apps/api/**`, `packages/calendar-engine/**` or `packages/map-engine/**`, regardless of whether that push came from a release-please merge or anything else (see [docs/operations/deployment-setup.md](deployment-setup.md)).
+Publish built artifacts anywhere (a container registry, PyPI, npm). It also doesn't deploy anything itself — `apps/api`'s own `deploy-api.yml` triggers independently, on any push touching the `paths:` of [that workflow](../../.github/workflows/deploy-api.yml), regardless of whether that push came from a release-please merge or anything else (see [docs/operations/deployment-setup.md](deployment-setup.md)).
 
 ## Known rough edges
 

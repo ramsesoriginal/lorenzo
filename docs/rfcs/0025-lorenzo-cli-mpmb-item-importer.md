@@ -1,6 +1,6 @@
 # RFC: Lorenzo CLI — an MPMB standard-item importer, with prototype/stat generation and instantiation bundles
 
-Status: accepted, decided with the maintainer on 2026-09-29. Where the [Cross-persona review](#cross-persona-review) at the end and the sections above disagree, the review wins. It is built in the slices listed under its [Status](#status), each recorded as its own ADR when it lands.
+Status: accepted, decided with the maintainer on 2026-09-29. Where the [Cross-persona review](#cross-persona-review) at the end and the sections above disagree, the review wins. It is built in the slices listed under its [Status](#status), each recorded as its own ADR when it lands. Update 2026-12-15: ADR 0143, which built the taxonomy and stat seed (slice 5), is superseded by [ADR 0505](../adr/0505-starters-replace-the-seed.md): starters replace the seed.
 
 > **Reviewed 2026-09-29** by four personas (a homebrew worldbuilder, the implementing coder, a tenant creator, an author) — see [Cross-persona review](#cross-persona-review). The review resolves both open seams named below (§2's JS host, §7's reconciliation) and the Python client question, amends §3, §4, §5, §6, and §7, and leaves a short list of checks to make while building, each with a fallback.
 
