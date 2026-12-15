@@ -1,10 +1,8 @@
 /*
  * Self-hosted @font-face declarations for the font-family names tokens.css
- * declares (--font-ui/--font-display/--font-mono). Vendored verbatim from
- * the exact @fontsource-variable/{geist,geist-mono,newsreader} packages
- * apps/inventory-web and apps/account-hub already use (same files, same
- * OFL license) - normal style only, matching what those two apps actually
- * import today (no italic). Self-hosted, not a Google Fonts/CDN link,
+ * declares (--font-ui/--font-display/--font-mono). The font files are the
+ * woff2 files vendored in ./fonts (Geist, Geist Mono, Newsreader) - normal
+ * style only (no italic). Self-hosted, not a Google Fonts/CDN link,
  * matching this project's own "self-host all assets, no CDN or
  * hotlinking" rule (identity.md §17.2) applied to fonts too - see ADR
  * 0098.

@@ -1,9 +1,7 @@
 /*
  * Tokens applied to bare HTML elements - the "everything renders sanely
- * before any component class is involved" layer. Adapted from
- * apps/inventory-web/src/styles/base.css to the new semantic tokens
- * (--surface-canvas/--text-primary, not the old --bg/--fg) - see ADR 0098
- * and identity.md §6.6.
+ * before any component class is involved" layer, on the semantic tokens
+ * (--surface-canvas/--text-primary) - see ADR 0098 and identity.md §6.6.
  */
 
 html {
