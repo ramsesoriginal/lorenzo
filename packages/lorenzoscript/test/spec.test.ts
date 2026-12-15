@@ -12,6 +12,19 @@ const ENTITIES: Record<string, { name: string; picture?: true }> = {
   ashfang: { name: 'Ashfang', picture: true },
   'old-sword': { name: 'Old Sword' },
 };
+/** The parts of the work the examples are in: a numbered Chapter and a Scene, by id. */
+const PARTS: Record<string, { href: string; text: string; title: string }> = {
+  '0b5e2f3a-6c1d-4e8f-9a7b-2c4d6e8f0a1b': {
+    href: '/part/0b5e2f3a-6c1d-4e8f-9a7b-2c4d6e8f0a1b',
+    text: '14',
+    title: 'The archive',
+  },
+  '5d7e9f1a-3b2c-4d6e-8f0a-1b3c5d7e9f2a': {
+    href: '/part/5d7e9f1a-3b2c-4d6e-8f0a-1b3c5d7e9f2a',
+    text: 'The crossing',
+    title: 'The crossing',
+  },
+};
 const OPTIONS: RenderOptions = {
   locale: 'en-GB',
   resolve: {
@@ -33,6 +46,7 @@ const OPTIONS: RenderOptions = {
           ? '12 Mirtul 1492 DR'
           : null,
     stat: (name) => (name === 'weight' ? { text: '1.5 kg', title: 'Weight' } : null),
+    part: (id) => PARTS[id] ?? null,
   },
 };
 

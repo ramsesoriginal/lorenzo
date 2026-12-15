@@ -80,6 +80,9 @@ def reference_values(content: str) -> list[tuple[str, str, str]]:
     rows for payloads it inserts in bulk."""
     values: list[tuple[str, str, str]] = []
     for ref in references(content):
+        if ref["kind"] == "part":
+            # A cross-reference to a part is not recorded (ADR 0568): nothing links back to it.
+            continue
         if ref["kind"] in ("entity", "image"):
             hint, target = ref["hint"], ref["slug"]
             if len(target) > _MAX_SLUG:
