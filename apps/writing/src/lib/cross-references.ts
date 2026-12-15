@@ -37,6 +37,21 @@ export function onWorkParts(listener: () => void) {
 /** The parts the page holds, in reading order, or none off a work's page. */
 export const workParts = () => shown?.parts ?? [];
 
+/** The parts, once the page has read them: `[[#` typed before the rail's first read waits for it,
+ * a moment at most, rather than offering nothing (ADR 0568). */
+export function readParts(wait = 2000): Promise<WorkPart[]> {
+  if (shown) return Promise.resolve(shown.parts);
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      stop();
+      resolve(workParts());
+    };
+    const timer = setTimeout(done, wait);
+    const stop = onWorkParts(done);
+  });
+}
+
 /** What a part is called where it is offered: its number and title, or its title. */
 export const partLabel = (part: WorkPart) =>
   part.number ? `${part.number} · ${part.name}` : part.name;
