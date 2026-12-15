@@ -26,7 +26,7 @@ A world is written one request a row, and the API is the limit: one process is b
 
 ## Not in scope
 
-Changing or deleting in bulk: after a first apply, changes are few, and each needs its version. Vocabulary in bulk, with formulas, templates and grant rules (issue #1272). Links between entries in bulk (RFC 0060, open question 3). Rewriting the relationships route, which keeps its purpose.
+Changing or deleting in bulk: after a first apply, changes are few, and each needs its version. Vocabulary in bulk, with formulas, templates and grant rules (issue #1272). Links of events in bulk, which are [ADR 0580](0580-a-bulk-write-of-what-hangs-on-events.md). Rewriting the relationships route, which keeps its purpose.
 
 ## Consequences
 

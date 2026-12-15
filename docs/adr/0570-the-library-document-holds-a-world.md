@@ -19,14 +19,14 @@ Format 2 of the library document gives an entry every kind and the data its kind
   - `location.part_of`; `map.places` (`{ entry, geometry }`, the geometry as the API takes it); `social_web.members`; `clock.reckonings` (`{ calendar, date, reading }`);
   - `edition.contents` and `chapter.contents`: the parts in reading order; `scene_telling.viewpoint`; and for a chapter or a telling its text, as `text` or `file`.
 - **What the API decides, the API decides.** The CLI checks names, shapes and duplicates. Whether two kinds go together or an order would be circular is the API's answer, printed with the row it belongs to.
-- **Writing order** follows what a row needs: entries with their values and notes; then places, people and links between entries; then knowledge, verdicts and sources; then contents. Rows of one event or one parent are written in turn, because each write moves the version the next one needs; different rows go four at a time.
+- **Writing order** follows what a row needs: entries with their values and notes; then places, people and links between entries; then knowledge, verdicts and sources; then contents. What hangs on events goes through its bulk write ([ADR 0580](0580-a-bulk-write-of-what-hangs-on-events.md)); one at a time without it, because every such write locks the event order of the library and moves versions. Different rows elsewhere go four at a time. Pictures come last ([ADR 0579](0579-pictures-in-a-document.md)).
 - **`lorenzo export world PATH`** writes every entry the reader may see, with its notes and links, the vocabulary it uses as `requires` or as tables, and a notice for each thing it leaves out (an entry with no slug, a field the format does not have). `--under SLUG` takes one entry and what descends from it.
 - **The round trip.** Applying an export to an empty library and exporting again gives the same files. Applying it to the library it came from writes nothing.
 - **Commands it replaces.** `lorenzo information create` goes in W3 and `lorenzo being create` in W10. The lists of `lorenzo information` stay.
 
 ## Not in scope
 
-Pictures, map frames, lived order, bylines, looks, slots, comments and reviews: [`lorenzo batch`](0575-lorenzo-batch.md) reaches them.
+Map frames, lived order, bylines, looks, slots, comments and reviews: [`lorenzo batch`](0575-lorenzo-batch.md) reaches them.
 
 ## Consequences
 

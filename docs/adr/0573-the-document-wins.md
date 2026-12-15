@@ -14,8 +14,9 @@ ADR 0498 says a field the document names is set to the document's value. As buil
 - **`--keep` turns overwriting off.** New rows are made and missing values and links are added; every row that differs is listed as kept, and is not counted as pending. Exit code 0 when only kept rows remain.
 - **Nobody's newer edit is lost.** Each change is sent with the version the plan read. If the row changed since, the API refuses it (412), the row is reported as "changed since the plan", and the run exits 1 after its level. Running again plans against the new state.
 - **A kind is added, never removed.** A kind the library has and the document does not is a note: removing one deletes its data.
-- **A list only grows, and says so.** Parents, participants, knowers, members, places, causes and `about` gain what the document names. What the library has beyond it is a note, "1 more in the library", and `--prune` removes it. `contents` is the exception: it is an order, so it is set whole. A part left out of it stays in the library.
-- **`--prune` in a world** removes members of the lists a row names, and nothing else. It does not remove an entry or a note. For a document with a `[system]` it keeps the meaning of ADR 0498.
+- **A list only grows, and says so.** Parents, participants, knowers, members, places, causes, a note's pictures and `about` gain what the document names. What the library has beyond it is a note, "1 more in the library", and `--prune` removes it. `contents` and a map's `layers` are the exceptions: each is an order, so it is set whole. A part left out of it stays in the library.
+- **The slug is the identity.** An entry whose slug changed in the files is a new entry to the plan. To rename one, change its slug in the library first and then in the files.
+- **`--prune` in a world** removes members of the lists a row names, and nothing else. It does not remove an entry or a note: nothing tells one the files made from one made in an app, so the plan says nothing about an entry that left the files, and removing it is done in the library. For a document with a `[system]` it keeps the meaning of ADR 0498.
 
 ## Consequences
 

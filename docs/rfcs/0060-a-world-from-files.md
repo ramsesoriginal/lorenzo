@@ -1,9 +1,9 @@
 # 0060 - A world from files
 
-Status: accepted in its shape (2026-12-15), decided with the maintainer; not built. What the maintainer decided is listed under
-Decided inputs; the details below it, [ADR 0576](../adr/0576-progress-interruption-and-read-back-of-a-large-apply.md) and the open
-questions are proposals under review.
-Decisions: [ADR 0570](../adr/0570-the-library-document-holds-a-world.md) to [ADR 0578](../adr/0578-a-bulk-write-of-entries-with-their-notes.md).
+Status: accepted in its shape (2026-12-15, with four more answers on 2026-12-16), decided with the maintainer; not built. What the
+maintainer decided is listed under Decided inputs; the details below it and
+[ADR 0576](../adr/0576-progress-interruption-and-read-back-of-a-large-apply.md) are proposals under review.
+Decisions: [ADR 0570](../adr/0570-the-library-document-holds-a-world.md) to [ADR 0580](../adr/0580-a-bulk-write-of-what-hangs-on-events.md).
 Builds on [RFC 0057](0057-the-command-line-for-game-systems.md), which built the library document, on
 [RFC 0059](0059-any-kind-on-any-entry.md), which let it hold every kind, and on
 [RFC 0029](0029-epistemic-status-of-information.md) for who knows what.
@@ -39,7 +39,7 @@ What is missing or wrong today:
 
 ## Decided inputs
 
-The maintainer's answers of 2026-12-15:
+The maintainer's answers, 1 to 6 of 2026-12-15 and 7 to 10 of 2026-12-16:
 
 1. The library document grows to hold a world, **and** there is a batch runner for everything else.
 2. A note has a short key in the document, and the key makes its id.
@@ -47,6 +47,10 @@ The maintainer's answers of 2026-12-15:
 4. A folder of TOML files with texts beside them is the default; Markdown with front matter is read and written too.
 5. Content and play are both in the first version.
 6. The API gaps are filed as issues; replay, refused names and the concurrent value write are fixed first, and a bulk write is built.
+7. An entry that leaves the files stays in the library, also with `--prune`.
+8. Pictures are part of these slices.
+9. Participants, event order and what else hangs on an event are written in bulk too.
+10. A changed slug is a new entry. Renaming one is done in the library first.
 
 Binding from before: the CLI repeats no rule the API can state once; output, exit codes and `--json` follow
 [ADR 0495](../adr/0495-the-clis-output-and-machine-contract.md) and [ADR 0496](../adr/0496-one-write-contract-for-every-cli-command.md);
@@ -86,6 +90,7 @@ of `lorenzo information` stay. `lorenzo api` stays for a single request.
 | an event | `event`: `dates`, `participants`, `causes`, `before`, `readings`, `learns` | 0570 |
 | a location, a map, a social web | `location.part_of`, `map.places`, `social_web.members` | 0570 |
 | a clock | `clock.reckonings` | 0570 |
+| pictures | `picture` on an entry, `pictures` on a note, `map.layers` | 0579 |
 | an edition, a chapter, a telling | `contents`, `text` or `file`, `scene_telling.viewpoint` | 0570 |
 | a bare entry | `members` (beings), which makes it a group | 0574 |
 | play | `character`, `item_instance`, `session`, and `[[campaign]]` | 0574 |
@@ -126,7 +131,7 @@ knows nothing about what a request means: it can't show a difference, and says s
 - A run ends by reading back the rows it wrote and naming each difference.
 - At most four requests run at once, as ADR 0497 says. More gained nothing on one API process.
 - A run is held to a number of requests, not to a time: applying again reads and writes nothing, and a first apply sends entries with
-  their values and notes through the bulk write. A test counts both.
+  their values and notes, and then what hangs on events, through the two bulk writes. A test counts both.
 - `--version`, `--help` and completion stay within ADR 0497's budget: the YAML reader and the document code load only when a file is
   read.
 
@@ -139,6 +144,8 @@ pipe or with `--json`, and the README and JSON Schema of what it changes.
 | --- | --- | --- | --- |
 | A1 | API: every create with an id replays it, a taken name is a 409, concurrent values on one entry work | 0577 | |
 | A2 | API: the bulk write of entries with their notes | 0578 | A1 |
+| A3 | API: the bulk write of what hangs on events | 0580 | A1 |
+| A4 | API: a picture says its SHA-256 | 0579 | |
 | W1 | The plan compares every field the document names; `--keep`; writes carry the version the plan read | 0573 | |
 | W2 | Progress by rows, interruption, the read-back | 0576 | W1 |
 | W3 | Format 3 with notes, keys, groups, knowers, verdicts, sources and `about`; `information create` goes | 0570, 0572, 0574 | W2 |
@@ -151,7 +158,9 @@ pipe or with `--json`, and the README and JSON Schema of what it changes.
 | W10 | Play: characters, inventory items, campaigns, sessions; `being create` goes | 0574 | W8 |
 | W11 | `lorenzo batch` | 0575 | W2 |
 | W12 | The planner sends new entries through the bulk write | 0578 | A2, W3 |
-| W13 | The guide, the walkthrough, and the world above applied again for a before and after | | all |
+| W13 | Pictures, read and written | 0579 | A4, W5, W8 |
+| W14 | The planner sends what hangs on events through its bulk write | 0580 | A3, W6 |
+| W15 | The guide, the walkthrough, and the world above applied again for a before and after | | all |
 
 The first step is W1: it needs no API change and ends the case in which an edit is silently not applied. A1 can be built beside it.
 
@@ -173,16 +182,6 @@ Filed as issues, worked around until they are built. The work is tracked in issu
 A two-way sync of a folder (discussion #1303); a backup that loses nothing (discussion #1304); people, invites, rosters of accounts
 and what happened during a session; map frames and axes, lived order, bylines, looks, slots, comments and reviews, which
 `lorenzo batch` reaches; turning other Markdown dialects into LorenzoScript, which Writing's import does; native Windows.
-
-## Open questions
-
-1. **Entries that leave the files.** Proposed: the plan lists nothing about them and `--prune` never removes an entry of a world,
-   because nothing tells an entry the files made from one made in an app. The alternative is to prune under a root the document names.
-2. **Pictures.** Proposed: not in these slices. `lorenzo batch` can send one, and a `picture` field follows as its own slice.
-3. **Links in bulk.** Participants and event order stay one request each, with a version. Proposed: measure after W13, and add a bulk
-   route only if they then dominate.
-4. **A changed slug.** The slug is the identity, so changing it in the files makes a second entry. Proposed: rename it in the library
-   first. The alternative is a `was` field.
 
 ## Consequences
 
