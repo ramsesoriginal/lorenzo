@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "version": "1.0.0",
-  "description": "The parts of an entry's page that Beings and Inventory both draw: the tag editor, the description editor, and what they share. Bound to an app by createEntityParts (ADR 0526).",
+  "description": "The parts of an entry's page that more than one app draws: the tag editor, the description editor, and what they share. Bound to an app by createEntityParts (ADR 0526).",
   "exports": {
     ".": "./src/index.ts",
     "./TagEditor.astro": "./src/TagEditor.astro",
