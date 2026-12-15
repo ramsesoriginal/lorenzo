@@ -1,6 +1,6 @@
 # @lorenzo/period-picker
 
-One control for choosing a calendar period: a day, a month or festival, a year, or several of them ([ADR 0323](../../docs/adr/0323-the-calendar-period-picker.md)). Sessions uses it for a Session's start, a Scene's period and the game time a Session covers (it replaces four flat lists of every period in a library), and Maps for its date lens. It ships its source and a stylesheet, and uses the brand's classes for everything else.
+One control for choosing a calendar period: a day, a month or festival, a year, or several of them ([ADR 0323](../../docs/adr/0323-the-calendar-period-picker.md)). It replaces flat lists of every period in a library. It ships its source and a stylesheet, and uses the brand's classes for everything else.
 
 ## Using it
 
@@ -25,7 +25,7 @@ await picker.ready;
 const periodIds = await picker.resolve(); // creates the days that do not exist yet
 ```
 
-The picker object has `element`, `ready`, `selection()` (the current choice, a list of `Picked`), `setSelection(selection)` (replaces the choice, redraws and calls `onChange`; Maps clears its date lens with `setSelection([])`) and `resolve()`.
+The picker object has `element`, `ready`, `selection()` (the current choice, a list of `Picked`), `setSelection(selection)` (replaces the choice, redraws and calls `onChange`; a date lens is cleared with `setSelection([])`) and `resolve()`.
 
 The rules behind it are exported too, with no page and no API, so they can be used or tested alone: `toggle`, `addAll`, `remove`, `isSelected`, `limit` and `MAX_SELECTION` for the choice; `daysBetween` for a range of days; `summarize` and `periodLabel` for how a choice reads in words; `granularityOf` and `coordinateKey` for a coordinate. `loadCalendars`, `loadYear`, `loadPeriods` and `materializeSelection` are the API reads and the one write the control itself is built on.
 
