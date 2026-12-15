@@ -1,5 +1,7 @@
 # 0395 - Reviewed Being references from Scene prose
 
+Status: accepted and built, a slice of RFC 0047.
+
 RFC 0047 W8d extends the explicit Scene references of ADR 0342.
 
 ## Decision

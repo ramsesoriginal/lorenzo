@@ -1,6 +1,6 @@
 # 0001 - Record architecture decisions as ADRs
 
-Status: accepted
+Status: accepted. Status note 2026-12-15: numbers have since been renumbered to recover collisions, each with a history note in the ADR that moved; see the [index](README.md) header and [ADR 0070](0070-planning-milestones-issues-and-a-deferred-roadmap.md).
 
 ## Context
 
