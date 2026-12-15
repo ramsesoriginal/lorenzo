@@ -104,7 +104,7 @@ A GM (anyone holding a `CampaignGm` grant) additionally gets, from `/items`:
 - Edit an item's or instance's stat values on its page (a field per type, its
   own value or inherited again; [ADR
   0263](../../docs/adr/0263-inventory-web-editing-stat-values.md))
-- Every page sits in the web shell ([ADR 0524](../../docs/adr/0524-beings-and-inventory-move-into-the-web-shell.md)): tabs for Libraries, Board, Catalog and, for a GM, Unsorted; the library switcher; the account menu; the palette (which also has the debug page, `GET /me`); the apps sheet and the status bar. The notification bell is the shell's: the unread count, linking to the account hub's notifications, whose address comes from the API's app-links registry ([ADR 0265](../../docs/adr/0265-inventory-web-notification-bell.md), [ADR 0273](../../docs/adr/0273-app-links-registry.md)); `PUBLIC_ACCOUNT_HUB_URL` is only the fallback when the registry cannot be reached
+- Every page sits in the web shell ([ADR 0524](../../docs/adr/0524-beings-and-inventory-move-into-the-web-shell.md)): tabs for Board, Catalog and, for a GM, Unsorted; the library switcher; the account menu; the palette (which also has the debug page, `GET /me`); the apps sheet and the status bar. The notification bell is the shell's: the unread count, linking to the account hub's notifications, whose address comes from the API's app-links registry ([ADR 0265](../../docs/adr/0265-inventory-web-notification-bell.md), [ADR 0273](../../docs/adr/0273-app-links-registry.md)); `PUBLIC_ACCOUNT_HUB_URL` is only the fallback when the registry cannot be reached
 - Browse/reassign/unassign/delete existing instances
 - Browse any being's inventory (not just their own characters) — by
   search, or an entity id or slug for a "bare" being with no Character row — and
@@ -126,9 +126,7 @@ subjects, with LorenzoScript links resolving to it ([ADR 0305](../../docs/adr/03
 [RFC 0044](../../docs/rfcs/0044-facts-audiences-and-information-bundles.md)). The Beings app uses
 the same controls on a being's page ([apps/beings](../beings/README.md)).
 
-The tag editor, the link name field, the description editor, the form a note is written in and the list of
-libraries are the shared parts of [`@lorenzo/entity-parts`](../../packages/entity-parts/README.md)
-([ADR 0526](../../docs/adr/0526-the-entity-parts-package.md)), bound to this app in `src/lib/entityParts.ts`.
+The parts of an entry's page it shares with [`apps/beings`](../beings/README.md) are in [`@lorenzo/entity-parts`](../../packages/entity-parts/README.md) ([ADR 0526](../../docs/adr/0526-the-entity-parts-package.md)), bound in `src/lib/entityParts.ts`.
 
 ## Commands
 
@@ -137,7 +135,7 @@ repo root:
 
 | Command | Action |
 | --- | --- |
-| `mise run dev` | Start the dev server at `localhost:4321` |
+| `mise run dev` | Start the dev server at `127.0.0.1:4321` |
 | `mise run lint` | Biome + `astro check` + Prettier (`.astro`) |
 | `mise run format` | Autoformat |
 | `mise run test` | Run the unit tests (Vitest) |
@@ -152,7 +150,7 @@ Playwright starts all three:
 
 - the fake Authgear (`tests/e2e/support/fake-authgear.ts`), which signs in
   whoever a test names, with no login form;
-- the API on its own database, `lorenzo_e2e`, which is dropped, recreated, and
+- the API on its own database (`tests/e2e/support/env.ts`), which is dropped, recreated, and
   migrated on every run;
 - the site, built against the two.
 

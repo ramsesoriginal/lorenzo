@@ -8,7 +8,7 @@ goes through [`apps/api`](../api); the app holds no durable private cache and no
 
 ## What it does
 
-- **Webs** first (Home is the webs of the library you work in, with Continue, and a new web, rename and delete), then **Relationships**: a searchable list of what the person may see, and for those
+- **Relationships**: a searchable list of what the person may see, and for those
   who write relationships (Owners, Organizers, Authors and GMs, and a player for a being they control) a dialog that makes one from two ends,
   a direction, an optional type and an audience (restricted unless opened).
 - One relationship's page: the sentence that says it, what it is of, what it holds, and the changes a
@@ -19,7 +19,7 @@ goes through [`apps/api`](../api); the app holds no durable private cache and no
   words what it is told.
 - **Types**: a screen for relationship types and standings, with their scales, and a starter set of types
   offered to an empty library.
-- **Webs**: a saved view of relationships (the entries it shows, the types it is limited to and a layout),
+- **Webs** (Home is the webs of the library you work in, with Continue, and a new web, rename and delete): a saved view of relationships (the entries it shows, the types it is limited to and a layout),
   drawn as a graph with circle, radial, stress, ForceAtlas2, manual or layered layouts by
   [`@lorenzo/graph-renderer`](../../packages/graph-renderer), and read through a calendar date or as an
   Event's participants read it.
@@ -27,8 +27,8 @@ goes through [`apps/api`](../api); the app holds no durable private cache and no
   with a standing in every cell (number, bar and word), edited where the cell is with the keyboard and saved
   in batches.
 - **One web, one page**: the drawing fills the page with a vertical bar of switches (Labels, Focus, the date
-  lens, as read by, Types, Members, Connect, Notes) and a panel; the old `/matrix/` and `/webs/` addresses
-  carry on to it.
+  lens, as read by, Types, Members, Connect, Notes) and a panel; the old `/matrix/` address carries on to it, and `/webs/` stays the library's list of webs
+  ([ADR 0527](../../docs/adr/0527-social-moves-into-the-web-shell.md#addendum-2026-12-16-webs-stays-the-list-of-webs)).
 - **Problems** for staff (chains whose ends do not meet, doubled relationships) and **an entry's page**
   (`/entry/`): its relationships by type, with standings written in place, and a group's members.
 

@@ -28,4 +28,4 @@ Notes on what the repaired specs rely on:
 - The hub caches what it reads for the next page (`lib/cache.ts`), so a test that makes a page ask the
   API again (an unreachable API, an expired session) empties `sessionStorage` first.
 - An account that may create and has no library gets the create form on `/tenants`, not an empty page;
-  the link to `/setup` is in the header and on `/` and `/campaigns`.
+  the link to `/setup` is on `/` and on `/tenants`.

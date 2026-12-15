@@ -26,9 +26,14 @@ The IPA contains an unsigned arm64 device app, not a simulator build; local sign
 
 On macOS with Xcode 16.4 (pinned in CI) and an installed iOS simulator runtime:
 
-    mise run lint
-    mise run test
-    mise run build
+| Task | What it does |
+| --- | --- |
+| `mise run dev` | Builds and launches the app on an iOS simulator |
+| `mise run lint` | Parses the Swift and validates the project and configuration |
+| `mise run test` | Runs the native contract and repository tests |
+| `mise run build` | Builds the unsigned device IPA for AltStore Classic |
+| `mise run check-schema` | Checks the native REST contracts against the current OpenAPI schema |
+| `mise run format` | Formats the Swift sources and tests |
 
 Simulator tests use local ad-hoc signing for private Keychain access, with no Apple account or certificate. The device IPA remains unsigned for AltStore.
 
