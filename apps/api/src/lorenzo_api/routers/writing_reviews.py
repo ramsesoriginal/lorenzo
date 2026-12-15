@@ -1,10 +1,10 @@
 """A manuscript-only review surface, independent of library membership (ADR 0343)."""
 
 import uuid
-from typing import Annotated, Literal
+from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, Response
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi import APIRouter, Depends, Response
+from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.orm import selectinload
 
@@ -13,27 +13,22 @@ from lorenzo_api.dependencies import (
     CurrentUser,
     SessionDep,
     get_tenant_or_404,
-    set_tenant_rls_context,
 )
 from lorenzo_api.exceptions import (
-    ClientIdUnavailableError,
     EntityNotFoundError,
-    EventOrderPreconditionRequiredError,
-    InformationManagementForbiddenError,
-    PreconditionFailedError,
 )
 from lorenzo_api.manuscript_contents import ContentsRow, contents_tree, visible_contents
 from lorenzo_api.models import (
     Edition,
     Entity,
     Information,
+    ManuscriptAlternatives,
     ManuscriptPlacement,
     Payload,
     SceneTelling,
     Tenant,
     User,
     WritingReviewGrant,
-    WritingReviewNote,
 )
 from lorenzo_api.routers.writing import author, entry
 
@@ -73,6 +68,15 @@ async def scope(
     )
     if edition is None or not (is_author or granted):
         raise missing()
+    reachable, placements = await review_reach(session, tenant_id, edition_id)
+    return edition, is_author, reachable, placements
+
+
+async def review_reach(
+    session: SessionDep, tenant_id: uuid.UUID, edition_id: uuid.UUID
+) -> tuple[set[uuid.UUID], list[ManuscriptPlacement]]:
+    """What a review of the Edition reaches: the Edition and the parts below it, each slot by
+    the alternative it uses only (ADR 0566), with the placements between them."""
     links = list(
         await session.scalars(
             select(ManuscriptPlacement)
@@ -83,19 +87,28 @@ async def scope(
     children: dict[uuid.UUID, list[uuid.UUID]] = {}
     for link in links:
         children.setdefault(link.parent_entity_id, []).append(link.child_entity_id)
+    # A review reads only the alternative each slot uses, as Read does, for everyone (ADR 0566).
+    used = {
+        row.entity_id: row.chosen_entity_id
+        for row in await session.scalars(
+            select(ManuscriptAlternatives).where(ManuscriptAlternatives.tenant_id == tenant_id)
+        )
+    }
     reachable = {edition_id}
     pending = [edition_id]
     while pending:
-        for child in children.get(pending.pop(), []):
+        parent = pending.pop()
+        for child in children.get(parent, []):
+            if parent in used and child != used[parent]:
+                continue
             if child not in reachable:
                 reachable.add(child)
                 pending.append(child)
-    return (
-        edition,
-        is_author,
-        reachable,
-        [link for link in links if link.parent_entity_id in reachable],
-    )
+    return reachable, [
+        link
+        for link in links
+        if link.parent_entity_id in reachable and link.child_entity_id in reachable
+    ]
 
 
 class Reviewer(BaseModel):
@@ -190,22 +203,11 @@ class ReviewEntry(BaseModel):
     elements: list[ReviewElement]
 
 
-class ReviewNote(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: uuid.UUID
-    entry_id: uuid.UUID
-    author_id: uuid.UUID | None
-    author_name: str | None = None
-    content: str
-    version: int
-
-
 class Review(BaseModel):
     edition_id: uuid.UUID
     book_name: str
     can_manage: bool
     entries: list[ReviewEntry]
-    notes: list[ReviewNote]
 
 
 async def sources(
@@ -263,6 +265,14 @@ async def read_review(
             )
         )
     )
+    slots = set(
+        await session.scalars(
+            select(ManuscriptAlternatives.entity_id).where(
+                ManuscriptAlternatives.tenant_id == tenant_id,
+                ManuscriptAlternatives.entity_id.in_(reachable),
+            )
+        )
+    )
     # Read picture metadata without loading protected bytes into the JSON response.
     from lorenzo_api.models import PayloadPicture
 
@@ -310,30 +320,13 @@ async def read_review(
             ReviewEntry(
                 id=item.id,
                 name=item.name,
-                shows_title=item.id not in untitled,
+                # A slot has no title of its own: its alternative stands in its place.
+                shows_title=item.id not in untitled and item.id not in slots,
                 number=numbers.get(item.id),
                 contents=visible_contents(edition_id, item.id, presentation, contents),
                 elements=elements,
             )
         )
-    note_query = select(WritingReviewNote).where(
-        WritingReviewNote.tenant_id == tenant_id, WritingReviewNote.edition_id == edition_id
-    )
-    if not is_author:
-        note_query = note_query.where(
-            WritingReviewNote.author_id == user.id, WritingReviewNote.entry_id.in_(reachable)
-        )
-    notes = list(
-        await session.scalars(
-            note_query.order_by(WritingReviewNote.created_at, WritingReviewNote.id)
-        )
-    )
-    writers = {
-        u.id: u.display_name or u.nickname or u.email or "Reviewer"
-        for u in await session.scalars(
-            select(User).where(User.id.in_({n.author_id for n in notes}))
-        )
-    }
     book = await session.get(Entity, edition.book_entity_id)
     assert book is not None
     response.headers["Cache-Control"] = "private, no-store"
@@ -342,14 +335,6 @@ async def read_review(
         book_name=book.name,
         can_manage=is_author,
         entries=output,
-        notes=[
-            ReviewNote.model_validate(n).model_copy(
-                update={
-                    "author_name": writers.get(n.author_id) if n.author_id else "Former reviewer"
-                }
-            )
-            for n in notes
-        ],
     )
 
 
@@ -384,68 +369,3 @@ async def picture(
         media_type=image.file_type,
         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )
-
-
-class NoteInput(BaseModel):
-    entry_id: uuid.UUID
-    content: str = Field(min_length=1, max_length=100000)
-
-
-@router.put("/{edition_id}/notes/{note_id}")
-async def write_note(
-    tenant_id: uuid.UUID,
-    edition_id: uuid.UUID,
-    note_id: uuid.UUID,
-    body: NoteInput,
-    session: SessionDep,
-    user: CurrentUser,
-    response: Response,
-    if_match: Annotated[str | None, Header()] = None,
-) -> ReviewNote:
-    _, is_author, reachable, _ = await scope(session, tenant_id, edition_id, user, write=True)
-    if body.entry_id not in reachable:
-        raise missing()
-    note = await session.get(WritingReviewNote, note_id)
-    if note is None:
-        # RLS may hide a conflicting client id; reject without disclosing its tenant.
-        from lorenzo_api.client_ids import insert_with_client_id
-
-        note = WritingReviewNote(
-            id=note_id,
-            tenant_id=tenant_id,
-            edition_id=edition_id,
-            entry_id=body.entry_id,
-            author_id=user.id,
-            content=body.content,
-        )
-        await insert_with_client_id(session, note)
-        response.status_code = 201
-    else:
-        if (
-            note.tenant_id != tenant_id
-            or note.edition_id != edition_id
-            or note.entry_id != body.entry_id
-        ):
-            raise ClientIdUnavailableError(detail="That note id is already in use.")
-        if note.author_id != user.id:
-            if not is_author:
-                raise missing()
-            raise InformationManagementForbiddenError(
-                detail="Only the note's author may change it."
-            )
-        if note.content != body.content:
-            if if_match is None:
-                raise EventOrderPreconditionRequiredError(
-                    detail="Read the note before changing it."
-                )
-            if if_match != str(note.version):
-                raise PreconditionFailedError(
-                    detail="This note changed. Read it again before saving."
-                )
-            note.content = body.content
-            note.version += 1
-    await session.commit()
-    await set_tenant_rls_context(session, tenant_id)
-    await session.refresh(note)
-    response.headers["Cache-Control"] = "private, no-store"
-    return ReviewNote.model_validate(note)

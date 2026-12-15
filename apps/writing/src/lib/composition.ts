@@ -4,6 +4,7 @@ import { carrierOutline } from './carriers';
 import { compositionReview } from './composition-review';
 import { type Contents, contentsNavigation, contentsOf } from './contents';
 import { dateline } from './issue-words';
+import { prose, words } from './manuscript-count';
 import { exportControls } from './manuscript-export';
 import { moveControls } from './manuscript-move';
 import { renderWithMentions } from './mentions';
@@ -29,14 +30,19 @@ const link = (title: string, href: string) => {
   a.href = href;
   return a;
 };
-export const outlineOf = (tenant: string, id: string) =>
-  sharedRead(`outline:${tenant}:${id}`, async () =>
+/** A part's outline, as the caller reads it, or as one of the work's readers does (ADR 0569):
+ * kept apart by the reader, so that a reader's copy and the writer's never mix. */
+export const outlineOf = (tenant: string, id: string, reader?: string) =>
+  sharedRead(`outline:${tenant}:${id}${reader ? `:as:${reader}` : ''}`, async () =>
     unwrap(
       await client.GET('/tenants/{tenant_id}/writing/entries/{id}', {
-        params: { path: { tenant_id: tenant, id } },
+        params: { path: { tenant_id: tenant, id }, query: reader ? { as: reader } : {} },
       }),
     ),
   );
+
+/** Who Read reads as (ADR 0569): one of the readers the work's Share names, by its name. */
+export type ReadingAs = { reader: string; name: string };
 
 /**
  * A part's outline and settings, or its assembled reading. `embedded` draws it inside a work's page
@@ -45,7 +51,12 @@ export const outlineOf = (tenant: string, id: string) =>
  */
 /** Ask for the outline and the entry of every part below `outline`, and of theirs in turn, at once:
  * Read then finds each part already read, or on its way, when it draws it. */
-function warmBelow(tenant: string, outline: Awaited<ReturnType<typeof outlineOf>>, depth = 0) {
+function warmBelow(
+  tenant: string,
+  outline: Awaited<ReturnType<typeof outlineOf>>,
+  depth = 0,
+  reader?: string,
+) {
   if (depth > 8) return;
   for (const item of outline.elements) {
     const below =
@@ -55,10 +66,11 @@ function warmBelow(tenant: string, outline: Awaited<ReturnType<typeof outlineOf>
           ? null
           : item.id;
     if (!below) continue;
+    if (reader) void outlineOf(tenant, below, reader).catch(() => {});
     void outlineOf(tenant, below)
       .then((part) => {
         void entityOf(tenant, part.manuscript_source_id ?? below).catch(() => {});
-        warmBelow(tenant, part, depth + 1);
+        warmBelow(tenant, part, depth + 1, reader);
       })
       .catch(() => {});
   }
@@ -69,9 +81,13 @@ export async function compositionScreen(
   tenant: string,
   id: string,
   reading: boolean,
-  options: { embedded?: boolean; changed?: () => Promise<void> } = {},
-) {
-  const again = options.changed ?? (() => compositionScreen(host, tenant, id, reading, options));
+  options: { embedded?: boolean; changed?: () => Promise<void>; as?: ReadingAs } = {},
+): Promise<{ words: number } | undefined> {
+  const again =
+    options.changed ??
+    (async () => {
+      await compositionScreen(host, tenant, id, reading, options);
+    });
   const current = await outlineOf(tenant, id);
   const actual = current.kind === 'book' ? current.editions[0]?.id : id;
   if (!actual) throw new Error('This Book has no Edition to open.');
@@ -79,10 +95,14 @@ export async function compositionScreen(
     location.replace(writingAddress(tenant, actual, reading ? 'read' : 'outline'));
     return;
   }
+  // Read as one of the work's readers (ADR 0569): the writer's copy is walked, and what the
+  // reader's own outline of each part doesn't hold is left out, with a quiet line in its place.
+  // Numbers and Contents are the reader's, from the reader's own tree.
+  const as = options.as;
   // Numbering and contents together: each is a round trip before the page can show.
   const numbered = ['edition', 'chapter'].includes(current.kind) && !current.joined;
   const [numbering, presentation] = numbered
-    ? await Promise.all([numberingOf(tenant, id), contentsOf(tenant, id)])
+    ? await Promise.all([numberingOf(tenant, id, as?.reader), contentsOf(tenant, id, as?.reader)])
     : [null, null];
   const heading = node('h1', numberedTitle(current.name, numbering?.labels[id]));
   const nav = node('nav');
@@ -128,7 +148,7 @@ export async function compositionScreen(
         if (payload.kind === 'description') {
           const text = node('div');
           text.className = 'ls-content';
-          text.innerHTML = await renderWithMentions(tenant, payload.content, id);
+          text.innerHTML = await renderWithMentions(tenant, payload.content, id, true);
           section.append(text);
         } else if (payload.kind === 'picture') {
           const picture = node('img');
@@ -184,7 +204,11 @@ export async function compositionScreen(
         payload: Awaited<ReturnType<typeof entityOf>>['information'][number]['payloads'][number];
         into?: HTMLElement;
       }
+    | { kind: 'gap'; into?: HTMLElement }
   )[] = [{ kind: 'entry', id, contents: presentation }];
+  /** What was put last where `into` puts: a gap after a gap says nothing more. */
+  const lastPut = (into: HTMLElement | undefined) =>
+    into ? into.lastElementChild : paper ? grid.previousElementSibling : article.lastElementChild;
   while (tasks.length) {
     const task = tasks.pop();
     if (!task) continue;
@@ -192,7 +216,19 @@ export async function compositionScreen(
       try {
         const outline = await outlineOf(tenant, task.id);
         // Every part below is asked for now, together, not one after another as it is drawn.
-        warmBelow(tenant, outline);
+        warmBelow(tenant, outline, 0, as?.reader);
+        // The reader's own outline of the part: what of the writer's the reader's copy holds.
+        let holds: Set<string> | null = null;
+        if (as) {
+          try {
+            const theirs = await outlineOf(tenant, task.id, as.reader);
+            holds = new Set(theirs.elements.map((item) => item.id));
+          } catch (error) {
+            if (!(error instanceof LorenzoApiError && error.status === 404)) throw error;
+            tasks.push({ kind: 'gap', into: task.into });
+            continue;
+          }
+        }
         const entry = await entityOf(tenant, outline.manuscript_source_id ?? task.id);
         let into = task.into;
         if (paper && task.depth === 1 && !task.payloadId) {
@@ -207,7 +243,7 @@ export async function compositionScreen(
           const numbers =
             numbering ??
             (['edition', 'chapter'].includes(outline.kind) && !outline.joined
-              ? await numberingOf(tenant, task.id)
+              ? await numberingOf(tenant, task.id, as?.reader)
               : null);
           // A Scene whose title isn't shown reads as part of the text around it; an empty mark
           // keeps the place links and Contents land on (ADR 0552).
@@ -251,7 +287,7 @@ export async function compositionScreen(
         const contents =
           task.contents ??
           (['edition', 'chapter'].includes(outline.kind)
-            ? await contentsOf(tenant, task.id)
+            ? await contentsOf(tenant, task.id, as?.reader)
             : null);
         if (
           contents &&
@@ -267,7 +303,8 @@ export async function compositionScreen(
             ),
           );
         for (const item of [...outline.elements].reverse()) {
-          if (item.kind === 'coverage') {
+          if (holds && !holds.has(item.id)) tasks.push({ kind: 'gap', into });
+          else if (item.kind === 'coverage') {
             if (item.target_id)
               tasks.push({
                 kind: 'entry',
@@ -282,6 +319,17 @@ export async function compositionScreen(
               const payload = payloads.get(block);
               if (payload) tasks.push({ kind: 'payload', payload, into });
             }
+          } else if (item.kind === 'alternatives') {
+            // A slot reads as the alternative it uses, in its place, with nothing of the others
+            // and no title of its own (ADR 0566).
+            if (item.chosen_id)
+              tasks.push({
+                kind: 'entry',
+                id: item.chosen_id,
+                contents,
+                depth: (task.depth ?? 0) + 1,
+                into,
+              });
           } else if (item.kind !== 'payload')
             tasks.push({
               kind: 'entry',
@@ -299,10 +347,15 @@ export async function compositionScreen(
         if (error instanceof LorenzoApiError && error.status === 404) continue;
         throw error;
       }
+    } else if (task.kind === 'gap') {
+      if (!as || lastPut(task.into)?.classList.contains('read-gap')) continue;
+      const gap = node('p', `Not in ${as.name}’s copy`);
+      gap.className = 'read-gap';
+      put(task.into, gap);
     } else if (task.payload.kind === 'description') {
       const part = node('section');
       part.id = `element-${task.payload.id}`;
-      part.innerHTML = await renderWithMentions(tenant, task.payload.content);
+      part.innerHTML = await renderWithMentions(tenant, task.payload.content, undefined, true);
       put(task.into, part);
       passages.push(part);
     } else if (task.payload.kind === 'picture') {
@@ -337,6 +390,7 @@ export async function compositionScreen(
   } else article.before(count);
   if (location.hash.startsWith('#element-'))
     document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  return { words: passages.reduce((sum, part) => sum + words(prose(part)), 0) };
 }
 /** An entry as read, with its version, shared by the reads of one moment (ADR 0536). */
 export const entityRead = (tenant: string, id: string) =>

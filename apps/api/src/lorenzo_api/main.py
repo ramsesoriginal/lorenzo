@@ -64,6 +64,7 @@ from lorenzo_api.routers.items import router as items_router
 from lorenzo_api.routers.knowledge import router as knowledge_router
 from lorenzo_api.routers.link_previews import router as link_previews_router
 from lorenzo_api.routers.locations import router as locations_router
+from lorenzo_api.routers.manuscript_alternatives import router as manuscript_alternatives_router
 from lorenzo_api.routers.manuscript_block_moves import router as manuscript_block_moves_router
 from lorenzo_api.routers.manuscript_comparison import router as manuscript_comparison_router
 from lorenzo_api.routers.manuscript_contents import router as manuscript_contents_router
@@ -112,6 +113,7 @@ from lorenzo_api.routers.tenants import router as tenants_router
 from lorenzo_api.routers.users import router as users_router
 from lorenzo_api.routers.vocabulary_check import router as vocabulary_check_router
 from lorenzo_api.routers.writing import router as writing_router
+from lorenzo_api.routers.writing_comments import router as writing_comments_router
 from lorenzo_api.routers.writing_reviews import router as writing_reviews_router
 
 install_repository_quotas()
@@ -213,12 +215,14 @@ def create_app() -> FastAPI:
     app.include_router(manuscript_goals_router)
     app.include_router(chapter_numbering_router)
     app.include_router(manuscript_moves_router)
+    app.include_router(manuscript_alternatives_router)
     app.include_router(manuscript_splits_router)
     app.include_router(manuscript_passage_changes_router)
     app.include_router(manuscript_block_moves_router)
     app.include_router(manuscript_joins_router)
     app.include_router(manuscript_extraction_router)
     app.include_router(writing_reviews_router)
+    app.include_router(writing_comments_router)
     app.include_router(beings_router)
     app.include_router(calendars_router)
     app.include_router(clocks_router)

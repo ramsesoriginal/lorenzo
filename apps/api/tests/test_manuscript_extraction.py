@@ -134,11 +134,11 @@ async def test_extraction_preserves_content_scope_and_retry(
         assert (
             await actor.put(review_url + f"/reviewers/{world.outsider.user_id}")
         ).status_code == 204
-        # Review notes remain attached to their original identity.
+        # A reviewer's comment stays on its original identity.
         review_note_id = uuid.uuid4()
         assert (
             await world.outsider.put(
-                review_url + f"/notes/{review_note_id}",
+                base + f"/writing/comments/{review_note_id}",
                 json={"entry_id": child, "content": "Keep this feedback"},
             )
         ).status_code in {200, 201}
@@ -192,7 +192,9 @@ async def test_extraction_preserves_content_scope_and_retry(
         assert prose in [
             element["content"] for item in review.json()["entries"] for element in item["elements"]
         ]
-        assert str(review_note_id) in review.text
+        comments = await world.outsider.get(base + f"/writing/entries/{source}/comments")
+        assert [t["entry_id"] for t in comments.json()["threads"]] == [child]
+        assert comments.json()["threads"][0]["id"] == str(review_note_id)
         assert (
             await world.outsider.get(review_url + f"/pictures/{picture}")
         ).content == b"unchanged picture"

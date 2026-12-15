@@ -107,6 +107,10 @@ class Renderer:
                 if style:
                     text.stylize(style)
                 result.append_text(text)
+            elif kind == "link" and node.get("part"):
+                # A cross-reference (ADR 0568): its own words, or `??` as an unresolved one reads;
+                # the terminal holds no work to number it from.
+                result.append_text(self.inline(children, depth + 1) if children else Text("??"))
             elif kind in ("link", "image"):
                 text = self.inline(children, depth + 1)
                 ref = node.get("ref")

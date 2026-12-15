@@ -1,6 +1,10 @@
 // `[[` completion (ADR 0514): after `[[` and some letters, the names the app offers, picked by
 // keyboard. The package has no client for names; the app passes the lookup. Opt-in.
 
+/** What completion offers: a name, written as it is, or a label shown and something else written,
+ * as a part's number and title for its `#id` (ADR 0568). */
+export type Completion = string | { label: string; insert: string };
+
 /** Where a completion is being typed: the text after the last `[[` before the caret, or null. */
 export function completionContext(
   text: string,

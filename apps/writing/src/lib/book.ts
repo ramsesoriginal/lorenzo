@@ -1,6 +1,7 @@
 // A work's own name, and taking a Book away (RFC 0058's prototype, ADR 0341). A Book and its first
 // Edition carry the same name until one of them is renamed on its own: renaming the book renames
 // both, so Home, Read and the title page say the same.
+import { keepOnly } from './alternatives';
 import { client, unwrap } from './api';
 import { outlineOf } from './composition';
 
@@ -41,14 +42,34 @@ export const namedTogether = (work: Entry, book: { id: string; name: string } | 
       (work.editions.length <= 1 || work.name === book.name),
   );
 
-/** The ids below `id` in the outline: its Chapters and Scenes, deepest first. */
-async function partsBelow(tenant: string, id: string): Promise<string[]> {
+/** The ids below `id` in the outline: its Chapters and Scenes, deepest first, and the slots of
+ * alternatives among them (ADR 0566), which are not parts of their own. */
+async function partsBelow(
+  tenant: string,
+  id: string,
+  slots: string[] = [],
+): Promise<{ parts: string[]; slots: string[] }> {
   const outline = await outlineOf(tenant, id);
-  const below: string[] = [];
+  const parts: string[] = [];
   for (const element of outline.elements)
-    if (element.kind !== 'payload' && element.kind !== 'coverage')
-      below.push(...(await partsBelow(tenant, element.id)), element.id);
-  return below;
+    if (element.kind !== 'payload' && element.kind !== 'coverage' && element.kind !== 'passage') {
+      parts.push(...(await partsBelow(tenant, element.id, slots)).parts);
+      if (element.kind === 'alternatives') slots.push(element.id);
+      else parts.push(element.id);
+    }
+  return { parts, slots };
+}
+
+/** Each slot in `id`'s outline goes, its used alternative in its place: a slot can't be emptied,
+ * and its used one can't be deleted (ADR 0566). Its alternatives stay. Those `deep` below it too,
+ * or only those placed in it, which would otherwise be left on their own. */
+async function keepOnlyUsed(tenant: string, id: string, deep: boolean) {
+  const slots = deep
+    ? (await partsBelow(tenant, id)).slots
+    : (await outlineOf(tenant, id)).elements
+        .filter((element) => element.kind === 'alternatives')
+        .map((element) => element.id);
+  for (const slot of slots) await keepOnly(tenant, slot);
 }
 
 /** Empty the outline of `id`, keeping its own text, so that it can be deleted (ADR 0341). */
@@ -78,7 +99,9 @@ async function deleteEntry(tenant: string, id: string) {
 /** What deleting the work whose top is `top` takes, and what it keeps. */
 export async function whatDeleteTakes(tenant: string, top: Entry) {
   const tops = top.kind === 'book' ? top.editions.map((e) => e.id) : [top.id];
-  const parts = (await Promise.all(tops.map((id) => partsBelow(tenant, id)))).flat();
+  const parts = (
+    await Promise.all(tops.map(async (id) => (await partsBelow(tenant, id)).parts))
+  ).flat();
   return { editions: top.kind === 'book' ? tops.length : 0, parts: new Set(parts).size };
 }
 
@@ -90,11 +113,15 @@ export async function whatDeleteTakes(tenant: string, top: Entry) {
 export async function deleteWork(tenant: string, top: Entry, withParts: boolean) {
   const tops = top.kind === 'book' ? top.editions.map((e) => e.id) : [top.id];
   for (const id of tops) {
-    if (withParts)
-      for (const part of await partsBelow(tenant, id)) {
+    if (withParts) {
+      // Every alternative is a Scene below it too: each goes, the unused ones included.
+      const { parts } = await partsBelow(tenant, id);
+      await keepOnlyUsed(tenant, id, true);
+      for (const part of parts) {
         await emptyOutline(tenant, part);
         await deleteEntry(tenant, part);
       }
+    } else await keepOnlyUsed(tenant, id, false);
     await emptyOutline(tenant, id);
     await deleteEntry(tenant, id);
   }

@@ -23,6 +23,7 @@ from lorenzo_api.exceptions import (
     ManuscriptMoveConflictError,
 )
 from lorenzo_api.manuscript_access import require_no_new_readers
+from lorenzo_api.manuscript_alternatives import require_no_slot
 from lorenzo_api.manuscript_digests import payload_digests, require_unchanged
 from lorenzo_api.manuscript_passages import Passage, passages_of
 from lorenzo_api.models import (
@@ -161,6 +162,8 @@ async def join(
         placement = await session.get(ManuscriptPlacement, key)
         if not placement or placement.parent_entity_id != body.parent_id:
             raise ManuscriptMoveConflictError(detail="These Chapters no longer share this outline.")
+    # A slot isn't joined, or joined into (ADR 0566).
+    await require_no_slot(session, rows)
     bundles = {}
     outlines = {}
     links = {}

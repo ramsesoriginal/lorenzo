@@ -24,6 +24,7 @@ from lorenzo_api.exceptions import (
     PayloadPreconditionRequiredError,
     PreconditionFailedError,
 )
+from lorenzo_api.manuscript_alternatives import in_slot
 from lorenzo_api.manuscript_digests import changed_payloads, payload_digests
 from lorenzo_api.manuscript_split_points import split_points
 from lorenzo_api.models import ManuscriptSplit, Payload, PayloadDescription
@@ -93,6 +94,9 @@ async def available(
         raise ManuscriptMoveConflictError(detail="This entry has no manuscript text to split.")
     await authorize_information_edit(session, tenant_id=tenant_id, user=user, information=info)
     description = await text_payload(session, payload_id, payloads)
+    if await in_slot(session, id):
+        # An alternative's text is split on its Scene's own page (ADR 0566).
+        raise ManuscriptMoveConflictError(detail="Open this alternative's Scene to split its text.")
     current = await result(session, tenant_id, id, user, response)
     if current.uses_scene_manuscript:
         raise ManuscriptMoveConflictError(
@@ -155,6 +159,9 @@ async def split(
             first_payload_id=previous.first_payload_id,
             second_payload_id=previous.second_payload_id,
         )
+    if await in_slot(session, id):
+        # An alternative's text is split on its Scene's own page (ADR 0566).
+        raise ManuscriptMoveConflictError(detail="Open this alternative's Scene to split its text.")
     current = await result(session, tenant_id, id, user, response)
     if current.uses_scene_manuscript:
         raise ManuscriptMoveConflictError(

@@ -16,6 +16,7 @@ from lorenzo_api.dependencies import (
 )
 from lorenzo_api.exceptions import ManuscriptMoveConflictError
 from lorenzo_api.manuscript_access import require_no_new_readers
+from lorenzo_api.manuscript_alternatives import require_no_slot
 from lorenzo_api.manuscript_passages import Passage, passages_of
 from lorenzo_api.models import (
     Chapter,
@@ -77,6 +78,8 @@ async def move_block(
     for key in (id, destination_id):
         if not await session.get(Chapter, key) and not await session.get(Edition, key):
             raise ManuscriptMoveConflictError(detail="Move between Chapters or Editions.")
+    # A slot has no text of its own (ADR 0566).
+    await require_no_slot(session, rows)
     response.headers["Cache-Control"] = "private, no-store"
     bundles = {}
     outlines = {}

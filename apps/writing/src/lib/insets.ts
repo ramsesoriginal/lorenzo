@@ -1,9 +1,19 @@
-// What stands between a part's own blocks (ADRs 0546, 0552): its restricted passages and its
-// Scenes, each before the block that follows it in the outline, or at the end. Chapters are listed
-// below the text instead, so they are left out here.
+// What stands between a part's own blocks (ADRs 0546, 0552, 0566): its restricted passages, its
+// Scenes and its slots of alternatives, each before the block that follows it in the outline, or
+// at the end. Chapters are listed below the text instead, so they are left out here.
 
-export type OutlineElement = { id: string; kind: string; payloads?: string[] };
-export type Inset = { kind: 'passage' | 'scene_telling'; id: string };
+export type OutlineElement = {
+  id: string;
+  kind: string;
+  payloads?: string[];
+  alternatives?: string[];
+  chosen_id?: string | null;
+};
+/** A slot of alternatives (ADR 0566) stands where a Scene would, with its alternatives in order
+ * and the one used. */
+export type Inset =
+  | { kind: 'passage' | 'scene_telling'; id: string }
+  | { kind: 'alternatives'; id: string; alternatives: string[]; chosen: string | null };
 
 /** The passages and Scenes before each block of the part's own text, by the block's id; null for
  * the end. */
@@ -13,6 +23,13 @@ export function insetPlaces(elements: readonly OutlineElement[]) {
   for (const element of elements) {
     if (element.kind === 'passage' || element.kind === 'scene_telling')
       waiting.push({ kind: element.kind, id: element.id });
+    else if (element.kind === 'alternatives')
+      waiting.push({
+        kind: 'alternatives',
+        id: element.id,
+        alternatives: element.alternatives ?? [],
+        chosen: element.chosen_id ?? null,
+      });
     else if (element.kind === 'payload' && waiting.length) {
       places.set(element.id, waiting);
       waiting = [];
@@ -21,6 +38,12 @@ export function insetPlaces(elements: readonly OutlineElement[]) {
   if (waiting.length) places.set(null, waiting);
   return places;
 }
+
+/** The outline's element an inset stands for, as `insetPlaces` reads it. */
+export const elementOf = (inset: Inset): OutlineElement =>
+  inset.kind === 'alternatives'
+    ? { id: inset.id, kind: inset.kind, alternatives: inset.alternatives, chosen_id: inset.chosen }
+    : inset;
 
 /** The order with `id` put just before `before`, or last when that is null; null when that changes
  * nothing or either is not in it. The page moves its own Scenes so, and the same move is then made
