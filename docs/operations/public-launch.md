@@ -4,7 +4,7 @@ Public repositories ([RFC 0038](../rfcs/0038-public-repositories-and-discovery.m
 
 ## 1. The edge rate-limit rule (before the switch)
 
-Discover and the copy of a public repository are routes that need a signed-in user and are cheap to call in a loop. The rule that protects `/invites/*` ([Rate-limiting the invite-link endpoints](invite-link-rate-limiting.md)) is extended to name them: see its section "Discover and the copy of a public repository". Put it in place before the API has a public production address, together with the invite rule, so there is one rule set to configure.
+Discover and the copy of a public repository are routes that need a signed-in user and are cheap to call in a loop. The rule that protects `/invites/*` ([Rate-limiting the invite-link endpoints](invite-link-rate-limiting.md)) is extended to name them: see its section "Discover and the copy of a public repository". Put it in place before the API is used in production, together with the invite rule, so there is one rule set to configure.
 
 ## 2. The report address
 
