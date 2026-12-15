@@ -26,6 +26,7 @@ For styling, the renderer's own classes all start with `ls-`:
 
 - `ls-entity`: resolved entity links and images
 - `ls-cal`: calendar dates
+- `ls-part`: a resolved `[[#id]]` cross-reference to a part of the work ([ADR 0568](../../docs/adr/0568-a-cross-reference-names-a-part-by-identity.md))
 - `ls-stat`: a resolved stat
 - `ls-task`: task-list items
 - `ls-toc`: the `{{TOC}}` nav
@@ -34,7 +35,7 @@ For styling, the renderer's own classes all start with `ls-`:
 
 Author ids are rendered as `ls-<id>`. Author classes (`{.class}`, `{{.class …}}`) are rendered as written.
 
-`statNames` is exported next to `references`: the stats a text names with `{weight}`, for a caller to fetch before rendering. The resolver has four hooks: `entity`, `image`, `calendar` (a calendar expression, as text or a link) and `stat` (a stat of the entry the text belongs to, as text to show); a `{weight}` without one renders as written.
+`statNames` is exported next to `references`: the stats a text names with `{weight}`, for a caller to fetch before rendering. The resolver has five hooks: `entity`, `image`, `calendar` (a calendar expression, as text or a link), `part` (a `[[#id]]` cross-reference: where it leads and what it shows) and `stat` (a stat of the entry the text belongs to, as text to show); a `{weight}` without one renders as written, and an unresolved cross-reference as its words, or `??`.
 
 `blockRanges(source)` says which lines each top-level block covers, `{ type, start, end }`, with a footnote or abbreviation definition as type `definition` ([ADR 0509](../../docs/adr/0509-lorenzoscript-block-ranges.md)).
 
