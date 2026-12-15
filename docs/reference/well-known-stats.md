@@ -19,6 +19,18 @@ This page lists them, and the recipes built on formulas ([ADR 0104](../adr/0104-
 
 Each is read as resolved, so a formula counts, and something without a `weight` or `size` counts as 0. A GM can move anyway ([ADR 0128](../adr/0128-capacity-and-moving-anyway.md)), and lift a binding ([ADR 0129](../adr/0129-binding-and-lifting-it.md)). A weight can be fractional (a `float` stat): the item lists and boards show it as it is stored ([ADR 0141](../adr/0141-fractional-weights-in-the-named-columns.md)).
 
+## Groups the API reads
+
+A stat group holds one of five roles, one holder per library ([the modelling guide](../guides/modelling-a-game-system.md)). The role of a group says which list of an item or item-instance response its stats fill.
+
+| Role | List on the response |
+| --- | --- |
+| `physical` | `physical_stats` |
+| `economic` | `economic_stats` |
+| `destroyable` | `destroyable_stats` |
+| `damaging` | `damaging_stats` |
+| `tags` | `tags`, the `bool` stats of the group |
+
 ## Names the entry cards show
 
 The hover card of an entry ([ADR 0264](../adr/0264-link-previews.md)) picks stats by name, ignoring case, in this order, skipping any the entry has no value for. Tags are left out.
@@ -30,7 +42,7 @@ The hover card of an entry ([ADR 0264](../adr/0264-link-previews.md)) picks stat
 | character | `hp`, `armor`, `height` (3) |
 | being | `hp`, `armor`, `height`, `rarity` (3) |
 
-Locations, Maps and connections show no numbers. A library that does not define one of these names simply shows a shorter card.
+Locations, Maps, connections, relationships, social webs, features and feature instances show no numbers. A library that does not define one of these names simply shows a shorter card.
 
 `is_magical` and `is_cursed` used to be read by name too. They aren't anymore: a tenant's own tags by those names are just tags.
 

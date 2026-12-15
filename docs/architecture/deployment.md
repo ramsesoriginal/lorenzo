@@ -23,7 +23,7 @@ The deployed container is the same `apps/api/Dockerfile` image whether you build
 
 ### The pipeline: commit to live revision
 
-Triggered by `.github/workflows/deploy-api.yml`, on any push to `main` touching `apps/api/**`, `packages/calendar-engine/**` or `packages/map-engine/**` (the API image bundles both engines), or manually via `workflow_dispatch`:
+Triggered by `.github/workflows/deploy-api.yml`, on a push to `main` that touches what the workflow's `paths` list names, or manually via `workflow_dispatch` (the filter is in [`deploy-api.yml`](../../.github/workflows/deploy-api.yml)):
 
 1. **verify** — the same lint + test job as `ci.yml`, against its own ephemeral Postgres service container. A broken push can't reach deploy.
 2. **auth** — `google-github-actions/auth@v3` exchanges the workflow's OIDC token for short-lived GCP credentials, scoped to exactly this repo (enforced by the Workload Identity Provider's `attribute-condition`).
@@ -51,7 +51,7 @@ The `ssl=require` row is doing real work: Neon's connection strings default to l
 
 ### Local development
 
-- **App**: runs directly on the host — `pnpm exec tsx --env-file=.env watch src/index.ts` (via `mise run //apps/loot-bot:dev`). A plain HTTP service (`/livez`, `/auth/callback`, `/interactions`) — no Gateway connection, no `discord.js` `Client` ([ADR 0053](../adr/0053-loot-bot-http-interactions-and-cloud-run-deploy.md)). Listens on `LOOT_BOT_HTTP_PORT` (default `8090`).
+- **App**: runs directly on the host — `pnpm exec tsx --env-file=.env watch src/index.ts` (via `mise run //apps/loot-bot:dev`). A plain HTTP service (`/livez`, `/auth/callback`, `/interactions`, `/internal/deliver-notifications`) — no Gateway connection, no `discord.js` `Client` ([ADR 0053](../adr/0053-loot-bot-http-interactions-and-cloud-run-deploy.md)). Listens on `LOOT_BOT_HTTP_PORT` (default `8090`).
 - **Database**: the same Postgres instance `apps/api` uses (`infra/docker-compose.yml`), a separate role/schema (`loot_bot`/`loot_bot`, [ADR 0050](../adr/0050-loot-bot-stack-linking-and-isolation.md)) — never `apps/api`'s own `lorenzo_app`/`lorenzo`.
 - **Exercising `/interactions` locally** needs a real Discord signature, which needs a real request from Discord itself - there's no local Discord dev server. In practice this means pointing the Discord application's Interactions Endpoint URL at a public tunnel (e.g. an `ngrok`-style tunnel to `LOOT_BOT_HTTP_PORT`) for local testing, the same real-external-dependency shape `/auth/callback`'s Authgear redirect already has.
 
@@ -66,7 +66,7 @@ The `ssl=require` row is doing real work: Neon's connection strings default to l
 
 ### The pipeline: commit to live revision
 
-Triggered by `.github/workflows/deploy-loot-bot.yml`, on any push to `main` touching `apps/loot-bot/**` or `packages/api-client/**` (or manually via `workflow_dispatch`) - the same six-step shape as `apps/api`'s own pipeline above, with one deliberate deviation: the migration step runs `pnpm exec tsx src/migrate.ts` directly rather than through `mise run db-migrate`, since that task's own script hardcodes `--env-file=.env`, which errors when the file doesn't exist - true in this checkout, since `.env` is gitignored.
+Triggered by `.github/workflows/deploy-loot-bot.yml`, on a push to `main` that touches what the `paths` list of [`deploy-loot-bot.yml`](../../.github/workflows/deploy-loot-bot.yml) names (or manually via `workflow_dispatch`) - the same six-step shape as `apps/api`'s own pipeline above, with one deliberate deviation: the migration step runs `pnpm exec tsx src/migrate.ts` directly rather than through `mise run db-migrate`, since that task's own script hardcodes `--env-file=.env`, which errors when the file doesn't exist - true in this checkout, since `.env` is gitignored.
 
 See [docs/operations/deployment-setup.md](../operations/deployment-setup.md#appsloot-bot-adr-0053) for the one-time setup this depends on, including the real chicken-and-egg step (`LOOT_BOT_PUBLIC_BASE_URL` isn't known until after the first deploy creates the service), and [deployment topology](diagrams/deployment.md#appsloot-bot) for this as a diagram.
 
@@ -74,7 +74,7 @@ See [docs/operations/deployment-setup.md](../operations/deployment-setup.md#apps
 
 `apps/account-hub`, `apps/inventory-web`, `apps/beings`, `apps/bench`, `apps/calendars`, `apps/sessions`, `apps/writing`, `apps/maps`, `apps/social` and `apps/legal` are plain static builds (`astro build` → `dist/`) — no container, no database, no GitHub Actions deploy step at all, per [ADR 0004](../adr/0004-static-astro-frontend.md) and [ADR 0071's addendum](../adr/0071-account-hub-stack-auth-deploy.md#addendum-2026-09-19-cloudflare-pages-git-integration-not-wrangler-action-token-upload). Each has its own Cloudflare Pages project wired to **Cloudflare's own Git integration**, which builds and redeploys directly on every push to `main` that touches the app or one of its watched packages — `ci.yml`'s auto-discovered matrix still covers `mise run lint`/`test` (and, for some, an end-to-end suite) on every PR, but nothing in `.github/workflows/` triggers or gates the Cloudflare deploy itself. `apps/brand`, the static shared-brand preview, uses the same mechanism without a build step; other apps bundle its assets through `packages/brand` ([ADR 0098](../adr/0098-branding-css-app-and-package.md)).
 
-Every one of them except `apps/legal` and `apps/brand` (below) needs three things outside the repository: a Pages project, a public Authgear client (PKCE, callback addresses with a trailing slash), and its origin in the API's `CORS_ALLOWED_ORIGINS`. Every app below is deployed at `https://lorenzo-<app>.pages.dev`; each setup document records the procedure:
+Every one of them except `apps/legal` and `apps/brand` (below) needs three things outside the repository: a Pages project, a public Authgear client (PKCE, callback addresses with a trailing slash), and its origin in the API's `CORS_ALLOWED_ORIGINS`. An app that is deployed is at `https://lorenzo-<app>.pages.dev`, as the table says; each setup document records the procedure:
 
 | App | Pages project | Status and setup |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ Every one of them except `apps/legal` and `apps/brand` (below) needs three thing
 | `apps/maps` | `lorenzo-maps` | Deployed. [maps-setup.md](../operations/maps-setup.md) |
 | `apps/social` | `lorenzo-social` | Deployed. [social-setup.md](../operations/social-setup.md) |
 | `apps/legal` | `lorenzo-legal` | Not deployed until the operator sets `LEGAL_PROFILE`: the build fails without it, and it has no Authgear client and no CORS entry. [legal-pages.md](../operations/legal-pages.md) |
-| `apps/brand` | `lorenzo-brand` | [deployment-setup.md](../operations/deployment-setup.md#cloudflare-pages-appsbrand) |
+| `apps/brand` | `lorenzo-brand` | No build step, no Authgear client. [deployment-setup.md](../operations/deployment-setup.md#cloudflare-pages-appsbrand) |
 
 The apps' addresses, and the links between them, come from the API's registry of app links, `GET /app-links` ([ADR 0273](../adr/0273-app-links-registry.md)): an address set through `ACCOUNT_HUB_URL`, `INVENTORY_WEB_URL`, `BEINGS_URL`, `BENCH_URL`, `CALENDARS_URL`, `SESSIONS_URL`, `WRITING_URL`, `MAPS_URL` or `SOCIAL_URL` (all nine, passed to the API by `deploy-api.yml`) wins, otherwise the official `https://lorenzo-<app>.pages.dev` is used. The topology is in the [static apps diagram](diagrams/deployment.md#static-apps-on-cloudflare-pages).
 

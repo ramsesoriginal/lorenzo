@@ -4,7 +4,7 @@ Status: accepted, built as slice W3a of [ADR 0494](0494-writing-moves-into-the-w
 
 ## Context
 
-[WR12](../design/web/writing/README.md#wr12-three-habits-proposed) asks for writing that looks like a document: paragraphs shown formatted, the one being written as its source, Enter for a new paragraph. The decision of 2026-11-18 was no editor engine and no new dependency, in our own code, as a package other apps can use where it fits.
+[WR12](../design/web/writing/README.md#wr12-three-habits) asks for writing that looks like a document: paragraphs shown formatted, the one being written as its source, Enter for a new paragraph. The decision of 2026-11-18 was no editor engine and no new dependency, in our own code, as a package other apps can use where it fits.
 
 ## Decision
 

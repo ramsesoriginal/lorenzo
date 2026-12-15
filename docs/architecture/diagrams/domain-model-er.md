@@ -2,7 +2,7 @@
 
 The stored API tables, drawn from the SQLAlchemy models in [`models/`](../../../apps/api/src/lorenzo_api/models) and the table list in [`copyable_tables.py`](../../../apps/api/src/lorenzo_api/copyable_tables.py). Every stored table appears in exactly one group below, with its columns and its foreign keys; a table added to the models belongs here too. The diagrams are grouped to keep the entry/component core, stat vocabulary, computed stats, game systems and templates, features and grants, information, calendars, Events and Facts, Sessions and Scenes, Writing, Locations and Maps, Clocks, Relationships and Social Webs, accounts and repository machinery readable. A table referenced from another group appears there by name only; its columns are defined in its own group.
 
-Columns show primary and foreign keys and nullable values. Routine `created_at`/`updated_at` and `created_by`/`updated_by` columns and their attribution edges are omitted, as are the `actor_id` and `author_id` attribution columns of history and note rows (`entity_stat_change`, the `manuscript_*` recovery tables, `writing_review_note`); timestamps and attribution differ by table, so consult the model and [ADR 0029](../../adr/0029-attribution-created-by-updated-by.md) for their exact shape. Views (`v_item`, `v_item_instance`, `v_character`, `v_effective_stat`) are reads over these tables, not stored tables.
+Columns show primary and foreign keys and nullable values. Routine `created_at`/`updated_at` and `created_by`/`updated_by` columns and their attribution edges are omitted, as are the `actor_id` and `author_id` attribution columns of history and note rows (`entity_stat_change`, the `manuscript_*` recovery tables, `writing_comment`); timestamps and attribution differ by table, so consult the model and [ADR 0029](../../adr/0029-attribution-created-by-updated-by.md) for their exact shape. Views (`v_item`, `v_item_instance`, `v_character`, `v_effective_stat`) are reads over these tables, not stored tables.
 
 Relationship lines are foreign-key references: dotted lines do not claim a cascade or ownership rule. A same-tenant composite foreign key is drawn once by its non-tenant columns (`entity_id, stat_definition_id` for the formula tables); every tenant table still carries `tenant_id` and enforced RLS. Unique constraints, checks, trigger rules and delete actions are defined in the migrations and the [ADR index](../../adr/README.md), not reproduced here.
 
@@ -594,12 +594,14 @@ erDiagram
     APP_USER ||..o{ PERSONAL_ACCESS_TOKEN : "user_id"
     CAMPAIGN ||..o{ PLAYER : "campaign_id"
     APP_USER ||..o{ PLAYER : "user_id"
+    APP_USER ||..o{ SAVED_VIEW : "user_id"
     REPOSITORY_RELEASE |o..o{ TENANT : "current_release_id"
     STAT_GROUP |o..o{ TENANT : "being_stat_group_id"
     STAT_GROUP |o..o{ TENANT : "weapon_stat_group_id"
     STAT_DEFINITION |o..o{ TENANT : "relationship_directed_stat_id"
     STAT_DEFINITION |o..o{ TENANT : "relationship_reads_as_stat_id"
     STAT_DEFINITION |o..o{ TENANT : "relationship_reads_as_back_stat_id"
+    STAT_DEFINITION |o..o{ TENANT : "relationship_membership_stat_id"
     APP_USER |o..o{ TENANT : "delisted_by"
     CAMPAIGN ||..o{ TENANT_ADMIN_CAMPAIGN_OPT_OUT : "campaign_id"
     APP_USER ||..o{ TENANT_ADMIN_CAMPAIGN_OPT_OUT : "user_id"
@@ -736,6 +738,15 @@ erDiagram
         bytes data
         string file_type
     }
+    SAVED_VIEW {
+        uuid id PK
+        uuid tenant_id FK
+        uuid user_id FK
+        string app
+        string list
+        string name
+        json query
+    }
     TENANT {
         uuid id PK
         string name
@@ -761,6 +772,7 @@ erDiagram
         uuid relationship_directed_stat_id FK "nullable"
         uuid relationship_reads_as_stat_id FK "nullable"
         uuid relationship_reads_as_back_stat_id FK "nullable"
+        uuid relationship_membership_stat_id FK "nullable"
     }
     TENANT_ADMIN_CAMPAIGN_OPT_OUT {
         uuid tenant_id PK,FK
@@ -1205,8 +1217,10 @@ erDiagram
     PAYLOAD ||..o{ MANUSCRIPT_SPLIT : "second_payload_id"
     EDITION ||..o{ WRITING_REVIEW_GRANT : "edition_id"
     APP_USER ||..o{ WRITING_REVIEW_GRANT : "user_id"
-    EDITION ||..o{ WRITING_REVIEW_NOTE : "edition_id"
-    ENTITY ||..o{ WRITING_REVIEW_NOTE : "entry_id"
+    ENTITY ||..o{ WRITING_COMMENT : "entry_id"
+    WRITING_COMMENT |o..o{ WRITING_COMMENT : "parent_id"
+    PAYLOAD |o..o{ WRITING_COMMENT : "payload_id"
+    APP_USER |o..o{ WRITING_COMMENT : "resolved_by"
     ENTITY ||..o{ CARRIER : "entity_id"
     CARRIER ||..o{ CARRIER_COVERAGE : "carrier_id"
     ENTITY |o..o{ CARRIER_COVERAGE : "target_entity_id"
@@ -1226,6 +1240,16 @@ erDiagram
     ENTITY ||..o{ MANUSCRIPT_SCENE_EXTRACTION : "source_id"
     ENTITY ||..o{ MANUSCRIPT_SCENE_EXTRACTION : "scene_id"
     ENTITY ||..o{ MANUSCRIPT_SCENE_EXTRACTION : "telling_id"
+    CHAPTER ||..o{ MANUSCRIPT_ALTERNATIVES : "entity_id"
+    MANUSCRIPT_PLACEMENT ||..o{ MANUSCRIPT_ALTERNATIVES : "chosen_entity_id, entity_id"
+    ENTITY ||..o{ MANUSCRIPT_ALTERNATIVES_KEEP : "entry_id"
+    ENTITY ||..o{ MANUSCRIPT_BYLINE : "entity_id"
+    ENTITY |o..o{ MANUSCRIPT_BYLINE : "named_entity_id"
+    ENTITY ||..o{ MANUSCRIPT_LOOK : "entity_id"
+    INFORMATION ||..o{ MANUSCRIPT_PASSAGE : "information_id"
+    PAYLOAD |o..o{ MANUSCRIPT_PASSAGE : "before_payload_id"
+    ENTITY ||..o{ MANUSCRIPT_PASSAGE_CHANGE : "entry_id"
+    ENTITY ||..o{ MANUSCRIPT_SLOT : "entity_id"
     BOOK {
         uuid entity_id PK,FK
         uuid tenant_id FK
@@ -1251,6 +1275,27 @@ erDiagram
         uuid entity_id PK,FK
         uuid tenant_id FK
         uuid book_entity_id FK
+        int issue_number "nullable"
+    }
+    MANUSCRIPT_ALTERNATIVES {
+        uuid entity_id PK,FK
+        uuid tenant_id FK
+        uuid chosen_entity_id FK
+    }
+    MANUSCRIPT_ALTERNATIVES_KEEP {
+        uuid id PK
+        uuid tenant_id FK
+        uuid entry_id FK
+        string request_hash
+        json checkpoint
+    }
+    MANUSCRIPT_BYLINE {
+        uuid id PK
+        uuid tenant_id FK
+        uuid entity_id FK
+        int position
+        uuid named_entity_id FK "nullable"
+        string name "nullable"
     }
     MANUSCRIPT_CONTENTS {
         uuid entity_id PK,FK
@@ -1281,6 +1326,11 @@ erDiagram
         string request_hash
         json checkpoint
     }
+    MANUSCRIPT_LOOK {
+        uuid entity_id PK,FK
+        uuid tenant_id FK
+        string look
+    }
     MANUSCRIPT_MOVE {
         uuid id PK
         uuid tenant_id FK
@@ -1293,6 +1343,21 @@ erDiagram
         uuid entity_id PK,FK
         uuid tenant_id FK
         json settings
+    }
+    MANUSCRIPT_PASSAGE {
+        uuid information_id PK,FK
+        uuid tenant_id FK
+        uuid before_payload_id FK "nullable"
+        int position
+    }
+    MANUSCRIPT_PASSAGE_CHANGE {
+        uuid id PK
+        uuid tenant_id FK
+        uuid entry_id FK
+        uuid passage_id
+        string kind
+        string request_hash
+        json record
     }
     MANUSCRIPT_PLACEMENT {
         uuid child_entity_id PK,FK
@@ -1330,6 +1395,11 @@ erDiagram
         string request_hash
         json checkpoint
     }
+    MANUSCRIPT_SLOT {
+        uuid entity_id PK,FK
+        uuid tenant_id FK
+        string slot
+    }
     MANUSCRIPT_SPLIT {
         uuid id PK
         uuid tenant_id FK
@@ -1337,6 +1407,8 @@ erDiagram
         uuid first_payload_id FK
         uuid second_payload_id FK
         string request_hash
+        string first_digest "nullable"
+        string second_digest "nullable"
     }
     SCENE_TELLING {
         uuid entity_id PK,FK
@@ -1344,23 +1416,28 @@ erDiagram
         uuid scene_entity_id FK
         uuid viewpoint_entity_id FK "nullable"
         boolean uses_scene_manuscript
+        boolean shows_title
     }
     WRITING_BIOGRAPHY {
         uuid entity_id PK,FK
         uuid tenant_id FK
     }
+    WRITING_COMMENT {
+        uuid id PK
+        uuid tenant_id FK
+        uuid entry_id FK
+        uuid parent_id FK "nullable"
+        uuid payload_id FK "nullable"
+        string quote "nullable"
+        string content
+        int version
+        datetime resolved_at "nullable"
+        uuid resolved_by FK "nullable"
+    }
     WRITING_REVIEW_GRANT {
         uuid edition_id PK,FK
         uuid user_id PK,FK
         uuid tenant_id FK
-    }
-    WRITING_REVIEW_NOTE {
-        uuid id PK
-        uuid tenant_id FK
-        uuid edition_id FK
-        uuid entry_id FK
-        string content
-        int version
     }
 ```
 
@@ -1564,11 +1641,12 @@ erDiagram
 - **Calendars:** a calendar's `definition` is a validated document (ADR 0308). A `calendar_period` row exists only once something is authored against it; browsing a year creates none, and `entry_calendar_period` is the date association of an entry (ADR 0309). An observance stores a rule, never its occurrences (ADR 0310). `calendar_import` is local provenance and retry receipts for a CLI import, not content (ADR 0311).
 - **Events and Facts:** `event_relationship` stores explicit `order` and `causes` assertions between Events with a per-assertion `is_shared`; the order a reader sees is derived from them (ADR 0312, 0315). `event_participant` records who took part and nothing more: `event_learning` is a separate, optional record of what a participant learned (ADR 0313, 0314), and `lived_before` is a being's own lived order, anchored to two of its participations (ADR 0319). `entity_audience` and `entity_knowledge` hold the explicit outer audience of an entry such as an Event or Fact (ADR 0305, 0316). `event_group_creation` is a retry receipt for creating a group from an Event's participants.
 - **Sessions and Scenes:** a Session belongs to one campaign; its GMs, players and the characters players bring are explicit rows. A Scene is reusable and carries its own references (`scene_fact`, `scene_event`, `scene_being`); a `scene_appearance` places one in a Session, with its own preparation `position`, optional played position and sharing flag (ADR 0317, 0318). References and presentations record no learning, participation or lived order. Repository copies and releases carry the reusable rows (calendars, periods, observances, Events, Facts, Scenes and their references, lived-before assertions); the operational rows (`story_session`, `session_*`, `scene_appearance`, `event_presentation`, `calendar_import`, `event_group_creation`, `release_fanout`) are local and never copied (`copyable_tables.py`).
-- **Writing:** `book`, `edition`, `chapter` and `scene_telling` are entry kinds; `manuscript_placement` orders chapters and tellings under a parent in a graph of its own, separate from containment and prototypes, with `before_payload_id` interleaving a placement among the parent's text and picture payloads (ADR 0327, 0341, 0342). `manuscript_revision`, `manuscript_move`, `manuscript_extraction`, `manuscript_scene_extraction`, `manuscript_join`, `manuscript_split` and `manuscript_repository_update` are private recovery history and retry receipts, never repository content (ADR 0378, 0438). Review grants and notes are operational: a grant names one user for one Edition and creates no membership (ADR 0328, 0343 to 0347).
+- **Writing:** `book`, `edition`, `chapter` and `scene_telling` are entry kinds; `manuscript_placement` orders chapters and tellings under a parent in a graph of its own, separate from containment and prototypes, with `before_payload_id` interleaving a placement among the parent's text and picture payloads (ADR 0327, 0341, 0342). `manuscript_revision`, `manuscript_move`, `manuscript_extraction`, `manuscript_scene_extraction`, `manuscript_join`, `manuscript_split`, `manuscript_passage_change`, `manuscript_alternatives_keep` and `manuscript_repository_update` are private recovery history and retry receipts, never repository content (ADR 0378, 0438, 0543, 0566). Review grants and comments are operational: a grant names one user for one Edition and creates no membership (ADR 0328, 0343 to 0347); a `writing_comment` is one message of a thread on a part, or a reply to it (`parent_id`), on one of its blocks (`payload_id`, cleared when the block goes) and on the words selected (`quote`), and is never copied, released or exported (ADR 0567). An Edition may carry an `issue_number` (ADR 0545). `manuscript_look` and `manuscript_slot` hold the look of an Edition, or of a Chapter or Scene that stands alone, and a newspaper piece's slot on the page, a row only where it is not Plain or Column (ADR 0544, 0553); `manuscript_byline` lists who wrote a part in the world, each an entry or a typed name (ADR 0564); `manuscript_passage` places a restricted passage, an Information with an audience of its own, in its entry's outline (ADR 0546); `manuscript_alternatives` makes a Chapter a slot of rival Scene tellings with one chosen (ADR 0566). These five are content that copies and releases carry.
 - **Carriers, joins, numbering and goals:** `carrier` is an entry kind and `carrier_coverage` is its ordered list of references, each to one whole entry (`target_entity_id`) or one manuscript payload (`target_payload_id`), never both; `before_payload_id` interleaves a reference among the Carrier's own text, and coverage grants no access and cannot form a cycle, since a Carrier is not a target (ADR 0379). `manuscript_redirect` is left by joining a Chapter into another: it names the destination and the first moved element (`payload_id` or `child_id`, not both); deleting either clears that column and keeps the marker, so the joined source stays joined (ADR 0348, 0374). `manuscript_numbering` and `manuscript_contents` hold the numbering policy and the structural contents settings of an Edition or Chapter as validated JSON, presentation only (ADR 0380, 0381). `manuscript_goal` is one personal word target per library, account, entry and scope (`direct` or `assembled`); it is operational and never copied or released (ADR 0383). The other five tables here are content that copies and releases carry, with remapped identifiers.
 - **Locations, Maps, connections and frames:** `location_part` is a single-parent tree of its own and `entity_location` says an entry is at a Location now; neither is containment and neither feeds a GM's reach (ADR 0330, 0333). A `map_placement` is where an entry is drawn, never where it is; `map_layer` points at an Information of the Map and shows its first picture, at most eight per Map (ADR 0336, 0361). A `connection` is an entry with two ends and no other kind; deleting an end removes the marker and leaves the entry (ADR 0363). `frame` is a designation on an entry, not a kind, and `entity_frame` puts an entry on at most one frame per axis; the axis is part of the key and the axes are a closed list in code (ADR 0369).
 - **Clocks:** a Clock is an entry that is ticking or timeless, and readings, reckonings and relationships may reference only ticking ones (the `ticking` column is part of their keys). A relationship is stored once per unordered pair (`clock_entity_id` sorts before `reference_clock_entity_id`). Rows start private (`is_shared`), derived readings are never stored, and none of these tables says anything about Event order (ADR 0320, 0321).
-- **Relationships:** a `relationship` is an entry with two ends of any kind and no other kind; `one_way` is null for a tie both ways and true from `end_a` to `end_b`, the ends differ, and an end is never itself a relationship. Deleting an end removes the marker and leaves the entry (ADR 0399). Its type is a prototype and a standing is a stat on the entry, so neither has a table; the three `relationship_*_stat_id` columns of `tenant` say which stat definitions mark a type as directed and give the verb from each end (ADR 0400). A standing's scale is the optional `min_value` and `max_value` of its stat definition, checked on write and never applied to a computed value (ADR 0403). `starts_at` and `ends_at` name Events that bound the tie in time and set no order; deleting an Event clears only that column (ADR 0405). A relationship to a group says a role or standing, never membership, which stays `group_member`; no relationship feeds access, knowledge or reach (ADR 0401). `relationship_through` is an authored, ordered, acyclic chain of the relationships another one is stated to hold through; nothing derives anything from it (ADR 0402).
+- **Relationships:** a `relationship` is an entry with two ends of any kind and no other kind; `one_way` is null for a tie both ways and true from `end_a` to `end_b`, the ends differ, and an end is never itself a relationship. Deleting an end removes the marker and leaves the entry (ADR 0399). Its type is a prototype and a standing is a stat on the entry, so neither has a table; the four `relationship_*_stat_id` columns of `tenant` say which stat definitions mark a type as directed, give the verb from each end, and mark it as meaning membership (ADR 0400, 0533). A standing's scale is the optional `min_value` and `max_value` of its stat definition, checked on write and never applied to a computed value (ADR 0403). `starts_at` and `ends_at` name Events that bound the tie in time and set no order; deleting an Event clears only that column (ADR 0405). A relationship to a group says a role or standing, never membership, which stays `group_member`; no relationship feeds access, knowledge or reach (ADR 0401). `relationship_through` is an authored, ordered, acyclic chain of the relationships another one is stated to hold through; nothing derives anything from it (ADR 0402).
 - **Social Webs:** a `social_web` is an entry that shows exactly the entries with a `social_web_entry` row, drawn at `x` and `y` when placed by hand (both set or both null). Its edges are the visible relationships between members, limited to the `social_web_type` entries when it has any. `layout` names an engine from a closed list in code, and `standing_stat_id` and `as_of_event` save the matrix's standing and date lens, cleared when their target is deleted. A web says what it shows, not what is true, and gives access to nothing (ADR 0406, 0407). These tables and `relationship` and `relationship_through` are content that copies and releases carry.
 - **Credentials:** personal tokens and device authorizations belong to a user, not a tenant; only hashes of credentials are stored (ADR 0268).
 - **Activity:** logs and change-feed records keep identifiers of deleted objects without foreign keys to those objects. A notification can later be marked read; its `read_at` changes even though its authored message stays fixed (ADR 0058, 0099).
+- **Saved views:** a `saved_view` is one person's named setting of a list (`app`, `list`, `query`) in one library; only its owner reads it, and it is never copied or released (ADR 0532).
