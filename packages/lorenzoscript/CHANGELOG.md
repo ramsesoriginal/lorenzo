@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.1.0](https://github.com/ramsesoriginal/lorenzo/compare/lorenzoscript-v1.0.0...lorenzoscript-v1.1.0) (2026-12-15)
+
+
+### Features
+
+* **lorenzoscript:** cross-references to a part by its id (ADR 0568, X1) ([4e1c936](https://github.com/ramsesoriginal/lorenzo/commit/4e1c9360d2c460a28e7089218d8fe47290f8df06))
+* **writing:** cross-references to a part, written, drawn and exported (ADR 0568, X2) ([0932772](https://github.com/ramsesoriginal/lorenzo/commit/093277262eec7e81c988c07af10e48f8732eece7))
+* **writing:** Reading as, in Read's head (ADR 0569, R2) ([3b800f0](https://github.com/ramsesoriginal/lorenzo/commit/3b800f047d16287df237051c255514289f156b69))
+
 ## 1.0.0 (2026-10-29)
 
 

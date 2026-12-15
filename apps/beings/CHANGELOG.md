@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.1.0](https://github.com/ramsesoriginal/lorenzo/compare/beings-v1.0.0...beings-v1.1.0) (2026-12-15)
+
+
+### Features
+
+* **beings:** a player sets their character's confidence where they read a note (ADR 0548) ([f78c6e3](https://github.com/ramsesoriginal/lorenzo/commit/f78c6e30aad014b4c67b30001bcf1029ad277a5f))
+* **beings:** verdicts and retellings in the Kind and certainty section ([a74fa37](https://github.com/ramsesoriginal/lorenzo/commit/a74fa376e6f1ac757a633e446a676730ec939b90))
+* **entity-parts:** create and update carry a note's kind in the same request ([776c799](https://github.com/ramsesoriginal/lorenzo/commit/776c7997f52bdc9a324047834977ffb26b31a659))
+* **social:** verdicts and retellings in the Kind and certainty section ([3d3ee3c](https://github.com/ramsesoriginal/lorenzo/commit/3d3ee3cca5ed4f4b2791ce77f6b15cad64b556f9))
+
 ## 1.0.0 (2026-10-29)
 
 

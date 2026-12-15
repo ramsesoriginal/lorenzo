@@ -1,5 +1,39 @@
 # Changelog
 
+## [2.0.0](https://github.com/ramsesoriginal/lorenzo/compare/api-client-v1.0.0...api-client-v2.0.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* **api:** the review read no longer has `notes`, and PUT /writing/reviews/{edition_id}/notes/{note_id} is gone: notes are read and written through the comment routes. Writing's review page uses them.
+
+### Features
+
+* **api,writing:** alternatives in export, import, restructuring and Keep only this one (ADR 0566 A2) ([d44b2d0](https://github.com/ramsesoriginal/lorenzo/commit/d44b2d0f48cacb4d30c4831139ec4aa527a8cd3e))
+* **api,writing:** alternatives in Writing: counter, switching, Use this one, Add an alternative (ADR 0566 A3) ([e0bdd9a](https://github.com/ramsesoriginal/lorenzo/commit/e0bdd9ae85f26d666708e54b2944e21db81e1c5c))
+* **api:** a look kept on each Edition (ADR 0553 L1) ([bd69719](https://github.com/ramsesoriginal/lorenzo/commit/bd697196e459c809078a12581ef5e3e30a0654a5))
+* **api:** a part says who wrote it (ADR 0564 B1) ([cb3d3c1](https://github.com/ramsesoriginal/lorenzo/commit/cb3d3c10fc81a4e6ebca366e82febbe3ae185768)), refs [#1587](https://github.com/ramsesoriginal/lorenzo/issues/1587)
+* **api:** a slot holds alternative tellings and one is used (ADR 0566 A1) ([2fe761d](https://github.com/ramsesoriginal/lorenzo/commit/2fe761d279a2971372a9364f80986d6791c31e25))
+* **api:** a Writing archive read back in, as a new work or a new Edition (ADR 0565, I1) ([b261f2f](https://github.com/ramsesoriginal/lorenzo/commit/b261f2f7b23d11b40b8e48f0b3fb089be12b7196))
+* **api:** an Edition's own number and in-world date (ADR 0545 D1) ([1235e0d](https://github.com/ramsesoriginal/lorenzo/commit/1235e0dac416617e293963dffb2d0c157db808de)), refs [#1602](https://github.com/ramsesoriginal/lorenzo/issues/1602)
+* **api:** an entry read says the way up to its work ([a278adf](https://github.com/ramsesoriginal/lorenzo/commit/a278adffe6e5628eac5a3b6ebce082839384e2a3))
+* **api:** comments on a passage, in threads (ADR 0567, C1) ([13f7dd3](https://github.com/ramsesoriginal/lorenzo/commit/13f7dd34251542f660dcd401d7ed54e1c80ff5ef))
+* **api:** newspaper slots and the Newspaper look (ADR 0544 N1) ([1d54a4b](https://github.com/ramsesoriginal/lorenzo/commit/1d54a4bb3372fef35e17c148eae27c6b2abf6ea8)), refs [#1595](https://github.com/ramsesoriginal/lorenzo/issues/1595)
+* **api:** number and list a work's contents as one of its readers (ADR 0569, R2) ([40c62a8](https://github.com/ramsesoriginal/lorenzo/commit/40c62a88f2e6d46762ca80a22ed10b844a78eca6))
+* **api:** read a work as one of its readers (ADR 0569, R1) ([6f34518](https://github.com/ramsesoriginal/lorenzo/commit/6f34518fe9ee78fd9d3b504547618a5e436d4788))
+* **api:** repository updates carry restricted passages (ADR 0546) ([57147b4](https://github.com/ramsesoriginal/lorenzo/commit/57147b440849182cb1a7ec8ecdcc0f31aee294ff))
+* **api:** repository updates carry restricted passages (ADR 0546) ([67fa211](https://github.com/ramsesoriginal/lorenzo/commit/67fa211c0735e2a9f7a56540a7072878a0365711)), refs [#1513](https://github.com/ramsesoriginal/lorenzo/issues/1513)
+* **api:** the publish gate refuses only a kind no content table owns (ADR 0558) ([a0d5685](https://github.com/ramsesoriginal/lorenzo/commit/a0d5685ad4bfaedcbf6b5e9c48dbe56e86ad16d0))
+* **sessions:** a Scene's page says where it is told in Writing ([6f90049](https://github.com/ramsesoriginal/lorenzo/commit/6f900494bf250b2e3a45960f01c950fbb7936963))
+* **social:** verdicts and retellings in the Kind and certainty section ([3d3ee3c](https://github.com/ramsesoriginal/lorenzo/commit/3d3ee3cca5ed4f4b2791ce77f6b15cad64b556f9))
+* **writing:** bylines in Word, Markdown and the ZIP manifest (ADR 0564 B3) ([bb0ca7f](https://github.com/ramsesoriginal/lorenzo/commit/bb0ca7f7ebaa9e686f04bf2ba193531da9487c6c)), refs [#1589](https://github.com/ramsesoriginal/lorenzo/issues/1589)
+* **writing:** named styles and looks in Word and Markdown, out and in ([b273144](https://github.com/ramsesoriginal/lorenzo/commit/b27314486370bb221b30cd2c795a32ccefedea8d))
+* **writing:** Reading as, in Read's head (ADR 0569, R2) ([3b800f0](https://github.com/ramsesoriginal/lorenzo/commit/3b800f047d16287df237051c255514289f156b69))
+* **writing:** remove an alternative, or keep only one (ADR 0566 A4) ([3da8a5e](https://github.com/ramsesoriginal/lorenzo/commit/3da8a5e76861167f3ed88576e4440d5358c713c9))
+* **writing:** the issue's dateline in Word, Markdown and print (ADR 0545 D3) ([0b329b5](https://github.com/ramsesoriginal/lorenzo/commit/0b329b5578025d034e22865278191eedd57f02f8))
+* **writing:** the review page comments on passages, in place of notes (ADR 0567, C3) ([53286c3](https://github.com/ramsesoriginal/lorenzo/commit/53286c3b65e8845e1df8a9593e816e1405bec44b))
+* **writing:** use a Scene again where it is wanted, with the text chosen (ADR 0552 N4) ([f5b2a7b](https://github.com/ramsesoriginal/lorenzo/commit/f5b2a7b4838974bd457779aac36c799efaf3589b))
+
 ## 1.0.0 (2026-10-29)
 
 
