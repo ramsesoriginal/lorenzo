@@ -1,6 +1,6 @@
 # 0578 - A bulk write of entries with their notes
 
-Status: accepted (2026-12-15), decided with the maintainer, not built. Slices A2 and W12 of [RFC 0060](../rfcs/0060-a-world-from-files.md). Builds on [ADR 0217](0217-entity-kinds-the-routes-the-updates-and-the-publish-check.md), [ADR 0222](0222-ids-made-by-the-client.md) and [RFC 0059](../rfcs/0059-any-kind-on-any-entry.md).
+Status: accepted (2026-12-15), decided with the maintainer. The route is built (A2, 2026-12-16), the CLI's use of it (W12) is not. Slices A2 and W12 of [RFC 0060](../rfcs/0060-a-world-from-files.md). Builds on [ADR 0217](0217-entity-kinds-the-routes-the-updates-and-the-publish-check.md), [ADR 0222](0222-ids-made-by-the-client.md) and [RFC 0059](../rfcs/0059-any-kind-on-any-entry.md).
 
 ## Context
 
@@ -33,4 +33,16 @@ Changing or deleting in bulk: after a first apply, changes are few, and each nee
 - A first apply sends entries and notes in a few dozen requests, not more than a thousand.
 - A failure costs one batch, not one row, so the CLI's plan must catch what it can before sending.
 - The library's export revision moves once for each batch.
-- A large batch holds its transaction longer than a single write. The limits above are a proposal, to be confirmed by measurement in A2.
+- A large batch holds its transaction longer than a single write. The limits above are confirmed by measurement (below).
+
+## As built (slice A2)
+
+- **Two more limits**: over all of its entries a request holds up to 5,000 values and 5,000 knowers. A body over a limit, or with an id, a stat or a knower given twice, is the usual validation problem, with nothing read.
+- **Measured** on a local API and database: 50 entries with a slug, a parent, two values and a note took 8.2 s by the single routes and 0.11 s in one request. 200 entries with 1,000 notes of 1 KB took 0.6 s, and with 4 MB of text 1.1 s, most of it reading the references in the text. The same request again took 0.05 s.
+- **A value brings the stat's group to the entry**, as `acquire_group` does on the single route.
+- **The refusal** is a 422 whatever the rows' own answers are. `refused` lists `index`, `id`, `field` (`slug`, `stats[2].value`, `information[0].knowers[1].entity_id`) and the single route's `type`, `title`, `status` and `detail`; `refused_count` counts them all. An entry gives its first fault, and each of its values and notes its own.
+- **Parents in a circle** are refused: that is an inheritance cycle. Two new entries may still know each other's notes.
+- **The version** is the entry's `updated_at`. The answer is 201, and 200 when there was nothing to write.
+- **An entry that was there keeps its values too**: only a note that is missing is added, and the activity log gets that note's row.
+- **Who may call it**: an Owner or an Organizer who has opted out of no campaign, and in a repository an Author too.
+- **One rule moved into the shared check**: `POST /entities` now keeps the library's limits of connections and relationships, as their own routes do.

@@ -5786,6 +5786,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/entities/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Entities
+         * @description Makes up to 200 entries in one transaction, each with its link name, kinds, parents, own
+         *     values and notes. The entries may name one another in any order: as a parent, an end, a scene, a
+         *     book, a calendar or a knower.
+         *
+         *     It creates and never changes. An entry or a note whose id is there already is left as it is,
+         *     values included, and a note that is missing on such an entry is made; `200` says there was
+         *     nothing to make. One row at fault refuses them all, with `422` and every such row: its place in
+         *     the request, its field and the answer its own route gives.
+         *
+         *     `403` for a caller who may not write the whole library (an Owner or an Organizer without a
+         *     campaign they opted out of, and in a repository an Author too): use the routes for one entry.
+         */
+        post: operations["create_entities"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/entities": {
         parameters: {
             query?: never;
@@ -9153,6 +9183,126 @@ export interface components {
             /** Type */
             type: string;
         };
+        /**
+         * BatchEntry
+         * @description An entry as `POST /entities` takes it, with its own values and its notes.
+         */
+        BatchEntry: {
+            definition?: components["schemas"]["CalendarDefinition-Input"] | null;
+            /** Calendar Id */
+            calendar_id?: string | null;
+            /** Year */
+            year?: number | null;
+            /** Segment */
+            segment?: string | null;
+            /** Day */
+            day?: number | null;
+            /** Parent Period Id */
+            parent_period_id?: string | null;
+            rule?: components["schemas"]["RecurrenceRule"] | null;
+            /** Book Id */
+            book_id?: string | null;
+            /** Scene Id */
+            scene_id?: string | null;
+            /** Layout */
+            layout?: ("circle" | "radial" | "stress" | "forceatlas2" | "manual" | "layered") | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Slug */
+            slug?: string | null;
+            /**
+             * Kinds
+             * @default []
+             */
+            kinds: ("item" | "being" | "fact" | "event" | "location" | "map" | "connection" | "relationship" | "social_web" | "feature" | "clock" | "scene" | "book" | "carrier" | "chapter" | "calendar" | "calendar_period" | "observance" | "edition" | "scene_telling" | "scene_appearance")[];
+            /** System */
+            system?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Parents
+             * @default []
+             */
+            parents: string[];
+            /** End A */
+            end_a?: string | null;
+            /** End B */
+            end_b?: string | null;
+            /** One Way */
+            one_way?: boolean | null;
+            /** In Public Catalog */
+            in_public_catalog?: boolean | null;
+            /** Repeatable */
+            repeatable?: boolean | null;
+            /** Starts Inactive */
+            starts_inactive?: boolean | null;
+            /** Visibility */
+            visibility?: ("restricted" | "participants" | "library") | null;
+            /**
+             * Stats
+             * @default []
+             */
+            stats: components["schemas"]["BatchStat"][];
+            /**
+             * Information
+             * @default []
+             */
+            information: components["schemas"]["BatchInformation"][];
+        };
+        /**
+         * BatchInformation
+         * @description A note as `POST /entities/{id}/information` takes it, with its knowers.
+         */
+        BatchInformation: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /** Type */
+            type: string;
+            /**
+             * Is Public
+             * @default false
+             */
+            is_public: boolean;
+            /** Content */
+            content: string;
+            /**
+             * Locale
+             * @default en-US
+             */
+            locale: string;
+            /** Order */
+            order?: number | null;
+            /** Epistemic Kind */
+            epistemic_kind?: string | null;
+            /**
+             * Knowers
+             * @default []
+             */
+            knowers: components["schemas"]["BatchKnower"][];
+        };
+        /**
+         * BatchKnower
+         * @description Who knows a note: an entry of the library or of the same request.
+         */
+        BatchKnower: {
+            /**
+             * Entity Id
+             * Format: uuid
+             */
+            entity_id: string;
+            /** Confidence */
+            confidence?: number | null;
+        };
         /** BatchPut */
         BatchPut: {
             /**
@@ -9175,6 +9325,19 @@ export interface components {
              * @default 0
              */
             z: number;
+        };
+        /**
+         * BatchStat
+         * @description An own value. The entry also gets the group of the stat.
+         */
+        BatchStat: {
+            /**
+             * Stat Definition Id
+             * Format: uuid
+             */
+            stat_definition_id: string;
+            /** Value */
+            value: number | string | boolean | components["schemas"]["DiceIn"];
         };
         /**
          * BeingSessionOut
@@ -11987,6 +12150,88 @@ export interface components {
             alternatives: string[];
             /** Chosen Id */
             chosen_id?: string | null;
+        };
+        /**
+         * EntityBatchOut
+         * @description One row for each entry, in the order of the request.
+         */
+        EntityBatchOut: {
+            /** Entries */
+            entries: components["schemas"]["EntityBatchRow"][];
+        };
+        /**
+         * EntityBatchProblem
+         * @description Nothing was written. `refused` lists the rows at fault, and `refused_count` counts them all.
+         *     A body of the wrong shape gets the usual validation problem, with `errors`, and neither.
+         */
+        EntityBatchProblem: {
+            /** Type */
+            type: string;
+            /** Title */
+            title: string;
+            /** Status */
+            status: number;
+            /** Detail */
+            detail?: string | null;
+            /**
+             * Refused
+             * @default []
+             */
+            refused: components["schemas"]["EntityBatchRefusal"][];
+            /**
+             * Refused Count
+             * @default 0
+             */
+            refused_count: number;
+        };
+        /**
+         * EntityBatchRefusal
+         * @description One row at fault, with the answer the route for one row would give.
+         */
+        EntityBatchRefusal: {
+            /** Index */
+            index: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Field */
+            field: string;
+            /** Type */
+            type: string;
+            /** Title */
+            title: string;
+            /** Status */
+            status: number;
+            /** Detail */
+            detail: string | null;
+        };
+        /**
+         * EntityBatchRequest
+         * @description The entries may name one another, in any order.
+         */
+        EntityBatchRequest: {
+            /** Entries */
+            entries: components["schemas"]["BatchEntry"][];
+        };
+        /** EntityBatchRow */
+        EntityBatchRow: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "created" | "existing";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /**
          * EntityChangeOut
@@ -45568,6 +45813,84 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "client-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 400,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "server-error-type",
+                     *       "title": "User facing error message.",
+                     *       "status": 500,
+                     *       "detail": "Additional error context."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_entities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntityBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Everything was there: nothing was written. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityBatchOut"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityBatchOut"];
+                };
+            };
+            /** @description Rows are at fault: nothing was written. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["EntityBatchProblem"];
                 };
             };
             /** @description Client Error */

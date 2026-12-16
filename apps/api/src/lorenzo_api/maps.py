@@ -13,12 +13,12 @@ from lorenzo_api.exceptions import InvalidMapError
 from lorenzo_api.models import Entity, Map, MapPlacement
 
 
-async def require_map_room(session: AsyncSession, *, tenant_id: uuid.UUID) -> None:
-    """Refuses a Map beyond the library's limit."""
+async def require_map_room(session: AsyncSession, *, tenant_id: uuid.UUID, adding: int = 1) -> None:
+    """Refuses Maps beyond the library's limit: `adding` more than there are now."""
     count = await session.scalar(
         select(func.count()).select_from(Map).where(Map.tenant_id == tenant_id)
     )
-    if (count or 0) >= MAX_MAPS_PER_LIBRARY:
+    if (count or 0) + adding > MAX_MAPS_PER_LIBRARY:
         raise InvalidMapError(detail=f"A library holds at most {MAX_MAPS_PER_LIBRARY} Maps")
 
 

@@ -23,6 +23,8 @@ __all__ = [
     "InvalidEpistemicFilterError",
     "EpistemicLinkInUseError",
     "InformationLinkNotFoundError",
+    "EntityBatchForbiddenError",
+    "EntityBatchRefusedError",
     "VerdictExistsError",
     "VerdictForbiddenError",
     "VerdictVisibilityWideningError",
@@ -884,6 +886,20 @@ class CharacterManagementForbiddenError(ForbiddenProblem):
     """
 
     title = "Not authorized to manage this character"
+
+
+class EntityBatchForbiddenError(ForbiddenProblem):
+    """POST /entities/batch by someone who may not write the whole library (ADR 0578): standing
+    that depends on each entry is what the routes for one entry check."""
+
+    title = "Bulk writing needs the whole library"
+
+
+class EntityBatchRefusedError(UnprocessableProblem):
+    """POST /entities/batch with rows at fault: `refused` lists them, each with the answer its own
+    route gives, and nothing was written (ADR 0578)."""
+
+    title = "Rows of the request were refused"
 
 
 class InformationAlreadyExistsError(ConflictProblem):

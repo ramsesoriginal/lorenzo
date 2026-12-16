@@ -48,6 +48,8 @@ AUTHORING = {
     ("DELETE", T + "/items/{entity_id}"),
     ("PATCH", T + "/items/{entity_id}"),
     ("PUT", T + "/items/{entity_id}/prototypes"),
+    # In a repository; elsewhere the route itself refuses an Author (test_entity_batch.py).
+    ("POST", T + "/entities/batch"),
     ("DELETE", T + "/entities/{entity_id}"),
     ("GET", T + "/entities/{entity_id}/libraries"),
     ("PUT", T + "/entities/{entity_id}/kinds/{kind}"),

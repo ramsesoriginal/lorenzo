@@ -18,7 +18,10 @@ the way `notification` needed one).
 """
 
 import uuid
+from collections.abc import Sequence
+from typing import Any
 
+from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorenzo_api.models import AuditLog
@@ -43,4 +46,19 @@ async def record_activity(
             target_id=target_id,
             detail=detail,
         )
+    )
+
+
+async def record_activities(
+    session: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    actor_id: uuid.UUID | None,
+    activities: Sequence[dict[str, Any]],
+) -> None:
+    """`record_activity` for many rows of one actor, as one set (ADR 0578). Each gives its
+    `action`, `target_type`, `target_id` and `detail`."""
+    await session.execute(
+        insert(AuditLog),
+        [{**activity, "tenant_id": tenant_id, "actor_id": actor_id} for activity in activities],
     )

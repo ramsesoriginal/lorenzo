@@ -8,8 +8,12 @@ from lorenzo_api.exceptions import ManuscriptMoveConflictError
 from lorenzo_api.models import ManuscriptRedirect
 
 
+def joined_chapter() -> ManuscriptMoveConflictError:
+    return ManuscriptMoveConflictError(
+        detail="This Chapter was joined. Open its destination to edit the manuscript."
+    )
+
+
 async def require_unjoined(session: AsyncSession, entity_id: uuid.UUID) -> None:
     if await session.get(ManuscriptRedirect, entity_id):
-        raise ManuscriptMoveConflictError(
-            detail="This Chapter was joined. Open its destination to edit the manuscript."
-        )
+        raise joined_chapter()
