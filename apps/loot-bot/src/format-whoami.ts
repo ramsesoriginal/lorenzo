@@ -52,7 +52,7 @@ export function formatWhoamiEmbed(profile: MyProfile): EmbedBuilder {
   }
 
   embed.addFields({
-    name: "Tenant role",
+    name: "Role in this library",
     value: profile.membershipRole
       ? (ROLE_LABELS[profile.membershipRole] ?? profile.membershipRole)
       : "Player (no library-wide admin role)",
