@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Collection
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
@@ -160,6 +161,25 @@ async def _validate_value(
     value: int | str | float | bool | DiceIn,
     stat_definition: StatDefinition,
 ) -> int | str | float | bool:
+    """`checked_value`, with the enum's value looked up."""
+    allowed: list[str] = []
+    if stat_definition.value_type is StatValueType.ENUM and isinstance(value, str):
+        allowed = list(
+            await session.scalars(
+                select(StatDefinitionEnumValue.value).where(
+                    StatDefinitionEnumValue.stat_definition_id == stat_definition.id,
+                    StatDefinitionEnumValue.value == value,
+                )
+            )
+        )
+    return checked_value(value, stat_definition, allowed)
+
+
+def checked_value(
+    value: int | str | float | bool | DiceIn,
+    stat_definition: StatDefinition,
+    allowed: Collection[str],
+) -> int | str | float | bool:
     """Real type-checking at the application level (ADR 0014's own gap:
     entity_stat's CHECK constraint only enforces "exactly one value_* column
     is set," not which one matches stat_definition.value_type). bool is
@@ -169,7 +189,7 @@ async def _validate_value(
     fractional/exponent part, matching this project's existing preference
     for real typed columns over a single untyped one every write has to be
     trusted against. An `enum` stat takes a string that must be one of its
-    allowed values (ADR 0103). A `dice` stat takes its notation or its parts (RFC 0056, ADR 0462),
+    `allowed` values (ADR 0103). A `dice` stat takes its notation or its parts (RFC 0056, ADR 0462),
     and what comes back is the value to store: for dice its canonical notation, whichever way it
     was written.
     """
@@ -192,13 +212,7 @@ async def _validate_value(
         actual = StatValueType.TEXT
     expected = stat_definition.value_type
     if expected is StatValueType.ENUM and actual is StatValueType.TEXT:
-        allowed = await session.scalar(
-            select(StatDefinitionEnumValue.id).where(
-                StatDefinitionEnumValue.stat_definition_id == stat_definition.id,
-                StatDefinitionEnumValue.value == value,
-            )
-        )
-        if allowed is None:
+        if value not in allowed:
             raise InvalidStatValueError(
                 detail=f"{value!r} is not an allowed value of stat {stat_definition.name!r}"
             )
@@ -257,7 +271,7 @@ def check_scale(value: int | str | float | bool, stat_definition: StatDefinition
         )
 
 
-def _apply_stat_value(
+def apply_stat_value(
     stat: EntityStat, *, value: int | str | float | bool, value_type: StatValueType
 ) -> None:
     """Sets exactly the value_* column stat_definition.value_type calls for
@@ -403,7 +417,7 @@ async def _write_own_value(
     # again do not, ADR 0216).
     changed = not previous.had_own_value or previous.value != value
     value_changed = changed
-    _apply_stat_value(stat, value=value, value_type=stat_definition.value_type)
+    apply_stat_value(stat, value=value, value_type=stat_definition.value_type)
     if acquire_group:
         link = await session.get(EntityStatGroup, (entity_id, stat_definition.stat_group_id))
         if link is None:

@@ -42,6 +42,7 @@ from lorenzo_api.routers.connections import router as connections_router
 from lorenzo_api.routers.discover import router as discover_router
 from lorenzo_api.routers.distance import router as distance_router
 from lorenzo_api.routers.entities import router as entities_router
+from lorenzo_api.routers.entity_batch import router as entity_batch_router
 from lorenzo_api.routers.entity_export import router as entity_export_router
 from lorenzo_api.routers.entity_stat_changes import router as entity_stat_changes_router
 from lorenzo_api.routers.entity_stats import router as entity_stats_router
@@ -249,6 +250,7 @@ def create_app() -> FastAPI:
     app.include_router(pictures_router)
     # Before entities_router: its /{entity_id} would take "export" (ADR 0262).
     app.include_router(entity_export_router)
+    app.include_router(entity_batch_router)
     app.include_router(entities_router)
     app.include_router(link_previews_router)
     app.include_router(entity_stats_router)

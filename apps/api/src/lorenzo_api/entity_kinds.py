@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from lorenzo_map import MapDocumentError, validate_system
@@ -25,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lorenzo_api.client_ids import insert_with_client_id
 from lorenzo_api.connections import require_connection_room
 from lorenzo_api.copyable_tables import content_kinds
-from lorenzo_api.entry_visibility import require_visible_entry
+from lorenzo_api.entry_names import InLibrary, Names, about
 from lorenzo_api.exceptions import (
     CalendarPeriodTakenError,
     EntityKindInUseError,
@@ -159,6 +160,169 @@ _AUDIENCE_KINDS = frozenset(
 )
 
 
+@dataclass(frozen=True)
+class NewEntry:
+    """An entry to make: what `POST /entities` takes, and the typed routes a part of."""
+
+    name: str
+    slug: str | None
+    kinds: Collection[Kind]
+    parents: Sequence[uuid.UUID]
+    in_public_catalog: bool = False
+    entity_id: uuid.UUID | None = None
+    system: dict[str, Any] | None = None
+    repeatable: bool = False
+    starts_inactive: bool = False
+    end_a: uuid.UUID | None = None
+    end_b: uuid.UUID | None = None
+    one_way: bool | None = None
+    structure: Mapping[str, Any] = field(default_factory=dict)
+    # Of a new Event or fact, which starts restricted.
+    visibility: Literal["restricted", "participants", "library"] | None = None
+
+
+# The field of the body a kind's refusal is about.
+_ABOUT_KIND = {
+    "connection": "end_a",
+    "relationship": "end_a",
+    "calendar": "definition",
+    "calendar_period": "calendar_id",
+    "observance": "rule",
+    "edition": "book_id",
+    "scene_telling": "scene_id",
+    "scene_appearance": "scene_id",
+    "social_web": "layout",
+}
+
+
+async def check_new_entry(names: Names, new: NewEntry) -> dict[str, dict[str, Any]]:
+    """Everything that can be wrong with a new entry, before anything is written, and the columns
+    of the kinds whose marker has some. A taken link name is a 409 and a parent that is not an
+    entry of the tenant a 422."""
+    if new.slug is not None and await names.slug_taken(new.slug):
+        with about("slug"):
+            raise EntitySlugConflictError(detail=f"Slug {new.slug!r} is already in use")
+    columns: dict[str, dict[str, Any]] = {}
+    for kind in ("connection", "relationship"):
+        if kind in new.kinds:
+            with about(_ABOUT_KIND[kind]):
+                await _check_ends(
+                    names,
+                    kind=kind,
+                    entity_id=new.entity_id,
+                    end_a=new.end_a,
+                    end_b=new.end_b,
+                )
+                await names.require_room(kind)
+            columns[kind] = {
+                "end_a": new.end_a,
+                "end_b": new.end_b,
+                "one_way": True if new.one_way else None,
+            }
+    for kind in _STRUCTURAL_MARKERS:
+        if kind in new.kinds:
+            with about(_ABOUT_KIND[kind]):
+                columns[kind] = await _structure_columns(
+                    names, kind=kind, entity_id=new.entity_id, data=new.structure
+                )
+    if "feature_instance" in new.kinds:
+        with about("kinds"):
+            raise InvalidKindRequestError(
+                detail="A feature instance is what a holder has: award it with "
+                "POST /entities/{holder}/features."
+            )
+    if "map" in new.kinds:
+        with about("system"):
+            if new.system is None:
+                raise InvalidKindRequestError(
+                    detail="A Map needs its system: use POST /maps or add the kind to an entry."
+                )
+            try:
+                columns["map"] = {"system": validate_system(new.system)}
+            except MapDocumentError as error:
+                raise InvalidKindRequestError(detail=error.reason) from None
+            await names.require_room("map")
+    if (wanted := set(new.parents)) and (missing := wanted - await names.existing(wanted)):
+        with about("parents"):
+            raise InvalidPrototypeError(
+                detail=f"Parent id(s) {sorted(str(i) for i in missing)} do not exist here"
+            )
+    if "item" in new.kinds:
+        columns["item"] = {"in_public_catalog": new.in_public_catalog}
+    if "feature" in new.kinds:
+        columns["feature"] = {
+            "repeatable": new.repeatable,
+            "starts_inactive": new.starts_inactive,
+        }
+    return columns
+
+
+# The marker rows of a new entry, in an order in which none names one that is not there yet.
+_MARKERS: dict[str, Any] = {
+    "item": Item,
+    "being": Being,
+    "feature": Feature,
+    "location": Location,
+    "map": Map,
+    **_FREE_MARKERS,
+    "connection": Connection,
+    "relationship": Relationship,
+    **_STRUCTURAL_MARKERS,
+}
+# The tables `entry_rows` writes, in the order they are written in.
+ENTRY_TABLES: tuple[Any, ...] = (
+    EntitySlug,
+    *_MARKERS.values(),
+    EntityAudience,
+    EntityPrototype,
+)
+
+
+def entry_rows(
+    new: NewEntry,
+    *,
+    tenant_id: uuid.UUID,
+    entity_id: uuid.UUID,
+    columns: Mapping[str, Mapping[str, Any]],
+) -> list[tuple[Any, dict[str, Any]]]:
+    """What a new entry is besides its own row: its link name, its markers, its audience and its
+    parents, each as the table and the values. `columns` is what `check_new_entry` gave."""
+    its = {"entity_id": entity_id, "tenant_id": tenant_id}
+    rows: list[tuple[Any, dict[str, Any]]] = []
+    if new.slug is not None:
+        rows.append((EntitySlug, {**its, "slug": new.slug}))
+    for kind, model in _MARKERS.items():
+        if kind in new.kinds:
+            rows.append((model, {**its, **columns.get(kind, {})}))
+    # A new fact or Event starts restricted (ADR 0305), and so does a new Location, Map, connection,
+    # relationship or structural kind alone until its audience is opened (ADR 0330, ADR 0363,
+    # ADR 0404, and each structural kind's own route); one of those beside another kind leaves that
+    # kind's own audience rules alone. One row, whichever of them asks for it.
+    kinds = set(new.kinds)
+    if {"fact", "event"} & kinds or kinds in (
+        {"location"},
+        {"map"},
+        {"connection"},
+        {"relationship"},
+        *({kind} for kind in _STRUCTURAL_MARKERS),
+    ):
+        rows.append(
+            (
+                EntityAudience,
+                {
+                    **its,
+                    "is_public": new.visibility == "library",
+                    "shared_with_participants": new.visibility == "participants",
+                },
+            )
+        )
+    rows += [
+        (EntityPrototype, {**its, "prototype_id": parent, "position": position})
+        for position, parent in enumerate(dict.fromkeys(new.parents))
+    ]
+    return rows
+
+
 async def create_entry(
     session: AsyncSession,
     *,
@@ -177,73 +341,27 @@ async def create_entry(
     end_b: uuid.UUID | None = None,
     one_way: bool | None = None,
     structure: Mapping[str, Any] | None = None,
+    visibility: Literal["restricted", "participants", "library"] | None = None,
 ) -> Entity:
     """The entry, its link name, its marker rows and its parent edges, flushed in the caller's
-    transaction. A taken link name is a 409 and a parent that is not an entry of the tenant a
-    422, before anything is written."""
-    if slug is not None:
-        taken = await session.scalar(
-            select(EntitySlug.entity_id).where(
-                EntitySlug.tenant_id == tenant_id, EntitySlug.slug == slug
-            )
-        )
-        if taken is not None:
-            raise EntitySlugConflictError(
-                detail=f"Slug {slug!r} is already in use in tenant {tenant_id}"
-            )
-    for kind in ("connection", "relationship"):
-        if kind in kinds:
-            await _check_ends(
-                session,
-                tenant_id=tenant_id,
-                user_id=user_id,
-                kind=kind,
-                entity_id=entity_id,
-                end_a=end_a,
-                end_b=end_b,
-            )
-    structural = {
-        kind: await _structure_columns(
-            session,
-            tenant_id=tenant_id,
-            user_id=user_id,
-            kind=kind,
-            entity_id=entity_id,
-            data=structure or {},
-        )
-        for kind in _STRUCTURAL_MARKERS
-        if kind in kinds
-    }
-    if "feature_instance" in kinds:
-        raise InvalidKindRequestError(
-            detail="A feature instance is what a holder has: award it with "
-            "POST /entities/{holder}/features."
-        )
-    stored_system: dict[str, Any] | None = None
-    if "map" in kinds:
-        if system is None:
-            raise InvalidKindRequestError(
-                detail="A Map needs its system: use POST /maps or add the kind to an entry."
-            )
-        try:
-            stored_system = validate_system(system)
-        except MapDocumentError as error:
-            raise InvalidKindRequestError(detail=error.reason) from None
-        await require_map_room(session, tenant_id=tenant_id)
-    wanted = set(parents)
-    if wanted:
-        found = set(
-            await session.scalars(
-                select(Entity.id).where(Entity.id.in_(wanted), Entity.tenant_id == tenant_id)
-            )
-        )
-        if missing := wanted - found:
-            raise InvalidPrototypeError(
-                detail=(
-                    f"Parent id(s) {sorted(str(i) for i in missing)} do not exist "
-                    f"in tenant {tenant_id}"
-                )
-            )
+    transaction, after `check_new_entry`."""
+    new = NewEntry(
+        name=name,
+        slug=slug,
+        kinds=kinds,
+        parents=parents,
+        in_public_catalog=in_public_catalog,
+        entity_id=entity_id,
+        system=system,
+        repeatable=repeatable,
+        starts_inactive=starts_inactive,
+        end_a=end_a,
+        end_b=end_b,
+        one_way=one_way,
+        structure=structure or {},
+        visibility=visibility,
+    )
+    columns = await check_new_entry(InLibrary(session, tenant_id=tenant_id, user_id=user_id), new)
     entity = Entity(tenant_id=tenant_id, name=name, created_by=user_id, updated_by=user_id)
     if entity_id is None:
         session.add(entity)
@@ -252,66 +370,8 @@ async def create_entry(
         # The client made the id (ADR 0222): a clash on it is the generic 409.
         entity.id = entity_id
         await insert_with_client_id(session, entity)
-    if slug is not None:
-        session.add(EntitySlug(entity_id=entity.id, tenant_id=tenant_id, slug=slug))
-    if "item" in kinds:
-        session.add(
-            Item(entity_id=entity.id, tenant_id=tenant_id, in_public_catalog=in_public_catalog)
-        )
-    if "being" in kinds:
-        session.add(Being(entity_id=entity.id, tenant_id=tenant_id))
-    if "feature" in kinds:
-        session.add(
-            Feature(
-                entity_id=entity.id,
-                tenant_id=tenant_id,
-                repeatable=repeatable,
-                starts_inactive=starts_inactive,
-            )
-        )
-    if "fact" in kinds:
-        session.add(Fact(entity_id=entity.id, tenant_id=tenant_id))
-    if "event" in kinds:
-        session.add(StoryEvent(entity_id=entity.id, tenant_id=tenant_id))
-    if "location" in kinds:
-        session.add(Location(entity_id=entity.id, tenant_id=tenant_id))
-    if stored_system is not None:
-        session.add(Map(entity_id=entity.id, tenant_id=tenant_id, system=stored_system))
-    for kind in ("clock", "scene", "book", "carrier", "chapter"):
-        if kind in kinds:
-            session.add(_FREE_MARKERS[kind](entity_id=entity.id, tenant_id=tenant_id))
-    for kind, model in (("connection", Connection), ("relationship", Relationship)):
-        if kind in kinds:
-            assert end_a is not None and end_b is not None
-            session.add(
-                model(
-                    entity_id=entity.id,
-                    tenant_id=tenant_id,
-                    end_a=end_a,
-                    end_b=end_b,
-                    one_way=True if one_way else None,
-                )
-            )
-    for kind, columns in structural.items():
-        session.add(_STRUCTURAL_MARKERS[kind](entity_id=entity.id, tenant_id=tenant_id, **columns))
-    # A new fact or Event starts restricted (ADR 0305), and so does a new Location, Map, connection,
-    # relationship or structural kind alone until its audience is opened (ADR 0330, ADR 0363,
-    # ADR 0404, and each structural kind's own route); one of those beside another kind leaves that
-    # kind's own audience rules alone. One row, whichever of them asks for it.
-    if {"fact", "event"} & set(kinds) or set(kinds) in (
-        {"location"},
-        {"map"},
-        {"connection"},
-        {"relationship"},
-        *({kind} for kind in _STRUCTURAL_MARKERS),
-    ):
-        session.add(EntityAudience(entity_id=entity.id, tenant_id=tenant_id, is_public=False))
-    for position, parent_id in enumerate(dict.fromkeys(parents)):
-        session.add(
-            EntityPrototype(
-                entity_id=entity.id, prototype_id=parent_id, tenant_id=tenant_id, position=position
-            )
-        )
+    for model, values in entry_rows(new, tenant_id=tenant_id, entity_id=entity.id, columns=columns):
+        session.add(model(**values))
     await session.flush()
     return entity
 
@@ -436,9 +496,7 @@ async def add_kind(
         model = _STRUCTURAL_MARKERS[kind]
         if await session.get(model, entity_id) is None:
             columns = await _structure_columns(
-                session,
-                tenant_id=tenant_id,
-                user_id=user_id,
+                InLibrary(session, tenant_id=tenant_id, user_id=user_id),
                 kind=kind,
                 entity_id=entity_id,
                 data=structure or {},
@@ -459,10 +517,8 @@ async def add_kind(
 
 
 async def _check_ends(
-    session: AsyncSession,
+    names: Names,
     *,
-    tenant_id: uuid.UUID,
-    user_id: uuid.UUID,
     kind: str,
     entity_id: uuid.UUID | None,
     end_a: uuid.UUID | None,
@@ -480,28 +536,14 @@ async def _check_ends(
     if end_a == end_b:
         raise error(detail=f"A {KIND_WORDS[kind]} joins two different entries.")
     for end in (end_a, end_b):
-        await require_visible_entry(session, tenant_id=tenant_id, entity_id=end, user_id=user_id)
-    found = set(
-        await session.scalars(
-            select(Entity.id).where(Entity.tenant_id == tenant_id, Entity.id.in_([end_a, end_b]))
-        )
-    )
-    if found != {end_a, end_b}:
+        await names.require_visible(end)
+    if await names.existing([end_a, end_b]) != {end_a, end_b}:
         raise EntityNotFoundError(detail="No such entry in this library")
     if kind != "relationship":
         return
-    if entity_id in (end_a, end_b) or await session.scalar(
-        select(exists().where(Relationship.entity_id.in_([end_a, end_b])))
-    ):
+    if entity_id in (end_a, end_b) or await names.any_relationship([end_a, end_b]):
         raise error(detail="An end of a relationship is not itself one.")
-    if entity_id is not None and await session.scalar(
-        select(
-            exists().where(
-                Relationship.tenant_id == tenant_id,
-                (Relationship.end_a == entity_id) | (Relationship.end_b == entity_id),
-            )
-        )
-    ):
+    if entity_id is not None and await names.is_an_end(entity_id):
         raise error(detail="This entry is an end of a relationship, so it is not one itself.")
 
 
@@ -519,6 +561,7 @@ async def _add_ends(
     """Gives the entry a connection or relationship marker with its ends, or replaces the ends of
     the one it has when others are sent. A gained one keeps the entry's audience (ADR 0561)."""
     model: Any = Connection if kind == "connection" else Relationship
+    names = InLibrary(session, tenant_id=tenant_id, user_id=user_id)
     marker = await session.get(model, entity_id)
     if marker is not None:
         if end_a is None and end_b is None and one_way is None:
@@ -529,9 +572,7 @@ async def _add_ends(
         if (wanted_a, wanted_b, wanted_way) == (marker.end_a, marker.end_b, marker.one_way):
             return "unchanged"
         await _check_ends(
-            session,
-            tenant_id=tenant_id,
-            user_id=user_id,
+            names,
             kind=kind,
             entity_id=entity_id,
             end_a=wanted_a,
@@ -540,9 +581,7 @@ async def _add_ends(
         marker.end_a, marker.end_b, marker.one_way = wanted_a, wanted_b, wanted_way
         return "changed"
     await _check_ends(
-        session,
-        tenant_id=tenant_id,
-        user_id=user_id,
+        names,
         kind=kind,
         entity_id=entity_id,
         end_a=end_a,
@@ -566,29 +605,19 @@ async def _add_ends(
     return "created"
 
 
-async def _referenced(
-    session: AsyncSession,
-    *,
-    tenant_id: uuid.UUID,
-    user_id: uuid.UUID,
-    model: Any,
-    entity_id: uuid.UUID,
-    words: str,
-) -> Any:
+async def _referenced(names: Names, *, model: Any, entity_id: uuid.UUID, words: str) -> Any:
     """The marker row of an entry a structural kind names: an entry the writer sees, of the
     kind, else the generic 404."""
-    await require_visible_entry(session, tenant_id=tenant_id, entity_id=entity_id, user_id=user_id)
-    row = await session.get(model, entity_id)
-    if row is None or row.tenant_id != tenant_id:
+    await names.require_visible(entity_id)
+    row = await names.marker(model, entity_id)
+    if row is None:
         raise EntityNotFoundError(detail=f"No {words} with that id in this library")
     return row
 
 
 async def _structure_columns(
-    session: AsyncSession,
+    names: Names,
     *,
-    tenant_id: uuid.UUID,
-    user_id: uuid.UUID,
     kind: str,
     entity_id: uuid.UUID | None,
     data: Mapping[str, Any],
@@ -626,9 +655,7 @@ async def _structure_columns(
         if data["book_id"] == entity_id:
             raise InvalidKindRequestError(detail="An Edition is not an Edition of itself.")
         await _referenced(
-            session,
-            tenant_id=tenant_id,
-            user_id=user_id,
+            names,
             model=Book,
             entity_id=data["book_id"],
             words="Book",
@@ -637,9 +664,7 @@ async def _structure_columns(
     if kind in ("scene_telling", "scene_appearance"):
         need("scene_id")
         await _referenced(
-            session,
-            tenant_id=tenant_id,
-            user_id=user_id,
+            names,
             model=Scene,
             entity_id=data["scene_id"],
             words="Scene",
@@ -651,17 +676,11 @@ async def _structure_columns(
     # A calendar period or an observance: of a calendar, locked as its own routes lock it.
     need("calendar_id", "year" if kind == "calendar_period" else "rule")
     calendar_id = data["calendar_id"]
-    await require_visible_entry(
-        session, tenant_id=tenant_id, entity_id=calendar_id, user_id=user_id
-    )
-    calendar = await session.scalar(
-        select(Calendar)
-        .where(Calendar.entity_id == calendar_id, Calendar.tenant_id == tenant_id)
-        .with_for_update()
-    )
+    await names.require_visible(calendar_id)
+    calendar = await names.locked_calendar(calendar_id)
     if calendar is None:
         raise EntityNotFoundError(detail="No calendar with that id in this library")
-    definition = CalendarDefinition.model_validate(calendar.definition)
+    definition = CalendarDefinition.model_validate(calendar)
     if kind == "observance":
         rule = RecurrenceRule.model_validate(data["rule"])
         try:
@@ -686,9 +705,7 @@ async def _structure_columns(
                 detail="This date does not exist in the calendar"
             ) from None
         parent = await _referenced(
-            session,
-            tenant_id=tenant_id,
-            user_id=user_id,
+            names,
             model=CalendarPeriod,
             entity_id=data["parent_period_id"],
             words="calendar period",
@@ -700,17 +717,7 @@ async def _structure_columns(
                 detail="The parent period is the year of a month or the month of a day, "
                 "in the same calendar."
             )
-    if await session.scalar(
-        select(
-            exists().where(
-                CalendarPeriod.tenant_id == tenant_id,
-                CalendarPeriod.calendar_entity_id == calendar_id,
-                CalendarPeriod.year == year,
-                CalendarPeriod.segment.is_not_distinct_from(segment),
-                CalendarPeriod.day.is_not_distinct_from(day),
-            )
-        )
-    ):
+    if await names.date_taken(calendar_id, year, segment, day):
         raise CalendarPeriodTakenError(detail="This date already has its calendar period.")
     return {
         "calendar_entity_id": calendar_id,

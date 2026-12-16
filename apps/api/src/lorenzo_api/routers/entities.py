@@ -515,13 +515,8 @@ async def create_entity(
         end_b=body.end_b,
         one_way=body.one_way,
         structure=body.structure(),
+        visibility=body.visibility,
     )
-    if body.visibility is not None:
-        audience = await session.get(EntityAudience, entity.id)
-        assert audience is not None
-        audience.is_public = body.visibility == "library"
-        audience.shared_with_participants = body.visibility == "participants"
-        await session.flush()
     if "fact" in kinds or "event" in kinds:
         try:
             await require_visible_entry(
@@ -1464,6 +1459,32 @@ async def lock_entity_information(
     )
 
 
+def refuse_passage(type_: str) -> None:
+    if type_ == "manuscript_passage":
+        # A passage has a place in its entry's outline; Writing makes one there (ADR 0546).
+        raise InvalidKindRequestError(
+            detail="Make a restricted passage from the text of a Chapter or Scene."
+        )
+
+
+def telling_shares_manuscript() -> InformationAlreadyExistsError:
+    return InformationAlreadyExistsError(
+        detail="Make this telling independent before giving it its own manuscript."
+    )
+
+
+def type_taken(entity_id: uuid.UUID, type_: str) -> InformationAlreadyExistsError:
+    return InformationAlreadyExistsError(
+        detail=f"Entity {entity_id} already has information of type {type_!r}"
+    )
+
+
+def order_taken(entity_id: uuid.UUID, order: int) -> InformationOrderConflictError:
+    return InformationOrderConflictError(
+        detail=f"Entity {entity_id} already has information at position {order}"
+    )
+
+
 async def require_singleton_type_free(
     session: SessionDep,
     *,
@@ -1477,20 +1498,14 @@ async def require_singleton_type_free(
     `exclude_information_id` is the row being PATCHed, which may keep its
     own type.
     """
-    if type_ == "manuscript_passage":
-        # A passage has a place in its entry's outline; Writing makes one there (ADR 0546).
-        raise InvalidKindRequestError(
-            detail="Make a restricted passage from the text of a Chapter or Scene."
-        )
+    refuse_passage(type_)
     if type_ == "manuscript":
         from lorenzo_api.manuscript_redirects import require_unjoined
 
         await require_unjoined(session, entity_id)
         telling = await session.get(SceneTelling, entity_id)
         if telling and telling.uses_scene_manuscript:
-            raise InformationAlreadyExistsError(
-                detail="Make this telling independent before giving it its own manuscript."
-            )
+            raise telling_shares_manuscript()
     is_singleton = await session.scalar(
         select(InformationType.is_singleton).where(InformationType.name == type_)
     )
@@ -1504,9 +1519,7 @@ async def require_singleton_type_free(
     if exclude_information_id is not None:
         stmt = stmt.where(Information.id != exclude_information_id)
     if (await session.execute(stmt)).first() is not None:
-        raise InformationAlreadyExistsError(
-            detail=f"Entity {entity_id} already has information of type {type_!r}"
-        )
+        raise type_taken(entity_id, type_)
 
 
 async def require_information_order_free(
@@ -1518,9 +1531,7 @@ async def require_information_order_free(
         Information.tenant_id == tenant_id,
     )
     if (await session.execute(stmt)).first() is not None:
-        raise InformationOrderConflictError(
-            detail=f"Entity {entity_id} already has information at position {order}"
-        )
+        raise order_taken(entity_id, order)
 
 
 @router.post("/{entity_id}/information", status_code=201)
