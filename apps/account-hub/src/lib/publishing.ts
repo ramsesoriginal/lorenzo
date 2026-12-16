@@ -1,10 +1,11 @@
 // What Studio's publish dialog says before it does anything (RFC 0036 §4, ADR 0206), as plain
 // functions over what the API returns. No DOM and nothing but ./types, so they run under Node in
 // the unit tests. The words are those of identity.md §14.3. Every sentence is true of the API as it
-// is: publishing tells the members of every library with an invitation (ADR 0118), reads are live
-// (ADR 0183), a copy needs every repository this one is built on to be published and offered to
-// the library (ADR 0120), GM-only text travels with a copy (ADR 0119), and unpublishing sends
-// nothing and leaves every copy where it is.
+// is: publishing tells the members of every library with an invitation (ADR 0118), a private
+// repository is read as it is (ADR 0183) and a protected or public one through its current release
+// (ADR 0286, ADR 0434), a copy needs every repository this one is built on to be published and
+// offered to the library (ADR 0120), GM-only text travels with a copy (ADR 0119), and unpublishing
+// sends nothing and leaves every copy where it is.
 
 import type { SubscriberOut, SubscriptionOut } from './types';
 
@@ -58,6 +59,9 @@ export const GM_ONLY_LINE =
 export const LIVE_LINE =
   'A library reads this repository as it is, not as it was when you published: edits you make later are what it sees when it next checks for updates.';
 
+export const RELEASE_LINE =
+  'Libraries read this repository as of its current release, not as it is: they see that release when they next copy it or check for updates, and what you edit after it reaches no library until you publish another release.';
+
 function toldLine(invited: number, verb: string): string {
   return invited === 0
     ? `No library is invited to it yet, so nobody is told. You can invite one in Libraries using it.`
@@ -83,7 +87,16 @@ function builtOnWarnings(builtOn: readonly BuiltOnFact[]): string[] {
 }
 
 // The dialog for each of the three things an Owner can do.
-export function dialogFor(mode: PublishMode, name: string, facts: PublishFacts): DialogContent {
+// `readsRelease`: libraries read the repository through its current release (it is protected or
+// public) and not as it is, which changes what a release does and what an edit does afterwards.
+export function dialogFor(
+  mode: PublishMode,
+  name: string,
+  facts: PublishFacts,
+  readsRelease = false,
+): DialogContent {
+  const reading = readsRelease ? RELEASE_LINE : LIVE_LINE;
+
   switch (mode) {
     case 'publish':
       return {
@@ -91,7 +104,7 @@ export function dialogFor(mode: PublishMode, name: string, facts: PublishFacts):
         lines: [
           toldLine(facts.invited, 'publish'),
           'Once it is published, the libraries invited to it can look inside it, copy it and take its updates.',
-          LIVE_LINE,
+          reading,
           GM_ONLY_LINE,
         ],
         warnings: builtOnWarnings(facts.builtOn),
@@ -103,8 +116,10 @@ export function dialogFor(mode: PublishMode, name: string, facts: PublishFacts):
         title: `Publish a new release of ${name}`,
         lines: [
           toldLine(facts.invited, 'publish it'),
-          'A release says what you meant to publish at this point, in a label and notes. It changes nothing in what libraries read: they read the repository as it is.',
-          LIVE_LINE,
+          readsRelease
+            ? 'A release says what you meant to publish at this point, in a label and notes, and it is what libraries read: once it is published, it is the state they see.'
+            : 'A release says what you meant to publish at this point, in a label and notes. It changes nothing in what libraries read: they read the repository as it is.',
+          reading,
           GM_ONLY_LINE,
         ],
         warnings: builtOnWarnings(facts.builtOn),

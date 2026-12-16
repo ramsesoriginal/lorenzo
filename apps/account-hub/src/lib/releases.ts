@@ -245,4 +245,4 @@ export function onRelease(row: Pick<SubscriberOut, 'synced_release' | 'copied_at
 }
 
 export const RELEASES_NOTE =
-  'A release is what you said the repository was when you published it: a label, notes, and whether it breaks things. Libraries read the repository as it is, not a copy of the release.';
+  'A release is what you said the repository was when you published it: a label, notes, and whether it breaks things. A private repository is read as it is, not as of a release; a protected or public one is read as of its current release.';

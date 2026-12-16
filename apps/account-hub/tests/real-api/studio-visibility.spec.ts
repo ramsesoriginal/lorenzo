@@ -72,6 +72,8 @@ test('a repository goes public through the dialog, and private again', async ({ 
   await expect(card(page)).toBeVisible();
   await expect(state(page)).toHaveText('Private');
   await expect(card(page).getByRole('button', { name: 'Make public…' })).toBeVisible();
+  // A draft has nobody to be live for.
+  await expect(page.locator('[data-live]')).toBeHidden();
 
   // What it will do, before it does it.
   await card(page).getByRole('button', { name: 'Make public…' }).click();
@@ -138,6 +140,10 @@ test('a repository goes public through the dialog, and private again', async ({ 
   // A public repository is made private, not unpublished.
   await expect(page.getByRole('button', { name: 'Publish a new release…' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Unpublish…' })).toBeHidden();
+  // A public repository is read through its release: an edit reaches no library before the next one.
+  await expect(page.locator('[data-live]')).toContainText('By release');
+  await expect(page.locator('[data-live]')).toContainText('as of its current release');
+  await expect(page.locator('[data-live]')).not.toContainText('see your edits');
 
   const profile = await profileOf(owner.api, repository.id);
 
@@ -182,6 +188,11 @@ test('a repository goes public through the dialog, and private again', async ({ 
   await expect(dialog(page)).toBeHidden();
   await expect(state(page)).toHaveText('Private');
   await expect(page.locator('[data-visibility-status]')).toHaveText('Private again.');
+  // Private again, it is read as it is, and the notice says so.
+  await expect(page.locator('[data-live]')).toContainText('Live');
+  await expect(page.locator('[data-live]')).toContainText(
+    'see your edits when they next check for updates',
+  );
   expect((await profileOf(owner.api, repository.id)).visibility).toBe('private');
   await context.close();
 });

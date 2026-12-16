@@ -128,11 +128,30 @@ export function repositoryState(publishedAt: string | null): RepositoryState {
   };
 }
 
-// True of the API as it is (ADR 0183): publishing is an announcement and reads are live, so what a
-// library sees when it next checks is what is in the repository then. Shown on a published
-// repository, where it matters.
+// What a published repository's edits do to the libraries that read it, as the API has it. A private
+// repository is read live (ADR 0183): a library sees what is in it when it next checks. A protected
+// or public one is read through its current release (ADR 0286, ADR 0434): a library sees the state
+// of that release, and an edit reaches none of them until the next release is published. Shown on a
+// published repository, where it matters.
 export const LIVE_NOTICE =
   'Libraries that copy from this repository see your edits when they next check for updates.';
+
+export const RELEASE_NOTICE =
+  'Libraries read this repository as of its current release. What you edit is not seen by any library until you publish a new release.';
+
+export type LiveNotice = { pill: string; text: string; live: boolean };
+
+// The notice for a repository's visibility (`private`, `protected` or `public`, as the profile says).
+export function liveNoticeFor(visibility: string): LiveNotice {
+  return visibility === 'public' || visibility === 'protected'
+    ? { pill: 'By release', text: RELEASE_NOTICE, live: false }
+    : { pill: 'Live', text: LIVE_NOTICE, live: true };
+}
+
+// Whether libraries read a repository through its current release and not as it is now.
+export function readsRelease(visibility: string): boolean {
+  return visibility === 'public' || visibility === 'protected';
+}
 
 // Whether the controls that change who works on a repository are shown: an Owner's, as the API
 // has it (and bulk invite, which is gated the same).

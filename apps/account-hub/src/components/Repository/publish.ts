@@ -63,6 +63,7 @@ export function createPublishControls(root: HTMLElement, onDone: () => void): Pu
   let mode: PublishMode = 'publish';
   let pending: string | null = null;
   let published = false;
+  // Public or protected: read through its current release, and never unpublished (ADR 0290, 0434).
   let isPublic = false;
 
   function showButtons(): void {
@@ -100,7 +101,12 @@ export function createPublishControls(root: HTMLElement, onDone: () => void): Pu
         listLibraryRepositories(repository.id, { fresh: true }),
         next === 'unpublish' ? null : getReleasePreview(repository.id, { fresh: true }),
       ]);
-      const content = dialogFor(next, repository.name, publishFacts(subscribers, copiedFrom));
+      const content = dialogFor(
+        next,
+        repository.name,
+        publishFacts(subscribers, copiedFrom),
+        isPublic,
+      );
 
       title.textContent = content.title;
       lines.replaceChildren(...content.lines.map(item));

@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   canChangePeople,
   LIVE_NOTICE,
+  liveNoticeFor,
+  RELEASE_NOTICE,
   readStudioLocation,
+  readsRelease,
   repositoryState,
   roleLabel,
   roleMeanings,
@@ -79,11 +82,32 @@ describe('the sentences', () => {
   it('use the glossary: libraries and repositories, never tenants', () => {
     const text = [
       LIVE_NOTICE,
+      RELEASE_NOTICE,
       ...roleMeanings('play').map((r) => r.meaning),
       ...roleMeanings('repository').map((r) => r.meaning),
     ].join(' ');
 
     expect(text).not.toMatch(/tenant|subscri|grant/i);
     expect(LIVE_NOTICE).toMatch(/next check for updates/);
+  });
+});
+
+describe('the notice on a published repository', () => {
+  it('is live for a private repository: libraries see the edits when they next check', () => {
+    const notice = liveNoticeFor('private');
+
+    expect(notice).toEqual({ pill: 'Live', text: LIVE_NOTICE, live: true });
+    expect(readsRelease('private')).toBe(false);
+  });
+
+  it('is held to the release for a protected or a public one, which is read through its release', () => {
+    for (const visibility of ['protected', 'public']) {
+      const notice = liveNoticeFor(visibility);
+
+      expect(notice).toEqual({ pill: 'By release', text: RELEASE_NOTICE, live: false });
+      expect(notice.text).not.toMatch(/see your edits/);
+      expect(notice.text).toMatch(/not seen by any library until you publish a new release/);
+      expect(readsRelease(visibility)).toBe(true);
+    }
   });
 });

@@ -8,13 +8,7 @@ import { displayNameFor, isTenantAdmin } from '../../lib/format';
 import { showLorenzoScript } from '../../lib/lorenzoScript';
 import type { ReadinessTarget } from '../../lib/readiness';
 import { sayError } from '../../lib/statusLine';
-import {
-  canChangePeople,
-  LIVE_NOTICE,
-  repositoryState,
-  roleLabel,
-  roleMeanings,
-} from '../../lib/studio';
+import { canChangePeople, repositoryState, roleLabel, roleMeanings } from '../../lib/studio';
 import { bindTabs } from '../../lib/tabs';
 import { cloneRoot, requiredIn } from '../../lib/template';
 import {
@@ -32,6 +26,7 @@ import { renderTenantDelete } from '../TenantDelete/renderer';
 import { renderTenantEdit } from '../TenantEdit/renderer';
 import { renderTenantInviteLinks } from '../TenantInviteLinks/renderer';
 import { createDelistedNotice } from './delisted';
+import { createLiveNotice } from './live';
 import { createProfileEditor } from './profile';
 import { createPublishControls } from './publish';
 import { createReadiness } from './readiness';
@@ -82,7 +77,6 @@ export function renderRepository(
   const overview = required<HTMLElement>(root, '[data-overview]');
   const state = required<HTMLElement>(root, '[data-state]');
   const stateExplanation = required<HTMLElement>(root, '[data-state-explanation]');
-  const live = required<HTMLElement>(root, '[data-live]');
   const people = required<HTMLElement>(root, '[data-people]');
   const roles = required<HTMLElement>(root, '[data-roles]');
   const membershipsSlot = required<HTMLElement>(root, '[data-memberships-slot]');
@@ -133,6 +127,9 @@ export function renderRepository(
   const viewAs = createViewAs(root, hooks.mayCreate);
   // Off Discover by the platform's operators: the notice every member reads (ADR 0303).
   const delisted = createDelistedNotice(root);
+  // What an edit does to the libraries that read it: live for a private repository, held until the
+  // next release for a protected or public one (ADR 0286).
+  const live = createLiveNotice(root);
   // Retired by its Owner (ADR 0384): the notice every member reads, and the Owner's card.
   const retired = createRetiredControls(root, hooks.onChanged);
   const releases = createReleases(root);
@@ -187,7 +184,7 @@ export function renderRepository(
     deleteSlot.hidden = true;
     overview.hidden = true;
     people.hidden = true;
-    live.hidden = true;
+    live.clear();
     publishControls.clear();
     visibility.clear();
     readiness.clear();
@@ -210,8 +207,7 @@ export function renderRepository(
     state.className = current.published ? 'pill pill-success' : 'pill';
     state.textContent = current.label;
     stateExplanation.textContent = current.explanation;
-    required<HTMLElement>(live, '[data-live-text]').textContent = LIVE_NOTICE;
-    live.hidden = !current.published;
+    void live.paint(repository, current.published);
     publishControls.paint(repository, current.published);
     void viewAs.paint(repository, current.published);
     void visibility.paint(repository);

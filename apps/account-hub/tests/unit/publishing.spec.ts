@@ -7,6 +7,7 @@ import {
   type PublishFacts,
   publishButtons,
   publishFacts,
+  RELEASE_LINE,
 } from '../../src/lib/publishing';
 import type { SubscriberOut, SubscriptionOut } from '../../src/lib/types';
 
@@ -118,6 +119,24 @@ describe('the publish dialog', () => {
     expect(dialog.confirm).toBe('Publish release and tell 2 libraries');
   });
 
+  it('says a release is what libraries read, for a repository read through its releases', () => {
+    const dialog = dialogFor('announce', 'Core', { ...none, invited: 2 }, true);
+
+    expect(dialog.lines[1]).toMatch(/it is what libraries read/);
+    expect(dialog.lines[1]).not.toMatch(/changes nothing/);
+    expect(dialog.lines).toContain(RELEASE_LINE);
+    expect(dialog.lines).not.toContain(LIVE_LINE);
+    expect(RELEASE_LINE).toMatch(/until you publish another release/);
+  });
+
+  it('keeps the live wording for a private repository', () => {
+    const dialog = dialogFor('announce', 'Core', { ...none, invited: 2 }, false);
+
+    expect(dialog.lines[1]).toMatch(/changes nothing in what libraries read/);
+    expect(dialog.lines).toContain(LIVE_LINE);
+    expect(dialog.lines).not.toContain(RELEASE_LINE);
+  });
+
   it('says what unpublishing does: libraries lose the look, the copy and the updates, and keep what they copied', () => {
     const dialog = dialogFor('unpublish', 'Core', { invited: 2, copied: 1, builtOn: [] });
 
@@ -138,6 +157,7 @@ describe('the publish dialog', () => {
         builtOn: [{ name: 'Y', published: false }],
       }).lines,
       ...dialogFor('unpublish', 'X', { invited: 2, copied: 1, builtOn: [] }).lines,
+      ...dialogFor('announce', 'X', none, true).lines,
       OWNER_ONLY_NOTE,
     ].join(' ');
 
