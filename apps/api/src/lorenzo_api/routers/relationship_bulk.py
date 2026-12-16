@@ -166,9 +166,12 @@ async def _apply(
     seen: dict[uuid.UUID, Entity],
     versions: dict[uuid.UUID, Any],
     definitions: dict[uuid.UUID, StatDefinition],
+    made: set[uuid.UUID],
 ) -> uuid.UUID:
     """One operation, in the writer's transaction. Returns the relationship it was about."""
     if isinstance(operation, RelationshipCreateOperation):
+        if operation.id in made:
+            return operation.id  # made before: a replay, which writes nothing (ADR 0577)
         entity = await add_relationship(
             session,
             user,
@@ -228,11 +231,23 @@ async def write_relationships(
     An operation that is refused refuses the request with that operation's own problem (its status
     and type) and its position as `operation`, and nothing is written. A relationship is addressed
     by the ETag it was read at; a request holds every operation to that version, so two standings
-    of one relationship can go in together."""
+    of one relationship can go in together. A create whose `id` is a relationship the library
+    already has is a replay: it is answered as it is and writes nothing, its standings included
+    (ADR 0577)."""
     vis = await require_manager(session, user, tenant_id)
-    creating = sum(
-        1 for operation in body.operations if isinstance(operation, RelationshipCreateOperation)
-    )
+    creates = [op for op in body.operations if isinstance(op, RelationshipCreateOperation)]
+    made: set[uuid.UUID] = set()
+    if given := {operation.id for operation in creates if operation.id is not None}:
+        made = set(
+            await session.scalars(
+                select(Relationship.entity_id).where(
+                    Relationship.tenant_id == tenant_id,
+                    Relationship.entity_id.in_(given),
+                    visible_entry_clause(vis, Relationship.entity_id),
+                )
+            )
+        )
+    creating = sum(1 for operation in creates if operation.id not in made)
     if creating:
         await require_relationship_room(session, tenant_id=tenant_id, adding=creating)
     wanted = {
@@ -268,6 +283,7 @@ async def write_relationships(
                     seen=seen,
                     versions=versions,
                     definitions=definitions,
+                    made=made,
                 )
             )
         except Problem as problem:

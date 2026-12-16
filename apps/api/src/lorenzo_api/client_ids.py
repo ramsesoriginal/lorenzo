@@ -12,12 +12,16 @@ earlier command, not yet sent, will make, and so a create that is sent twice is 
 """
 
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Any
 
+from fastapi import Response
+from fastapi_problem.error import NotFoundProblem
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorenzo_api.exceptions import ClientIdUnavailableError
+from lorenzo_api.models import Entity
 
 
 async def existing_in_tenant[T](
@@ -43,3 +47,26 @@ async def insert_with_client_id(session: AsyncSession, row: object) -> None:
         if "pkey" not in str(error.orig):
             raise
         raise ClientIdUnavailableError(detail="That id is not available.") from error
+
+
+async def replayed[T](
+    session: AsyncSession,
+    response: Response,
+    *,
+    tenant_id: uuid.UUID,
+    entity_id: uuid.UUID | None,
+    read: Callable[[uuid.UUID], Awaitable[T]],
+) -> T | None:
+    """What a create of an entry answers when the library already has an entry with the id it was
+    given (ADR 0577): the entry as the route's own read gives it, with 200 and that read's ETag.
+    None: there is no such entry, so the create goes on. An entry the caller cannot see, or one of
+    another kind, is not the caller's to use: the generic 409. A create asks this once the caller
+    may create at all, and before every other check."""
+    if entity_id is None or await existing_in_tenant(session, Entity, entity_id, tenant_id) is None:
+        return None
+    try:
+        out = await read(entity_id)
+    except NotFoundProblem:
+        raise ClientIdUnavailableError(detail="That id is not available.") from None
+    response.status_code = 200
+    return out

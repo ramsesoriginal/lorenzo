@@ -19,6 +19,7 @@ from sqlalchemy import Select, delete, exists, false, or_, select
 from sqlalchemy.orm import aliased
 
 from lorenzo_api.activity_log import record_activity
+from lorenzo_api.client_ids import replayed
 from lorenzo_api.dependencies import (
     CurrentUser,
     ParamsDep,
@@ -335,6 +336,16 @@ async def create_social_web(
 ) -> SocialWebDetail:
     """A new web, restricted unless `is_public`, with no members yet."""
     vis = await require_manager(session, user, tenant_id)
+    if (
+        old := await replayed(
+            session,
+            response,
+            tenant_id=tenant_id,
+            entity_id=body.id,
+            read=lambda made: get_social_web(tenant_id, made, response, session, user),
+        )
+    ) is not None:
+        return old
     await _check_settings(session, user, tenant_id, body)
     entity = await create_entry(
         session,

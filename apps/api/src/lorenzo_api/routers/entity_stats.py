@@ -5,6 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import selectinload
 
 from lorenzo_api import dice
@@ -407,12 +408,16 @@ async def _write_own_value(
         link = await session.get(EntityStatGroup, (entity_id, stat_definition.stat_group_id))
         if link is None:
             changed = True
-            session.add(
-                EntityStatGroup(
+            # Another value of the group may be written to the entry at this moment, and adds the
+            # group too: whoever is second finds it there (ADR 0577).
+            await session.execute(
+                insert(EntityStatGroup)
+                .values(
                     entity_id=entity_id,
                     stat_group_id=stat_definition.stat_group_id,
                     tenant_id=tenant_id,
                 )
+                .on_conflict_do_nothing()
             )
     if changed:
         _touch(entity, user)

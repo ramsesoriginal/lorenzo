@@ -33,6 +33,7 @@ __all__ = [
     "CampaignManagementForbiddenError",
     "CampaignNotEmptyError",
     "CampaignNotFoundError",
+    "CampaignSlugConflictError",
     "InvalidInviteExpiryError",
     "InvalidInviteLibraryError",
     "InviteLibraryRequiredError",
@@ -1706,6 +1707,14 @@ class SystemNotFoundError(NotFoundProblem):
     """.../systems/{id} - no such game system in this tenant (ADR 0448)."""
 
     title = "System not found"
+
+
+class CampaignSlugConflictError(ConflictProblem):
+    """POST or PATCH .../campaigns - another campaign of the tenant already has the slug
+    (UNIQUE(tenant_id, slug), ADR 0034). Found by the database, not by a check before it (ADR
+    0577)."""
+
+    title = "A campaign with this slug already exists"
 
 
 class SystemSlugTakenError(ConflictProblem):

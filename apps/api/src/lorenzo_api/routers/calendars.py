@@ -21,6 +21,7 @@ from sqlalchemy import select
 
 from lorenzo_api.activity_log import record_activity
 from lorenzo_api.author_guards import author_may_use_kinds
+from lorenzo_api.client_ids import replayed
 from lorenzo_api.dependencies import (
     CurrentUser,
     ParamsDep,
@@ -170,6 +171,16 @@ async def create_calendar(
     response: Response,
 ) -> CalendarOut:
     await author_may_use_kinds(session, tenant_id=tenant_id, user_id=user.id, kinds=["calendar"])
+    if (
+        old := await replayed(
+            session,
+            response,
+            tenant_id=tenant_id,
+            entity_id=body.id,
+            read=lambda made: get_calendar(tenant_id, made, session, user, response),
+        )
+    ) is not None:
+        return old
     entity = await create_entry(
         session,
         tenant_id=tenant_id,

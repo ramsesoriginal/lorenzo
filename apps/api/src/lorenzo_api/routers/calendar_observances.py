@@ -21,6 +21,7 @@ from sqlalchemy import select
 
 from lorenzo_api.activity_log import record_activity
 from lorenzo_api.author_guards import author_may_use_kinds
+from lorenzo_api.client_ids import replayed
 from lorenzo_api.dependencies import (
     CurrentUser,
     ParamsDep,
@@ -34,6 +35,7 @@ from lorenzo_api.entry_visibility import require_visible_entry, visible_entry_cl
 from lorenzo_api.etag import check_if_match, etag_for
 from lorenzo_api.exceptions import (
     AudiencePreconditionRequiredError,
+    ClientIdUnavailableError,
     EntityNotFoundError,
     InformationManagementForbiddenError,
     InvalidCalendarDateError,
@@ -119,6 +121,18 @@ async def create_observance(
     calendar, _ = await read_calendar(session, user, tenant_id, calendar_id, lock=True)
     await authorize_entity_write(session, entity_id=calendar_id, tenant_id=tenant_id, user=user)
     await author_may_use_kinds(session, tenant_id=tenant_id, user_id=user.id, kinds=["observance"])
+    if (
+        old := await replayed(
+            session,
+            response,
+            tenant_id=tenant_id,
+            entity_id=body.id,
+            read=lambda made: get_observance(tenant_id, made, session, user, response),
+        )
+    ) is not None:
+        if old.calendar_entity_id != calendar_id:
+            raise ClientIdUnavailableError(detail="That id is not available.")
+        return old
     try:
         validate_recurrence(CalendarDefinition.model_validate(calendar.definition), body.rule)
     except ValueError:

@@ -14,6 +14,7 @@ from sqlalchemy import Select, case, select, union_all
 from sqlalchemy.orm import aliased
 
 from lorenzo_api.activity_log import record_activity
+from lorenzo_api.client_ids import replayed
 from lorenzo_api.connections import (
     MAX_HUB_SPOKES,
     MAX_LINK_ROWS,
@@ -382,6 +383,16 @@ async def create_connection(
 ) -> ConnectionOut:
     """A connection between two entries the writer sees, restricted unless `is_public`."""
     vis = await require_manager(session, user, tenant_id)
+    if (
+        old := await replayed(
+            session,
+            response,
+            tenant_id=tenant_id,
+            entity_id=body.id,
+            read=lambda made: get_connection(tenant_id, made, response, session, user),
+        )
+    ) is not None:
+        return old
     await _check_ends(session, user, tenant_id, body.end_a, body.end_b)
     prototypes = await _prototypes(session, user, tenant_id, body.prototypes)
     await require_connection_room(session, tenant_id=tenant_id)

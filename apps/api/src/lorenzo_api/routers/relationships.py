@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import aliased
 
 from lorenzo_api.activity_log import record_activity
+from lorenzo_api.client_ids import replayed
 from lorenzo_api.dependencies import (
     CurrentUser,
     ParamsDep,
@@ -487,6 +488,16 @@ async def create_relationship(
 ) -> RelationshipEntryOut:
     """A relationship between two entries the writer sees, restricted unless `is_public`."""
     vis = await standing(session, user, tenant_id)
+    if (
+        old := await replayed(
+            session,
+            response,
+            tenant_id=tenant_id,
+            entity_id=body.id,
+            read=lambda made: get_relationship(tenant_id, made, response, session, user),
+        )
+    ) is not None:
+        return old
     mine: frozenset[uuid.UUID] = frozenset()
     if not manages(vis):
         # A player makes one with a being they control, for that being and the GMs (ADR 0425).
