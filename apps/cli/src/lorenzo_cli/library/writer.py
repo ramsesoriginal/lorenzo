@@ -1,6 +1,9 @@
 """Carrying a plan out (ADR 0497, ADR 0498): level by level, up to four requests at a time within a
 level, and the result listed in the plan's order whatever order the requests finished in. A failure
 stops the levels after its own; what was written stays, and the next apply finds it.
+
+A change to what an entry says is sent with the version the plan read (ADR 0573), so an edit made
+since is not lost: the API refuses the write, and the next plan shows it.
 """
 
 from __future__ import annotations
@@ -13,16 +16,25 @@ from typing import Any
 from uuid import UUID
 
 from lorenzo_cli.client import ops
-from lorenzo_cli.client.errors import LorenzoApiError, LorenzoConnectionError
+from lorenzo_cli.client.errors import LorenzoApiError, LorenzoConnectionError, StaleResourceError
+from lorenzo_cli.client.etags import ABSENT, etag_for
 from lorenzo_cli.client.models import (
+    CalendarDefinitionInput,
     EntityCreate,
     EntityKindPut,
     EntityParentsRequest,
+    FactUpdate,
     InformationCreate,
+    ItemUpdate,
+    MapPut,
+    PayloadDescriptionUpdate,
     PrerequisitesIn,
+    RecurrenceRule,
     SetEntityStatRequest,
+    SocialWebSettings,
     StatDefinitionCreate,
     StatDefinitionUpdate,
+    StatEnumValueCreate,
     StatGroupCreate,
     StatGroupUpdate,
     StatValueType,
@@ -33,9 +45,9 @@ from lorenzo_cli.client.transport import LorenzoClient
 from lorenzo_cli.library import formulas, grants, templates
 from lorenzo_cli.library.document import Document
 from lorenzo_cli.library.planner import Action, Plan
-from lorenzo_cli.library.state import LibraryState
+from lorenzo_cli.library.state import CONCURRENCY, LOCALE, LibraryState, description_payloads
 
-CONCURRENCY = 4
+CHANGED_SINCE = "it changed since the plan. Plan again to see it as it is now."
 
 
 @dataclass
@@ -75,6 +87,14 @@ class _Writer:
         self.doc: Document = plan.document
         self.path = {"tenant_id": plan.tenant.id}
         self.ids = _Ids(state)
+        self.state = state
+        self.rows = {row.slug: row for row in self.doc.entry}
+        # The entries the plan read, by slug, and the version of each as this run moves it. One
+        # entry's writes run in turn, so no two threads move one version.
+        self.held = {e.slug: e for e in state.entries.values() if e.slug is not None}
+        self.versions = {s: e.version for s, e in self.held.items() if e.version is not None}
+        self.parents = {slug: list(e.parent_ids) for slug, e in self.held.items()}
+        self.values_written: set[tuple[str, str]] = set()
 
     def run(self, action: Action) -> None:
         kind = action.kind.replace(" ", "_")
@@ -168,15 +188,43 @@ class _Writer:
             body=StatDefinitionUpdate(**body),
         )
 
+    def _create_enum_value(self, action: Action, _: dict[str, Any]) -> None:
+        stat, value = action.key.split(": ", 1)
+        self.client.call(
+            ops.ADD_STAT_ENUM_VALUE,
+            path={**self.path, "stat_definition_id": self.ids.stats[stat]},
+            body=StatEnumValueCreate(value=value),
+        )
+
     # --- entries ---------------------------------------------------------------------------
+
+    def _moved(self, slug: str, version: str | None) -> None:
+        """A write of this run gave the entry a new version: the next one carries that."""
+        if slug in self.versions and version is not None:
+            self.versions[slug] = version
+
+    def _on_entry(
+        self, slug: str, op: ops.Op[Any], body: Any, *, named: str = "entity_id", **path: Any
+    ) -> None:
+        """A write that carries the entry's version and answers with its next one."""
+        reply = self.client.call(
+            op,
+            path={**self.path, named: self.ids.entries[slug], **path},
+            body=body,
+            if_match=self.versions.get(slug),
+        )
+        self._moved(slug, reply.etag)
 
     def _kind_fields(self, data: Any) -> dict[str, Any]:
         """A kind's data as the API takes it: an entry's slug becomes its id (`calendar` is sent
         as `calendar_id`)."""
+        return self._with_ids(data.model_dump(exclude_none=True))
+
+    def _with_ids(self, data: dict[str, Any]) -> dict[str, Any]:
         ids = {"calendar": "calendar_id", "parent_period": "parent_period_id", "book": "book_id"}
         ids["scene"] = "scene_id"
         sent: dict[str, Any] = {}
-        for name, value in data.model_dump(exclude_none=True).items():
+        for name, value in data.items():
             if name in ("end_a", "end_b") or name in ids:
                 sent[ids.get(name, name)] = self.ids.entries[value]
             else:
@@ -208,14 +256,86 @@ class _Writer:
 
     def _create_kind(self, action: Action, _: dict[str, Any]) -> None:
         slug, kind = action.key.split(": ")
-        row = next(e for e in self.doc.entry if e.slug == slug)
-        self.client.call(
-            ops.ADD_ENTITY_KIND,
-            path={**self.path, "entity_id": self.ids.entries[slug], "kind": kind},
-            body=EntityKindPut(**self._kind_fields(row.data()[kind])),
-        )
+        row = self.rows[slug]
+        data = row.data().get(kind)
+        fields = self._kind_fields(data) if data is not None else {}
+        if kind == "item" and row.public:
+            fields["in_public_catalog"] = True
+        if kind == "feature":
+            columns = {"repeatable": row.repeatable, "starts_inactive": row.starts_inactive}
+            fields |= {n: v for n, v in columns.items() if v is not None}
+        self._on_entry(slug, ops.ADD_ENTITY_KIND, EntityKindPut(**fields), kind=kind)
+
+    def _change_name(self, action: Action, _: dict[str, Any]) -> None:
+        row = self.rows[action.key]
+        if "item" in (*self.held[row.slug].kinds, *row.kinds):
+            self._on_entry(row.slug, ops.UPDATE_ITEM, ItemUpdate(name=row.name))
+        else:
+            self._on_entry(row.slug, ops.RENAME_ENTITY, FactUpdate(name=row.name))
+
+    def _change_public(self, action: Action, _: dict[str, Any]) -> None:
+        row = self.rows[action.key]
+        self._on_entry(row.slug, ops.UPDATE_ITEM, ItemUpdate(in_public_catalog=row.public))
+
+    def _change_data(self, action: Action, fields: dict[str, Any]) -> None:
+        """A kind's data, as the document names it. What a write replaces beyond that is sent as
+        the plan read it."""
+        slug, kind = action.key.split(": ")
+        held, version = self.state.kind_held.get((self.held[slug].id, kind), (None, None))
+        if kind == "map":
+            system = fields["system"]
+            if system.get("kind", held.system.get("kind")) == held.system.get("kind"):
+                system = {**held.system, **system}
+            replaced = MapPut(
+                system=system,
+                subject_entity_id=held.subject.id if held.subject else None,
+                theme_hint=held.theme_hint,
+                view=held.view,
+            )
+            self._on_entry(slug, ops.REPLACE_MAP, replaced, named="map_id")
+        elif kind == "social_web":
+            settings = SocialWebSettings(
+                layout=fields["layout"],
+                layout_seed=held.layout_seed,
+                theme_hint=held.theme_hint,
+                view=held.view,
+                standing_stat_id=held.standing_stat_id,
+                as_of_event=held.as_of_event.id if held.as_of_event else None,
+            )
+            self._on_entry(slug, ops.REPLACE_SOCIAL_WEB, settings, named="web_id")
+        elif kind == "calendar":
+            before = held.definition.model_dump(mode="json", exclude_none=True)
+            # The definition has a version of its own; writing it moves the entry's to the same.
+            reply = self.client.call(
+                ops.REPLACE_CALENDAR_DEFINITION,
+                path={**self.path, "entity_id": self.ids.entries[slug]},
+                body=CalendarDefinitionInput.model_validate({**before, **fields["definition"]}),
+                if_match=version,
+            )
+            self._moved(slug, reply.etag)
+        elif kind == "observance":
+            before = self.state.kind_data[self.held[slug].id][kind]["rule"]
+            rule = RecurrenceRule.model_validate({**before, **fields["rule"]})
+            self._on_entry(slug, ops.REPLACE_OBSERVANCE_RULE, rule)
+        else:
+            body = EntityKindPut(**self._with_ids(fields))
+            self._on_entry(slug, ops.ADD_ENTITY_KIND, body, kind=kind)
+
+    def _set_parents(self, slug: str, parents: list[UUID]) -> None:
+        body = EntityParentsRequest(parent_ids=parents)
+        self._on_entry(slug, ops.REPLACE_ENTITY_PARENTS, body)
+        self.parents[slug] = parents
+
+    def _change_parents(self, action: Action, fields: dict[str, Any]) -> None:
+        new = [self.ids.entries[parent] for parent in fields["add"]]
+        self._set_parents(action.key, [*self.parents[action.key], *new])
+
+    def _remove_parents(self, action: Action, fields: dict[str, Any]) -> None:
+        gone = fields["drop"]
+        self._set_parents(action.key, [p for p in self.parents[action.key] if p not in gone])
 
     def _add_parent(self, slug: str, parent: str) -> None:
+        """A parent for an entry another document owns: added to those it has at this moment."""
         path = {**self.path, "entity_id": self.ids.entries[slug]}
         current = self.client.call(ops.GET_ENTITY, path=path)
         have = [p.id for p in current.value.prototypes]
@@ -229,26 +349,38 @@ class _Writer:
             if_match=current.etag,
         )
 
-    def _change_parents(self, action: Action, fields: dict[str, Any]) -> None:
-        self._add_parent(action.key, fields["parent"])
-
     def _create_attach(self, action: Action, _: dict[str, Any]) -> None:
         entry, parent = action.key.split(": ")
         self._add_parent(entry, parent)
 
-    def _set_value(self, action: Action) -> None:
+    def _value_version(self, slug: str, stat: str) -> str | None:
+        """The version of the entry's own value the plan read, `ABSENT` where it read none, and
+        nothing for an entry this run made or a value it has written."""
+        held = self.held.get(slug)
+        if held is None or (slug, stat) in self.values_written:
+            return None
+        return held.value_versions.get(self.ids.stats[stat], ABSENT)
+
+    def _on_value(self, action: Action, op: ops.Op[Any], body: Any = None) -> None:
         slug, stat = action.key.split(": ")
-        row = next(e for e in self.doc.entry if e.slug == slug)
-        self.client.call(
-            ops.SET_ENTITY_STAT,
+        reply = self.client.call(
+            op,
             path={
                 **self.path,
                 "entity_id": self.ids.entries[slug],
                 "stat_definition_id": self.ids.stats[stat],
             },
-            # A prototype adds a group to everything under it by carrying a value in it.
-            body=SetEntityStatRequest(value=row.stats[stat], acquire_group=True),
+            body=body,
+            if_match=self._value_version(slug, stat),
         )
+        self.values_written.add((slug, stat))
+        self._moved(slug, etag_for(reply.value.updated_at))
+
+    def _set_value(self, action: Action) -> None:
+        slug, stat = action.key.split(": ")
+        # A prototype adds a group to everything under it by carrying a value in it.
+        body = SetEntityStatRequest(value=self.rows[slug].stats[stat], acquire_group=True)
+        self._on_value(action, ops.SET_ENTITY_STAT, body)
 
     def _create_value(self, action: Action, _: dict[str, Any]) -> None:
         self._set_value(action)
@@ -257,15 +389,13 @@ class _Writer:
         self._set_value(action)
 
     def _create_tag(self, action: Action, _: dict[str, Any]) -> None:
-        slug, stat = action.key.split(": ")
-        self.client.call(
-            ops.SET_ENTITY_TAG,
-            path={
-                **self.path,
-                "entity_id": self.ids.entries[slug],
-                "stat_definition_id": self.ids.stats[stat],
-            },
-        )
+        self._on_value(action, ops.SET_ENTITY_TAG)
+
+    def _change_tag(self, action: Action, _: dict[str, Any]) -> None:
+        self._on_value(action, ops.SET_ENTITY_TAG)
+
+    def _remove_tag(self, action: Action, _: dict[str, Any]) -> None:
+        self._on_value(action, ops.CLEAR_ENTITY_TAG)
 
     def _create_description(self, action: Action, _: dict[str, Any]) -> None:
         row = next(e for e in self.doc.entry if e.slug == action.key)
@@ -279,11 +409,28 @@ class _Writer:
                 type="description",
                 is_public=True,
                 content=row.description,
-                locale="en-US",
+                locale=LOCALE,
             ),
         )
 
+    def _change_description(self, action: Action, _: dict[str, Any]) -> None:
+        information = self.held[action.key].description()
+        assert information is not None
+        text = description_payloads(information)[0]
+        self.client.call(
+            ops.UPDATE_PAYLOAD,
+            path={**self.path, "payload_id": text.id},
+            body=PayloadDescriptionUpdate(content=self.rows[action.key].description),
+            if_match=etag_for(text.updated_at),
+        )
+
     # --- formulas ----------------------------------------------------------------------------
+
+    def _formula_version(self, slug: str, stat: str) -> str | None:
+        if slug not in self.held:
+            return None
+        key = (self.ids.entries[slug], self.ids.stats[stat])
+        return self.state.formula_versions.get(key, ABSENT)
 
     def _set_formula(self, action: Action) -> None:
         slug, stat = action.key.split(": ")
@@ -296,6 +443,7 @@ class _Writer:
                 "stat_definition_id": self.ids.stats[stat],
             },
             body=formulas.body(row.kind, row.fields(), lambda name: self.ids.stats[name]),
+            if_match=self._formula_version(slug, stat),
         )
 
     def _create_formula(self, action: Action, _: dict[str, Any]) -> None:
@@ -313,6 +461,7 @@ class _Writer:
                 "entity_id": self.ids.entries[slug],
                 "stat_definition_id": self.ids.stats[stat],
             },
+            if_match=self._formula_version(slug, stat),
         )
 
     # --- templates ---------------------------------------------------------------------------
@@ -437,6 +586,8 @@ def apply(
         try:
             writer.run(action)
             return None
+        except StaleResourceError:
+            return CHANGED_SINCE
         except (LorenzoApiError, LorenzoConnectionError) as exc:
             return str(exc)
         except Exception as exc:  # reported with the action, not lost in a worker thread
@@ -448,8 +599,8 @@ def apply(
         return [one(action) for action in actions]
 
     for index, level in enumerate(levels):
-        # Writes to one row run one after another; different rows run side by side. Two values
-        # written to one entry at once would both add its stat group, and the API refuses one.
+        # Writes to one row run one after another, each with the version the one before it gave;
+        # different rows run side by side.
         by_row: dict[str, list[Action]] = {}
         for action in level:
             by_row.setdefault(action.key.split(": ")[0], []).append(action)

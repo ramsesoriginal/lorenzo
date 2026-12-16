@@ -78,6 +78,7 @@ if TYPE_CHECKING:
         PageSystemOut,
         PageTemplateSummaryOut,
         PageTenantSummaryOut,
+        PayloadDescriptionOut,
         PrerequisitesOut,
         ProductFormulaBodyInput,
         PublishedOut,
@@ -840,6 +841,70 @@ REPLACE_ENTITY_PARENTS: Op[EntityDetailOut] = Op(
 )
 DELETE_ENTITY: Op[None] = Op("delete_entity", "DELETE", f"{_TENANT}/entities/{{entity_id}}")
 
+# The writes that change what an entry already says (ADR 0573).
+RENAME_ENTITY: Op[EntityDetailOut] = Op(
+    "update_fact",
+    "PATCH",
+    f"{_TENANT}/entities/{{entity_id}}",
+    request_type="FactUpdate",
+    response_type="EntityDetailOut",
+)
+UPDATE_ITEM: Op[ItemOut] = Op(
+    "update_item",
+    "PATCH",
+    f"{_TENANT}/items/{{entity_id}}",
+    request_type="ItemUpdate",
+    response_type="ItemOut",
+)
+CLEAR_ENTITY_TAG: Op[EntityStatWriteOut] = Op(
+    "clear_entity_tag",
+    "DELETE",
+    f"{_TENANT}/entities/{{entity_id}}/tags/{{stat_definition_id}}",
+    response_type="EntityStatWriteOut",
+)
+UPDATE_PAYLOAD: Op[PayloadDescriptionOut] = Op(
+    "update_payload",
+    "PATCH",
+    f"{_TENANT}/payloads/{{payload_id}}",
+    request_type="PayloadDescriptionUpdate",
+    response_type="PayloadDescriptionOut",
+)
+REPLACE_MAP: Op[MapOut] = Op(
+    "put_map",
+    "PUT",
+    f"{_TENANT}/maps/{{map_id}}",
+    request_type="MapPut",
+    response_type="MapOut",
+)
+REPLACE_SOCIAL_WEB: Op[SocialWebDetail] = Op(
+    "put_social_web",
+    "PUT",
+    f"{_TENANT}/social-webs/{{web_id}}",
+    request_type="SocialWebSettings",
+    response_type="SocialWebDetail",
+)
+REPLACE_CALENDAR_DEFINITION: Op[CalendarOut] = Op(
+    "replace_definition",
+    "PUT",
+    f"{_TENANT}/calendars/{{entity_id}}/definition",
+    request_type="CalendarDefinitionInput",
+    response_type="CalendarOut",
+)
+REPLACE_OBSERVANCE_RULE: Op[ObservanceOut] = Op(
+    "replace_rule",
+    "PUT",
+    f"{_TENANT}/observances/{{entity_id}}/rule",
+    request_type="RecurrenceRule",
+    response_type="ObservanceOut",
+)
+ADD_STAT_ENUM_VALUE: Op[StatDefinitionOut] = Op(
+    "add_stat_enum_value",
+    "POST",
+    f"{_TENANT}/stat-definitions/{{stat_definition_id}}/enum-values",
+    request_type="StatEnumValueCreate",
+    response_type="StatDefinitionOut",
+)
+
 # The reads that give a kind's own data, for a library export (RFC 0059).
 GET_MAP: Op[MapOut] = Op("get_map", "GET", f"{_TENANT}/maps/{{map_id}}", response_type="MapOut")
 GET_CONNECTION: Op[ConnectionOut] = Op(
@@ -875,6 +940,15 @@ GET_SOCIAL_WEB: Op[SocialWebDetail] = Op(
 
 ALL_OPS: tuple[Op[Any], ...] = (
     EXPORT_ENTITIES,
+    RENAME_ENTITY,
+    UPDATE_ITEM,
+    CLEAR_ENTITY_TAG,
+    UPDATE_PAYLOAD,
+    REPLACE_MAP,
+    REPLACE_SOCIAL_WEB,
+    REPLACE_CALENDAR_DEFINITION,
+    REPLACE_OBSERVANCE_RULE,
+    ADD_STAT_ENUM_VALUE,
     GET_MAP,
     GET_CONNECTION,
     GET_RELATIONSHIP,

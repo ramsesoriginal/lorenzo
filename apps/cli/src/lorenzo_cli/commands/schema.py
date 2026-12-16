@@ -21,6 +21,12 @@ class _Action(BaseModel):
     kind: str
     key: str
     detail: str
+    before: Any = Field(
+        None, alias="from", description="What the library says, on a change to an entry."
+    )
+    after: Any = Field(
+        None, alias="to", description="What the document says, on a change to an entry."
+    )
 
 
 class _Failure(_Action):
@@ -39,8 +45,12 @@ class _Plan(BaseModel):
     document: str
     library: str
     prune: bool
+    keep: bool
     counts: dict[Literal["create", "change", "remove"], int]
     actions: list[_Action]
+    kept: list[_Action] = Field(
+        description="With --keep: the changes not made, since they overwrite what the library says."
+    )
     problems: list[str]
     notes: list[str]
     result: _Result | None = Field(None, description="Only from `apply`, once it has written.")

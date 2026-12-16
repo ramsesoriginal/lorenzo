@@ -1,6 +1,6 @@
 # 0573 - The document wins
 
-Status: accepted (2026-12-15), decided with the maintainer, not built. Slice W1 of [RFC 0060](../rfcs/0060-a-world-from-files.md). Amends [ADR 0498](0498-the-library-document.md), as built: "a description whose text differs is reported, not rewritten", and "a kind added to an entry the library already has is still a note, not a write".
+Status: accepted (2026-12-15), decided with the maintainer, built (2026-12-16). Slice W1 of [RFC 0060](../rfcs/0060-a-world-from-files.md). Amends [ADR 0498](0498-the-library-document.md), as built: "a description whose text differs is reported, not rewritten", and "a kind added to an entry the library already has is still a note, not a write".
 
 ## Context
 
@@ -24,3 +24,14 @@ ADR 0498 says a field the document names is set to the document's value. As buil
 - An edit made in an app is overwritten by the next apply, after being shown. Exporting first, or `--keep`, avoids that.
 - A script that applies with `--yes` should read the plan's counts, since overwriting is the default.
 - A knower removed from the files still knows until `--prune`; the plan says so each time.
+
+## As built (slice W1)
+
+- It covers what a document holds today: the vocabulary, and an entry's name, `public`, kinds, the data of its kinds, a feature's two columns, parents, values, tags and description. Visibility, notes, knowledge and the lists on events come with the slices that bring them into the document (W4 to W7), and are compared the same way.
+- Only what a row names is compared. A row without `kinds` says nothing of them, and a kind's table is compared field by field. A table of the API's own (a calendar's definition, an observance's rule, a map's system) is compared by its top-level parts, after the API's defaults are filled in, and a part left out is sent as the library has it.
+- The API changes some of a kind's data and not the rest. It changes the ends and direction of a Connection and a Relationship, a map's system, a calendar's definition, an observance's rule and a social web's layout. It does not change which day a calendar period is, an observance's calendar, an edition's book, or a telling's or an appearance's scene: those are refused. It renames no entry that is bare or only a feature: refused too.
+- An enum gains the values the document adds after those it has. Another order is refused, since formulas read the order ([ADR 0444](0444-min-max-and-a-bool-or-an-enum-as-a-number-in-a-formula.md)).
+- A description is compared in the document's language (`en-US`, or that of its first text where it has none). A text in another language is left alone. Several texts in the one language are refused, not joined.
+- With `--keep`, a field the library says nothing of is set, also on a stat or a group. A difference the API cannot write is listed as kept and does not stop the plan.
+- The version goes with the writes the API checks: an entry's name, kinds and their data, parents, values, tags and formulas, and a description's text. Systems, stat groups, stats, templates, grant rules and prerequisites have no version to send, so an edit to one of those between the plan and the write is overwritten ([#1666](https://github.com/ramsesoriginal/lorenzo/issues/1666)).
+- `lorenzo export` writes `public`, `repeatable` and `starts_inactive`, which it left out, and says when a text is left out.

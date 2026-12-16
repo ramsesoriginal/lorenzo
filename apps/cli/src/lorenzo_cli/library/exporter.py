@@ -27,7 +27,12 @@ from lorenzo_cli.library.document import (
 )
 from lorenzo_cli.library.formulas import from_api, stats_named
 from lorenzo_cli.library.planner import is_vocabulary_entry
-from lorenzo_cli.library.state import EntryState, LibraryState, description_text
+from lorenzo_cli.library.state import (
+    EntryState,
+    LibraryState,
+    description_payloads,
+    description_text,
+)
 
 NEUTRAL = "neutral"
 
@@ -115,6 +120,12 @@ def _entry_row(entry: EntryState, state: LibraryState) -> EntryRow:
         else:
             stats[stat.name] = value
     held = entry.description()
+    if held is not None and (others := len(held.payloads) - len(description_payloads(held))):
+        state.notes.append(
+            f"{entry.slug or entry.id}: {others} more part{'s' if others > 1 else ''} of its "
+            "description left out (another language, or no text)."
+        )
+    columns = state.feature_columns.get(entry.id, {}) if "feature" in entry.kinds else {}
     prerequisites = state.prerequisites.get(entry.id) if "feature" in entry.kinds else None
     return EntryRow(
         slug=entry.slug or str(entry.id),
@@ -123,6 +134,9 @@ def _entry_row(entry: EntryState, state: LibraryState) -> EntryRow:
         parents=[slug for p in entry.parent_ids if (slug := state.slug_of(p)) is not None],
         stats=dict(sorted(stats.items())),
         tags=sorted(tags),
+        public="item" in entry.kinds and state.public.get(entry.id, False),
+        repeatable=columns.get("repeatable") or None,
+        starts_inactive=columns.get("starts_inactive") or None,
         description=description_text(held) if held is not None else None,
         prerequisites=prerequisites or None,
     )
