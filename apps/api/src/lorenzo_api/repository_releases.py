@@ -35,7 +35,7 @@ FLIPPED_PROTECTED_LINE = (
     "not visible to your library until the next one."
 )
 NOTHING_SAID = "Check its updates to see what changed."
-FIRST_PUBLISH_BODY = "You can browse it and copy it into your tenant."
+FIRST_PUBLISH_BODY = "You can browse it and copy it into your library."
 
 
 @dataclass(frozen=True)

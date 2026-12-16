@@ -107,7 +107,7 @@ async def check_vocabulary(
         )
     ):
         raise StatDefinitionNotFoundError(
-            detail=f"No stat definition {stat_definition_id} in tenant {tenant_id}"
+            detail=f"No stat definition {stat_definition_id} in library or repository {tenant_id}"
         )
     visibility = await resolve_information_visibility(session, user_id=user.id, tenant_id=tenant_id)
     stmt = await entries_statement(

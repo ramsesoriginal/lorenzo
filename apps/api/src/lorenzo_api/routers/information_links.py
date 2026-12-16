@@ -211,7 +211,7 @@ async def get_information_links(
     reader = await _reader(session, user, tenant_id, rows)
     if not reader.can_see(information):
         raise InformationNotFoundError(
-            detail=f"No information with id {information_id} in tenant {tenant_id}"
+            detail=f"No information with id {information_id} in library or repository {tenant_id}"
         )
     sight = _Sight(verdicts, rows, reader)
     seen = {i for i, row in rows.items() if reader.can_see(row)}

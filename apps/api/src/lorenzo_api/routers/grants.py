@@ -227,7 +227,9 @@ async def get_grants(
         holder_id=entity_id,
         kind=kind,
     ):
-        raise EntityNotFoundError(detail=f"No entity with id {entity_id} in tenant {tenant_id}")
+        raise EntityNotFoundError(
+            detail=f"No entity with id {entity_id} in library or repository {tenant_id}"
+        )
     await require_holder(session, tenant_id=tenant_id, entity_id=entity_id)
     found = await compute(session, tenant_id, entity_id)
     entries, rules = _entries_of(found, [o.record for o in found.orphans])

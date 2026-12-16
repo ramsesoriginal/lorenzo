@@ -50,7 +50,7 @@ router = APIRouter(
 async def _require_owner(session: SessionDep, *, tenant_id: uuid.UUID, user: CurrentUser) -> None:
     if not await is_tenant_owner(session, tenant_id=tenant_id, user_id=user.id):
         raise InviteManagementForbiddenError(
-            detail=f"Only an owner of tenant {tenant_id} can make or revoke its invite links"
+            detail="Only an Owner of this library or repository can make or revoke its invite links"
         )
 
 
@@ -177,7 +177,9 @@ async def revoke_tenant_invite(
         )
     ).scalar_one_or_none()
     if invite is None:
-        raise InviteNotFoundError(detail=f"No invite {invite_id} on tenant {tenant_id}")
+        raise InviteNotFoundError(
+            detail=f"No invite {invite_id} on library or repository {tenant_id}"
+        )
     if invite.revoked_at is not None:
         return
     invite.revoked_at = datetime.now(tz=UTC)

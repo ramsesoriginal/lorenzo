@@ -157,7 +157,7 @@ async def test_a_repository_others_hold_is_kept_until_the_grant_is_gone(
 
         assert refused.status_code == 409
         assert refused.json()["type"] == "repository-still-granted"
-        assert "1 tenant(s)" in refused.json()["detail"]
+        assert "granted to 1 library" in refused.json()["detail"]
         assert await _exists(faerun)
         assert await _notified(gm.user_id) == []
 

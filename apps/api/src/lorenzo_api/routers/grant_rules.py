@@ -191,7 +191,7 @@ async def _get_or_404(session: SessionDep, tenant_id: uuid.UUID, rule_id: uuid.U
     )
     if rule is None:
         raise GrantRuleNotFoundError(
-            detail=f"No grant rule with id {rule_id} in tenant {tenant_id}"
+            detail=f"No grant rule with id {rule_id} in library or repository {tenant_id}"
         )
     return rule
 
@@ -245,7 +245,7 @@ async def _validate(
         )
         if missing := [o for o in body.options if o not in found]:
             raise InvalidGrantRuleError(
-                detail=f"{missing[0]} is not a feature of tenant {tenant_id}"
+                detail=f"{missing[0]} is not a feature of library or repository {tenant_id}"
             )
     if body.option_category_entry_id is not None and not await session.scalar(
         select(Entity.id).where(
@@ -255,7 +255,8 @@ async def _validate(
         )
     ):
         raise InvalidGrantRuleError(
-            detail=f"{body.option_category_entry_id} is not an entry of tenant {tenant_id}"
+            detail=f"{body.option_category_entry_id} is not an entry of library or repository "
+            f"{tenant_id}"
         )
     await _check_stats(session, tenant_id, body.conditions, body.count_stat_definition_id)
 
@@ -390,7 +391,9 @@ async def create_grant_rule(
             await unhidden(session, tenant_id, Entity.id),
         )
     ):
-        raise InvalidGrantRuleError(detail=f"{body.entry_id} is not an entry of tenant {tenant_id}")
+        raise InvalidGrantRuleError(
+            detail=f"{body.entry_id} is not an entry of library or repository {tenant_id}"
+        )
     await _validate(session, tenant_id, body)
     rule = GrantRule(tenant_id=tenant_id, entry_id=body.entry_id, position=0)
     _apply_body(rule, body)
@@ -482,7 +485,9 @@ async def delete_grant_rule(
 
 async def _feature_or_404(session: SessionDep, tenant_id: uuid.UUID, feature_id: uuid.UUID) -> None:
     if await usable_feature(session, tenant_id=tenant_id, feature_id=feature_id) is None:
-        raise FeatureNotFoundError(detail=f"No feature with id {feature_id} in tenant {tenant_id}")
+        raise FeatureNotFoundError(
+            detail=f"No feature with id {feature_id} in library or repository {tenant_id}"
+        )
 
 
 async def _prerequisites_out(

@@ -159,7 +159,9 @@ async def require_visible_entry(
     if await hidden_by_source(session, tenant_id=tenant_id, entity_id=entity_id):
         from lorenzo_api.exceptions import EntityNotFoundError
 
-        raise EntityNotFoundError(detail=f"No entity with id {entity_id} in tenant {tenant_id}")
+        raise EntityNotFoundError(
+            detail=f"No entity with id {entity_id} in library or repository {tenant_id}"
+        )
     from lorenzo_api.manuscript_alternatives import unused_candidate
     from lorenzo_api.models import SceneAppearance, StorySession
 
@@ -203,7 +205,9 @@ async def require_visible_entry(
 
     vis = await resolve_information_visibility(session, user_id=user_id, tenant_id=tenant_id)
     if entity_id in vis.hidden_entry_ids:
-        raise EntityNotFoundError(detail=f"No entity with id {entity_id} in tenant {tenant_id}")
+        raise EntityNotFoundError(
+            detail=f"No entity with id {entity_id} in library or repository {tenant_id}"
+        )
     checked.add(key)
 
 

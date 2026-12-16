@@ -74,7 +74,9 @@ async def get_tenant_picture(
     await set_tenant_rls_context(session, tenant_id)
     link = await session.get(TenantProfilePicture, tenant_id)
     if link is None or (user is None and await _is_private_repository(session, tenant_id)):
-        raise ProfilePictureNotFoundError(detail=f"No profile picture for tenant {tenant_id}")
+        raise ProfilePictureNotFoundError(
+            detail=f"No profile picture for library or repository {tenant_id}"
+        )
     picture = await session.get_one(ProfilePicture, link.profile_picture_id)
     return Response(content=picture.data, media_type=picture.file_type)
 

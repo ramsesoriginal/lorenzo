@@ -87,7 +87,7 @@ async def grant_repository_access(
         type="repository_granted",
         title=f"{repository.name} is available to {subscriber.name}",
         body=(
-            "You can browse it and copy it into your tenant."
+            "You can browse it and copy it into your library."
             if repository.published_at is not None
             else "It isn't published yet. You'll be told when it is."
         ),

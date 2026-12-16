@@ -172,7 +172,7 @@ async def _get_or_404(
     ).scalar_one_or_none()
     if template is None:
         raise TemplateNotFoundError(
-            detail=f"No template with id {template_id} in tenant {tenant_id}"
+            detail=f"No template with id {template_id} in library or repository {tenant_id}"
         )
     return template
 
@@ -189,7 +189,8 @@ async def _check_name_free(
     )
     if taken is not None:
         raise TemplateNameTakenError(
-            detail=f"Another template in tenant {tenant_id} is already called {name!r}"
+            detail=f"Another template in library or repository {tenant_id} is already called "
+            f"{name!r}"
         )
 
 
@@ -199,14 +200,17 @@ async def _validate(session: SessionDep, tenant_id: uuid.UUID, body: TemplateIn)
     if body.system_id is not None and not await session.scalar(
         select(System.id).where(System.id == body.system_id, System.tenant_id == tenant_id)
     ):
-        raise InvalidTemplateError(detail=f"{body.system_id} is not a system of tenant {tenant_id}")
+        raise InvalidTemplateError(
+            detail=f"{body.system_id} is not a system of library or repository {tenant_id}"
+        )
     if body.required_ancestor_entry_id is not None and not await session.scalar(
         select(Entity.id).where(
             Entity.id == body.required_ancestor_entry_id, Entity.tenant_id == tenant_id
         )
     ):
         raise InvalidTemplateError(
-            detail=f"{body.required_ancestor_entry_id} is not an entry of tenant {tenant_id}"
+            detail=f"{body.required_ancestor_entry_id} is not an entry of library or repository "
+            f"{tenant_id}"
         )
     group_ids = {slot.stat_group_id for slot in body.slots if slot.stat_group_id is not None}
     if group_ids:
@@ -453,7 +457,9 @@ async def matching_templates(
         )
         is None
     ):
-        raise EntityNotFoundError(detail=f"No entity with id {entity_id} in tenant {tenant_id}")
+        raise EntityNotFoundError(
+            detail=f"No entity with id {entity_id} in library or repository {tenant_id}"
+        )
     kinds = (await kinds_of(session, [entity_id]))[entity_id]
     ancestors = await _prototype_ancestors(session, tenant_id, entity_id)
     stmt = select(Template).where(

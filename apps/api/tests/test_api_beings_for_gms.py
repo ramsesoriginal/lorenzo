@@ -181,7 +181,7 @@ async def test_a_player_is_told_there_is_no_such_tenant_as_before(
     response = await client.get(f"/tenants/{table.tenant_id}/beings")
 
     assert response.status_code == 404
-    assert response.json()["detail"] == f"No tenant with id {table.tenant_id}"
+    assert response.json()["detail"] == f"No library or repository with id {table.tenant_id}"
 
     await _tear_down(table)
 
@@ -194,7 +194,7 @@ async def test_someone_with_no_row_in_the_tenant_is_told_the_same(
     response = await client.get(f"/tenants/{table.tenant_id}/beings")
 
     assert response.status_code == 404
-    assert response.json()["detail"] == f"No tenant with id {table.tenant_id}"
+    assert response.json()["detail"] == f"No library or repository with id {table.tenant_id}"
 
     await _tear_down(table)
 

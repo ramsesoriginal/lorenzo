@@ -299,7 +299,8 @@ async def _get_stat_definition_or_404(
     stat_definition = (await session.execute(stmt)).scalar_one_or_none()
     if stat_definition is None:
         raise StatDefinitionNotFoundError(
-            detail=f"No stat definition with id {stat_definition_id} in tenant {tenant_id}"
+            detail=f"No stat definition with id {stat_definition_id} in library or repository "
+            f"{tenant_id}"
         )
     return stat_definition
 

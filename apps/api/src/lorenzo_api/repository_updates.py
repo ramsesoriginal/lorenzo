@@ -578,7 +578,8 @@ async def compute_updates(
     async with reading_repository_held(session, repository_id) as allowed:
         if not allowed:
             raise RepositoryNotFoundError(
-                detail=f"No published repository {repository_id} is granted to tenant {tenant_id}"
+                detail=f"No published repository {repository_id} is granted to library or "
+                f"repository {tenant_id}"
             )
         read = await load_upstream(session, repository_id)
         upstream, release = read.content, read.release

@@ -113,7 +113,9 @@ async def list_held_features(
         holder_id=entity_id,
         kind=kind,
     ):
-        raise EntityNotFoundError(detail=f"No entity with id {entity_id} in tenant {tenant_id}")
+        raise EntityNotFoundError(
+            detail=f"No entity with id {entity_id} in library or repository {tenant_id}"
+        )
     await require_holder(session, tenant_id=tenant_id, entity_id=entity_id)
     ids = await held_instance_ids(session, tenant_id=tenant_id, holder_id=entity_id)
     if ids:
@@ -160,7 +162,7 @@ async def award_feature(
     feature = await usable_feature(session, tenant_id=tenant_id, feature_id=body.feature_id)
     if feature is None:
         raise InvalidFeatureError(
-            detail=f"{body.feature_id} is not a feature in tenant {tenant_id}"
+            detail=f"{body.feature_id} is not a feature in library or repository {tenant_id}"
         )
     if not feature.repeatable and await holds_feature(
         session, tenant_id=tenant_id, holder_id=entity_id, feature_id=feature.entity_id
@@ -196,7 +198,9 @@ async def get_feature_columns(
     entity = await get_entity_or_404(session, feature_id, tenant_id)
     feature = await usable_feature(session, tenant_id=tenant_id, feature_id=feature_id)
     if feature is None:
-        raise FeatureNotFoundError(detail=f"No feature with id {feature_id} in tenant {tenant_id}")
+        raise FeatureNotFoundError(
+            detail=f"No feature with id {feature_id} in library or repository {tenant_id}"
+        )
     return FeatureColumnsOut(
         id=entity.id,
         name=entity.name,
@@ -213,7 +217,9 @@ async def _one(
         session, tenant_id=tenant_id, instance_ids=[instance_id], visibility=visibility
     )
     if not found:
-        raise FeatureNotFoundError(detail=f"No feature with id {instance_id} in tenant {tenant_id}")
+        raise FeatureNotFoundError(
+            detail=f"No feature with id {instance_id} in library or repository {tenant_id}"
+        )
     return found[0]
 
 
@@ -227,7 +233,9 @@ async def _instance_or_404(
             FeatureInstance.entity_id == instance_id, FeatureInstance.tenant_id == tenant_id
         )
     ):
-        raise FeatureNotFoundError(detail=f"No feature with id {instance_id} in tenant {tenant_id}")
+        raise FeatureNotFoundError(
+            detail=f"No feature with id {instance_id} in library or repository {tenant_id}"
+        )
     return holder_id
 
 
@@ -250,7 +258,9 @@ async def get_held_feature(
         kind=kind,
         instance_id=instance_id,
     ):
-        raise FeatureNotFoundError(detail=f"No feature with id {instance_id} in tenant {tenant_id}")
+        raise FeatureNotFoundError(
+            detail=f"No feature with id {instance_id} in library or repository {tenant_id}"
+        )
     return await _one(session, tenant_id=tenant_id, instance_id=instance_id, user=user)
 
 
@@ -302,7 +312,9 @@ async def remove_feature(
     holder_id = await _instance_or_404(session, tenant_id=tenant_id, instance_id=instance_id)
     kind = await holder_kind(session, tenant_id=tenant_id, entity_id=holder_id)
     if kind is None:
-        raise FeatureNotFoundError(detail=f"No feature with id {instance_id} in tenant {tenant_id}")
+        raise FeatureNotFoundError(
+            detail=f"No feature with id {instance_id} in library or repository {tenant_id}"
+        )
     record = await session.scalar(
         select(GrantRecord).where(
             GrantRecord.tenant_id == tenant_id,

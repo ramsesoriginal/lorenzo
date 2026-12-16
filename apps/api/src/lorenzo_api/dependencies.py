@@ -435,7 +435,9 @@ async def require_tenant_creator_role(user: CurrentUser) -> None:
     already established for "can read, can't write."
     """
     if not can_create_tenant(user):
-        raise TenantCreationForbiddenError(detail="Missing the platform's tenant-creator role")
+        raise TenantCreationForbiddenError(
+            detail="Missing the platform permission to create libraries or repositories"
+        )
 
 
 async def require_platform_operator_role(user: CurrentUser) -> None:
@@ -485,10 +487,10 @@ async def get_tenant_context(
     """
     tenant = await session.get(Tenant, tenant_id)
     if tenant is None:
-        raise TenantNotFoundError(detail=f"No tenant with id {tenant_id}")
+        raise TenantNotFoundError(detail=f"No library or repository with id {tenant_id}")
     hold(session, tenant)
     if await membership_of(session, tenant_id=tenant_id, user_id=user.id) is None:
-        raise TenantNotFoundError(detail=f"No tenant with id {tenant_id}")
+        raise TenantNotFoundError(detail=f"No library or repository with id {tenant_id}")
     await set_tenant_rls_context(session, tenant_id)
     await refuse_hidden_entries(request, session, tenant)
     return tenant_id
@@ -553,7 +555,7 @@ async def get_tenant_or_404(
     """
     tenant = await session.get(Tenant, tenant_id)
     if tenant is None:
-        raise TenantNotFoundError(detail=f"No tenant with id {tenant_id}")
+        raise TenantNotFoundError(detail=f"No library or repository with id {tenant_id}")
     hold(session, tenant)
     await set_tenant_rls_context(session, tenant_id)
     await refuse_hidden_entries(request, session, tenant)
@@ -580,7 +582,7 @@ async def require_tenant_participant(
     same two-line check, not four independently-reasoned ones.
     """
     if not await is_tenant_participant(session, tenant_id=tenant_id, user_id=user.id):
-        raise TenantNotFoundError(detail=f"No tenant with id {tenant_id}")
+        raise TenantNotFoundError(detail=f"No library or repository with id {tenant_id}")
 
 
 async def get_campaign_context(
@@ -600,7 +602,7 @@ async def get_campaign_context(
     get_entity_or_404. See ADR 0030/RFC 0003.
     """
     not_found = CampaignNotFoundError(
-        detail=f"No campaign with id {campaign_id} in tenant {tenant_id}"
+        detail=f"No campaign with id {campaign_id} in library {tenant_id}"
     )
     stmt = select(Campaign.id).where(Campaign.id == campaign_id, Campaign.tenant_id == tenant_id)
     if (await session.execute(stmt)).first() is None:
@@ -624,7 +626,9 @@ async def get_entity_or_404(
     stmt = select(Entity).where(Entity.id == entity_id, Entity.tenant_id == tenant_id)
     entity = (await session.execute(stmt)).scalar_one_or_none()
     if entity is None:
-        raise EntityNotFoundError(detail=f"No entity with id {entity_id} in tenant {tenant_id}")
+        raise EntityNotFoundError(
+            detail=f"No entity with id {entity_id} in library or repository {tenant_id}"
+        )
     return entity
 
 
@@ -656,4 +660,6 @@ async def refuse_hidden_entries(request: Request, session: AsyncSession, tenant:
         .limit(1)
     )
     if found is not None:
-        raise EntityNotFoundError(detail=f"No entity with id {found} in tenant {tenant.id}")
+        raise EntityNotFoundError(
+            detail=f"No entity with id {found} in library or repository {tenant.id}"
+        )

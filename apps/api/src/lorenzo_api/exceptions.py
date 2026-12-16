@@ -149,7 +149,7 @@ class InvalidTokenError(UnauthorisedProblem):
 
 
 class TenantNotFoundError(NotFoundProblem):
-    title = "Tenant not found"
+    title = "Library or repository not found"
 
 
 class EntityNotFoundError(NotFoundProblem):
@@ -326,7 +326,7 @@ class InvalidPrototypeError(UnprocessableProblem):
     prototype_ids handling.
     """
 
-    title = "Prototype id does not reference an existing entity in this tenant"
+    title = "Prototype id does not reference an existing entity in this library or repository"
 
 
 class EntityPrototypeCycleError(UnprocessableProblem):
@@ -436,7 +436,7 @@ class CampaignAdminOptOutRequiresAdminError(UnprocessableProblem):
     a silent no-op.
     """
 
-    title = "Opting out requires holding tenant-wide OWNER or ORGA"
+    title = "Opting out requires being an Owner or an Organizer of the library"
 
 
 class StatGroupNotFoundError(NotFoundProblem):
@@ -716,7 +716,7 @@ class TenantCreationForbiddenError(ForbiddenProblem):
     RFC 0005 already established for "can read, can't write."
     """
 
-    title = "Missing the tenant-creator role"
+    title = "Missing the permission to create libraries or repositories"
 
 
 class TenantAdminRequiredError(ForbiddenProblem):
@@ -754,7 +754,7 @@ class TenantDeletionForbiddenError(ForbiddenProblem):
     looked at, and a non-member gets the same 404 as for any tenant.
     """
 
-    title = "Only an owner can delete a tenant"
+    title = "Only an Owner can delete a library or a repository"
 
 
 class PlatformOperatorRoleRequiredError(ForbiddenProblem):
@@ -797,7 +797,7 @@ class LastOwnerError(ConflictProblem):
     OWNER, when you're the sole one.
     """
 
-    title = "Cannot remove the tenant's only OWNER"
+    title = "Cannot remove the only Owner"
 
 
 class MembershipManagementForbiddenError(ForbiddenProblem):
@@ -810,7 +810,7 @@ class MembershipManagementForbiddenError(ForbiddenProblem):
     cleared), so this is deliberately 403, not 404.
     """
 
-    title = "Not authorized to manage memberships in this tenant"
+    title = "Not authorized to manage people in this library or repository"
 
 
 class MembershipNotFoundError(NotFoundProblem):
@@ -831,7 +831,7 @@ class MembershipAlreadyExistsError(ConflictProblem):
     change an existing member's role.
     """
 
-    title = "This user already has a membership in this tenant"
+    title = "This user already has a role in this library or repository"
 
 
 class NicknameConflictError(ConflictProblem):
@@ -1030,7 +1030,7 @@ class NotARepositoryError(ConflictProblem):
     """A repository-only action (publishing, granting access) on a play
     tenant - ADR 0118."""
 
-    title = "This tenant isn't a repository"
+    title = "This is a library, not a repository"
 
 
 class RepositoryManagementForbiddenError(ForbiddenProblem):
@@ -1038,7 +1038,7 @@ class RepositoryManagementForbiddenError(ForbiddenProblem):
     repository tenant's OWNER role; removing a grant from the subscribing
     side takes that tenant's OWNER role - ADR 0118."""
 
-    title = "Only a tenant's owners can do this"
+    title = "Only Owners can do this"
 
 
 class RepositoryNotFoundError(NotFoundProblem):
@@ -1068,7 +1068,7 @@ class RepositoryStillGrantedError(ConflictProblem):
     tenants that hold them) first.
     """
 
-    title = "Other tenants still hold this repository"
+    title = "Other libraries still use this repository"
 
 
 class RepositoryAlreadyCopiedError(ConflictProblem):
