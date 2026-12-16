@@ -15,6 +15,11 @@ from lorenzo_cli.client.transport import LorenzoClient
 _PAGE_SIZE = 100
 
 
+def kind_word(kind: TenantKind) -> str:
+    """What a person calls a tenant of this kind (ADR 0194): `play` is a library."""
+    return "repository" if kind == TenantKind.repository else "library"
+
+
 class TenantNotFoundError(Exception):
     """No tenant of yours has that id or slug."""
 
@@ -41,7 +46,9 @@ def _id_from_slug(client: LorenzoClient, slug: str) -> UUID:
             if summary.slug == slug:
                 return summary.id
         if page >= result.pages:
-            raise TenantNotFoundError(f"There's no tenant “{slug}” among the ones you belong to.")
+            raise TenantNotFoundError(
+                f"There's no library or repository “{slug}” among the ones you belong to."
+            )
         page += 1
 
 
@@ -57,7 +64,8 @@ def require_repository(tenant: TenantOut, *, allow_play: bool) -> None:
     """
     if tenant.kind != TenantKind.repository and not allow_play:
         raise WrongTenantKindError(
-            f"“{tenant.slug}” is a {tenant.kind.value} tenant, and a tenant's kind can't be "
-            "changed, so nothing put in it can be published as a repository later. Create a "
-            "repository tenant for this, or pass --allow-play-tenant to write here anyway."
+            f"“{tenant.slug}” is a {kind_word(tenant.kind)}, and a {kind_word(tenant.kind)} "
+            "can't become a repository, so nothing put in it can be published as a repository "
+            "later. Create a repository for this, or pass --allow-play-tenant to write here "
+            "anyway."
         )

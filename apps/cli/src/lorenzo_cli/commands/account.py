@@ -240,7 +240,11 @@ def whoami(
         table.add_row("token", f"{origin}: personal access token “{stored.token_name}”")
     else:
         table.add_row("token", origin)
-    table.add_row("tenants", str(len(me.memberships)))
+    count = len(me.memberships)
+    table.add_row(
+        "access",
+        "1 library or repository" if count == 1 else f"{count} libraries and repositories",
+    )
     _out.print(table)
 
 

@@ -15,7 +15,7 @@ TenantOption = Annotated[
         "-t",
         envvar="LORENZO_TENANT",
         autocompletion=completers.library,
-        help="The repository tenant's id or slug.",
+        help="The library or repository: its id or slug.",
     ),
 ]
 ItemTenant = Annotated[

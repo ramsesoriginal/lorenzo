@@ -22,7 +22,7 @@ COMMANDS: dict[str, Entry] = {
     "legal": Entry(
         f"{_C}account", "app", "Where the legal notice and privacy policy are.", "legal"
     ),
-    "tenant": Entry(f"{_C}tenant", "app", "List, read, create or delete a tenant."),
+    "tenant": Entry(f"{_C}tenant", "app", "List, read, create or delete a library or repository."),
     "stat-group": Entry(
         "lorenzo_cli.vocabulary_commands", "groups_app", "Read, create and edit stat groups."
     ),

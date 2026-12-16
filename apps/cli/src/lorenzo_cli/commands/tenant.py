@@ -31,20 +31,30 @@ from lorenzo_cli.runtime import (
     may_write,
 )
 from lorenzo_cli.tenants import (
+    kind_word,
     resolve_tenant,
 )
 
-app = typer.Typer(help="List, read, create or delete a tenant.", no_args_is_help=True)
+app = typer.Typer(
+    help="List, read, create or delete a library or repository.", no_args_is_help=True
+)
 tenant_app = app
 
 
 @tenant_app.command("show")
 def tenant_show(
     ctx: typer.Context,
-    tenant: Annotated[str, typer.Argument(help="The tenant's id or slug.")],
-    as_json: Annotated[bool, typer.Option("--json", help="Print the tenant as JSON.")] = False,
+    tenant: Annotated[
+        str,
+        typer.Argument(
+            help="The library or repository: its id or slug.", metavar="LIBRARY_OR_REPOSITORY"
+        ),
+    ],
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print the library or repository as JSON.")
+    ] = False,
 ) -> None:
-    """Show one tenant: its kind, and whether it is published."""
+    """Show one library or repository: its kind, and whether it is published."""
     runtime: Runtime = ctx.obj
     with _reporting_errors(), _client(runtime) as client:
         found = resolve_tenant(client, tenant)
@@ -69,11 +79,13 @@ def tenant_list(
     ctx: typer.Context,
     kind: Annotated[
         TenantKind | None,
-        typer.Option("--kind", help="Only repositories, or only play tenants."),
+        typer.Option("--kind", help="Only repositories, or only libraries."),
     ] = None,
-    as_json: Annotated[bool, typer.Option("--json", help="Print the tenants as JSON.")] = False,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print the libraries and repositories as JSON.")
+    ] = False,
 ) -> None:
-    """List the tenants you belong to, with each one's kind and your role in it."""
+    """List the libraries and repositories you belong to, with each one's kind and your role."""
     runtime: Runtime = ctx.obj
     with _reporting_errors(), _client(runtime) as client:
         rows = list(
@@ -88,7 +100,9 @@ def tenant_list(
         console.emit({"tenants": [row.model_dump(mode="json") for row in rows]})
         return
     if not rows:
-        _out.print("You don't belong to any tenant yet. `lorenzo tenant create` makes one.")
+        _out.print(
+            "You don't belong to any library or repository yet. `lorenzo tenant create` makes one."
+        )
         return
     table = Table(box=None, pad_edge=False)
     for heading in ("slug", "name", "kind", "role"):
@@ -101,7 +115,7 @@ def tenant_list(
 @tenant_app.command("create")
 def tenant_create(
     ctx: typer.Context,
-    name: Annotated[str, typer.Argument(help="The tenant's name.")],
+    name: Annotated[str, typer.Argument(help="The name of the library or repository.")],
     slug: Annotated[
         str | None, typer.Option("--slug", help="Its address (default: derived from the name).")
     ] = None,
@@ -115,19 +129,19 @@ def tenant_create(
         ),
     ] = TenantKind.repository,
     yes: Annotated[bool, typer.Option("--yes", help="Don't ask before creating it.")] = False,
-    as_json: Annotated[bool, typer.Option("--json", help="Print the tenant as JSON.")] = False,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print the library or repository as JSON.")
+    ] = False,
 ) -> None:
-    """Create a tenant, a repository unless told otherwise, and become its owner.
+    """Create a library or repository, a repository unless told otherwise, and become its owner.
 
-    Needs the tenant-creator role. Then `lorenzo apply --starter neutral -t <slug>` makes it ready
-    to import into.
+    Needs the permission to create libraries and repositories (the `tenant-creator` role). Then
+    `lorenzo apply --starter neutral -t <slug>` makes it ready to import into.
     """
     runtime: Runtime = ctx.obj
     with _reporting_errors(), _client(runtime, writes=True) as client:
         body = TenantCreate(name=name, slug=slug, description=description, kind=kind)
-        may_write(
-            runtime, yes=yes, question=f"Create the {kind.value} tenant {name}?", default=True
-        )
+        may_write(runtime, yes=yes, question=f"Create the {kind_word(kind)} {name}?", default=True)
         created = client.call(CREATE_TENANT, body=body).value
     _print_tenant(created, as_json)
     if not as_json and created.kind == TenantKind.repository:
@@ -137,22 +151,31 @@ def tenant_create(
 @tenant_app.command("delete")
 def tenant_delete(
     ctx: typer.Context,
-    tenant: Annotated[str, typer.Argument(help="The tenant's id or slug.")],
+    tenant: Annotated[
+        str,
+        typer.Argument(
+            help="The library or repository: its id or slug.", metavar="LIBRARY_OR_REPOSITORY"
+        ),
+    ],
     yes: Annotated[
         bool, typer.Option("--yes", help="Don't ask before deleting (nothing else is asked).")
     ] = False,
     as_json: Annotated[
-        bool, typer.Option("--json", help="Print the tenant that was deleted as JSON. Needs --yes.")
+        bool,
+        typer.Option(
+            "--json", help="Print the library or repository that was deleted as JSON. Needs --yes."
+        ),
     ] = False,
 ) -> None:
-    """Delete a tenant and everything in it. This can't be undone.
+    """Delete a library or repository and everything in it. This can't be undone.
 
-    Takes both the tenant-creator role and being one of the tenant's owners. A repository that
-    other tenants still hold a grant on is refused, with nothing deleted: take the grants back
-    (`lorenzo repo revoke`), or delete the tenants that hold it, first. Tenants that copied from
-    a repository keep what they copied. The tenant's other members are told.
+    Takes both the permission to create libraries and repositories (the `tenant-creator` role)
+    and being one of its owners. A repository that libraries still hold a grant on is refused, with
+    nothing deleted: take the grants back (`lorenzo repo revoke`), or delete the libraries that
+    hold it, first. Libraries that copied from a repository keep what they copied. Its other
+    members are told.
 
-    It asks you to type the tenant's slug (`--yes` skips that; `--json` never asks and needs it).
+    It asks you to type its slug (`--yes` skips that; `--json` never asks and needs it).
     """
     runtime: Runtime = ctx.obj
     with _reporting_errors(), _client(runtime, writes=True) as client:
@@ -180,8 +203,8 @@ def tenant_delete(
                 raise
             raise LorenzoApiError(
                 f"{exc} Take the grants back first (`lorenzo repo subscribers --tenant "
-                f"{found.slug}` lists who holds it, `lorenzo repo revoke <tenant> --tenant "
-                f"{found.slug}` takes one back), or delete the tenants that hold it.",
+                f"{found.slug}` lists who holds it, `lorenzo repo revoke <library> --tenant "
+                f"{found.slug}` takes one back), or delete the libraries that hold it.",
                 exc.status,
                 exc.problem,
             ) from exc

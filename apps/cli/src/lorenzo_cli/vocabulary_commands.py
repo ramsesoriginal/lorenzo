@@ -578,7 +578,7 @@ def sheet_settings(
     yes: Yes = False,
     as_json: Json = False,
 ) -> None:
-    """Read the tenant sheet settings, or set or clear individual selections."""
+    """Read the library's sheet settings, or set or clear individual selections."""
     writes = any(
         (
             being_stat_group is not None,

@@ -38,7 +38,7 @@ def pack_give(
             "-t",
             envvar="LORENZO_TENANT",
             autocompletion=completers.library,
-            help="The tenant's id or slug: one with the pack in it, and the owner.",
+            help="The library's id or slug: one with the pack in it, and the owner.",
         ),
     ],
     owner: Annotated[

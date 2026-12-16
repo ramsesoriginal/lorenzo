@@ -76,8 +76,8 @@ def as_uuid(reference: str) -> UUID | None:
 def require_repository_tenant(tenant: TenantOut, *, what: str = "published or granted") -> None:
     if tenant.kind != TenantKind.repository:
         raise RepoError(
-            f"“{tenant.slug}” is a play tenant, not a repository, so it can't be {what}. "
-            "A tenant's kind is fixed when it is created."
+            f"“{tenant.slug}” is a library, not a repository, so it can't be {what}. "
+            "Whether it is a library or a repository is fixed when it is created."
         )
 
 
@@ -160,8 +160,8 @@ def resolve_subscriber_to_grant(client: LorenzoClient, reference: str) -> UUID:
         if summary.slug == reference:
             return summary.id
     raise RepoError(
-        f"There's no tenant “{reference}” among the ones you belong to. To grant a repository to "
-        "someone else's tenant, ask its members for its id (`lorenzo tenant show` prints it)."
+        f"There's no library “{reference}” among the ones you belong to. To grant a repository to "
+        "someone else's library, ask its members for its id (`lorenzo tenant show` prints it)."
     )
 
 
@@ -466,7 +466,7 @@ def copy_plan_blockers(plan: CopyPlanOut, repository_id: UUID) -> list[str]:
             )
         elif not step.already_copied and not (step.published and (step.granted or step.public)):
             why = (
-                "isn't granted to this tenant"
+                "isn't granted to this library"
                 if not (step.granted or step.public)
                 else "isn't published"
             )
