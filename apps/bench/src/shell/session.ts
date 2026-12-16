@@ -2,6 +2,7 @@
 // SDK is loaded only when sign-in is configured, so the bare page still works without it.
 
 import { authoredRepositories, repositoryToOpen, type TenantSummary } from '../lib/repositories';
+import { type Reading, readingOf } from './liveBanner';
 
 export type Session =
   | { kind: 'unconfigured' }
@@ -13,8 +14,8 @@ export type Session =
       name: string;
       repositories: TenantSummary[];
       current: TenantSummary | null;
-      /** The open repository is published, so libraries that copied it see its edits. */
-      published: boolean;
+      /** How libraries read the open repository, for the banner about what its edits do. */
+      reading: Reading;
     };
 
 const REPO_KEY = 'bench:repo:';
@@ -50,7 +51,7 @@ export async function loadSession(): Promise<Session> {
       name: me.display_name ?? me.nickname ?? me.email ?? 'You',
       repositories,
       current,
-      published: current ? await isPublished(current.id) : false,
+      reading: current ? await readingOfRepository(current.id) : 'none',
     };
   } catch (e) {
     return { kind: 'error', message: e instanceof Error ? e.message : 'Could not sign in.' };
@@ -58,18 +59,23 @@ export async function loadSession(): Promise<Session> {
 }
 
 /**
- * Whether a repository is published. A failed read says no: the banner is a notice, and a
- * missing one must not stop the editor from opening.
+ * How libraries read a repository: nothing for a draft, live for a published private one, through
+ * its release for a protected or public one. A failed read says nothing: the banner is a notice, a
+ * wrong one is worse than none, and a missing one must not stop the editor from opening.
  */
-async function isPublished(tenantId: string): Promise<boolean> {
+async function readingOfRepository(tenantId: string): Promise<Reading> {
   try {
     const { client, unwrap } = await import('../lib/api');
-    const tenant = await unwrap(
-      await client.GET('/tenants/{tenant_id}', { params: { path: { tenant_id: tenantId } } }),
+    const path = { tenant_id: tenantId };
+    const tenant = await unwrap(await client.GET('/tenants/{tenant_id}', { params: { path } }));
+    if (tenant.published_at === null) return 'none';
+    // Any member reads the profile, which is where the visibility is.
+    const profile = await unwrap(
+      await client.GET('/tenants/{tenant_id}/profile', { params: { path } }),
     );
-    return tenant.published_at !== null;
+    return readingOf(true, profile.visibility);
   } catch {
-    return false;
+    return 'none';
   }
 }
 
