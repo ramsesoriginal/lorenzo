@@ -40,7 +40,7 @@ from lorenzo_cli.tenants import (
 )
 
 app = typer.Typer(
-    help="Publish a repository, grant it, copy it into a tenant, and take its updates.",
+    help="Publish a repository, grant it, copy it into a library, and take its updates.",
     no_args_is_help=True,
 )
 repo_app = app
@@ -73,7 +73,7 @@ DrawingTenant = Annotated[
         "-t",
         envvar="LORENZO_TENANT",
         autocompletion=completers.library,
-        help="The tenant that draws on the repository, and copies it: its id or slug.",
+        help="The library that draws on the repository, and copies it: its id or slug.",
     ),
 ]
 RepositoryArgument = Annotated[
@@ -241,7 +241,7 @@ def repo_unpublish(
     if as_json:
         console.emit(withdrawn.model_dump(mode="json"))
         return
-    _out.print(f"{withdrawn.slug} is a draft again. Copies tenants already made stay theirs.")
+    _out.print(f"{withdrawn.slug} is a draft again. Copies libraries already made stay theirs.")
 
 
 @repo_app.command("grant")
@@ -249,15 +249,15 @@ def repo_grant(
     ctx: typer.Context,
     subscriber: Annotated[
         str,
-        typer.Argument(help="The tenant to give access to: its id, or its slug if it is yours."),
+        typer.Argument(help="The library to give access to: its id, or its slug if it is yours."),
     ],
     tenant: RepositoryTenant,
     yes: YesOption = False,
     as_json: JsonOption = False,
 ) -> None:
-    """Give a tenant access to a repository. Only its owners can; the tenant's members are told.
+    """Give a library access to a repository. Only its owners can; the library's members are told.
 
-    A tenant that isn't yours can only be named by its id, which its members can give you.
+    A library that isn't yours can only be named by its id, which its members can give you.
     """
     runtime: Runtime = ctx.obj
     with _reporting_errors(), _client(runtime, writes=True) as client:
@@ -293,12 +293,12 @@ def repo_grant(
 @repo_app.command("revoke")
 def repo_revoke(
     ctx: typer.Context,
-    subscriber: Annotated[str, typer.Argument(help="The tenant: its id or slug, as listed.")],
+    subscriber: Annotated[str, typer.Argument(help="The library: its id or slug, as listed.")],
     tenant: RepositoryTenant,
     yes: YesOption = False,
     as_json: JsonOption = False,
 ) -> None:
-    """Take a tenant's access back. What it already copied stays its own."""
+    """Take a library's access back. What it already copied stays its own."""
     runtime: Runtime = ctx.obj
     with _reporting_errors(), _client(runtime, writes=True) as client:
         repository = resolve_tenant(client, tenant)
@@ -325,7 +325,7 @@ def repo_revoke(
 def repo_subscribers(
     ctx: typer.Context, tenant: RepositoryTenant, as_json: JsonOption = False
 ) -> None:
-    """List the tenants a repository is granted to, with each one's id, and say how many copied it
+    """List the libraries a repository is granted to, with each one's id, and say how many copied it
     by themselves from Discover: their names are never shown to a repository."""
     runtime: Runtime = ctx.obj
     with _reporting_errors(), _client(runtime) as client:
@@ -416,7 +416,7 @@ def repo_contents(
 
 @repo_app.command("list")
 def repo_list(ctx: typer.Context, tenant: DrawingTenant, as_json: JsonOption = False) -> None:
-    """List the repositories granted to a tenant or copied by it, and whether any has changed."""
+    """List the repositories granted to a library or copied by it, and whether any has changed."""
     runtime: Runtime = ctx.obj
     with _reporting_errors(), _client(runtime) as client:
         drawing = resolve_tenant(client, tenant)
@@ -435,7 +435,7 @@ def repo_copy_plan(
     strict_units: StrictUnitsOption = False,
     as_json: JsonOption = False,
 ) -> None:
-    """Say what copying a repository into a tenant would do, and write nothing.
+    """Say what copying a repository into a library would do, and write nothing.
 
     Exit codes: 0 the copy could go ahead as it stands, 2 it needs a choice for some names, 1 it
     would be refused (not granted, not published, or already copied).
@@ -480,13 +480,13 @@ def repo_copy(
         typer.Option(
             "--again",
             help="Copy afresh a repository already copied: keep leaves the earlier copy as the "
-            "tenant's own rows, purge deletes what it created and what hangs off it.",
+            "library's own rows, purge deletes what it created and what hangs off it.",
         ),
     ] = None,
     yes: YesOption = False,
     as_json: JsonOption = False,
 ) -> None:
-    """Copy a repository into a tenant: its content becomes the tenant's own.
+    """Copy a repository into a library: its content becomes the library's own.
 
     A name already in use here needs a choice (rename, merge or skip) before anything is written;
     one that has none stops it with nothing copied (exit 2). Exit 1 if it is refused.
@@ -678,7 +678,7 @@ def repo_offer(
     ctx: typer.Context,
     subscriber: Annotated[
         str,
-        typer.Argument(help="The tenant to offer it to: its id, or its slug if it is yours."),
+        typer.Argument(help="The library to offer it to: its id, or its slug if it is yours."),
     ],
     tenant: RepositoryTenant,
     on_collision: OnCollisionOption = None,
@@ -688,7 +688,7 @@ def repo_offer(
         bool,
         typer.Option(
             "--apply-updates",
-            help="If the tenant already has a copy, take the updates that need no decision.",
+            help="If the library already has a copy, take the updates that need no decision.",
         ),
     ] = False,
     dry_run: Annotated[
@@ -700,9 +700,9 @@ def repo_offer(
     yes: YesOption = False,
     as_json: JsonOption = False,
 ) -> None:
-    """Offer a repository to a tenant: grant it, then copy it in. Safe to run again.
+    """Offer a repository to a library: grant it, then copy it in. Safe to run again.
 
-    For whoever owns the repository and belongs to the tenant. It refuses a repository that isn't
+    For whoever owns the repository and belongs to the library. It refuses a repository that isn't
     published, grants (an existing grant is fine), and copies; a tenant that already has a copy is
     a success. Exit 2 if names need a choice, or with --dry-run if there is something to do.
     """
@@ -815,7 +815,7 @@ def _offer_dry_run(
         if plan is not None:
             repo_report.print_copy_plan(_out, plan)
         elif not state.granted:
-            _out.print("  (The copy can only be planned once the tenant is granted it.)")
+            _out.print("  (The copy can only be planned once the library is granted it.)")
         if updates is not None:
             _out.print(f"  updates: {takes} take(s) need no decision.")
         _out.print("Dry run: nothing was written." if something else "Nothing to do.")

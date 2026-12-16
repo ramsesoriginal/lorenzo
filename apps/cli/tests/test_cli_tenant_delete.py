@@ -170,7 +170,7 @@ def test_a_repository_others_hold_is_refused_with_the_way_out(tmp_path: Path) ->
     text = " ".join(plain(result.output).split())
     assert "still granted to 2 tenant(s)" in text
     assert "lorenzo repo subscribers --tenant sunken-vale" in text
-    assert "lorenzo repo revoke <tenant> --tenant sunken-vale" in text
+    assert "lorenzo repo revoke <library> --tenant sunken-vale" in text
     assert "HTTP 409" in text
 
 
@@ -202,4 +202,4 @@ def test_a_tenant_that_isnt_there_is_said_plainly(tmp_path: Path) -> None:
     )
 
     assert result.exit_code == 1
-    assert "no tenant “elsewhere”" in plain(result.output)
+    assert "no library or repository “elsewhere”" in plain(result.output)

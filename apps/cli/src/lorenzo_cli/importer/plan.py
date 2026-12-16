@@ -275,7 +275,7 @@ def _system_items(
                     "neutral-item",
                     "",
                     item.neutral_slug,
-                    f"its neutral item {item.neutral_slug} isn't in this tenant",
+                    f"its neutral item {item.neutral_slug} isn't in this library or repository",
                     "run `lorenzo import mpmb apply --part neutral` in the equipment repository, "
                     "and take it here with `lorenzo repo copy` or `lorenzo repo updates`",
                 )
@@ -314,7 +314,8 @@ def _check_seeded(
         if existing is not None:
             if existing.value_type.value != value_type:
                 plan.problems.append(
-                    f"The stat {stat!r} is a {existing.value_type.value} stat in this tenant, "
+                    f"The stat {stat!r} is a {existing.value_type.value} stat in this library "
+                    "or repository, "
                     f"and this import writes a {value_type}."
                 )
             continue
@@ -322,7 +323,8 @@ def _check_seeded(
             missing_stats.append(stat)
         elif group is None:
             plan.problems.append(
-                f"A rule writes the stat {stat!r}, which this tenant doesn't have. Give the rule "
+                f"A rule writes the stat {stat!r}, which this library or repository doesn't "
+                "have. Give the rule "
                 "a `group` to create it in, or create the stat first."
             )
         else:

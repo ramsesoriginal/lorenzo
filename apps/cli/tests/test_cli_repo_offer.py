@@ -270,7 +270,7 @@ def test_a_dry_run_writes_nothing_not_even_the_grant_and_exits_two(tmp_path: Pat
     assert result.exit_code == 2
     assert world.writes() == []
     text = said(result)
-    assert "can only be planned once the tenant is granted" in text
+    assert "can only be planned once the library is granted" in text
     assert "Dry run: nothing was written" in text
 
 

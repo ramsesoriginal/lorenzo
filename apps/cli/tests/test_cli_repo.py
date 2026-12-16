@@ -213,7 +213,7 @@ def test_subscribers_lists_each_with_its_id(tmp_path: Path) -> None:
     assert "table-one" in result.output
     assert str(TARGET_ID) in said(result)
     empty = run(tmp_path, World(granted=False), "subscribers", "-t", "sunken-vale")
-    assert "isn't granted to any tenant" in said(empty)
+    assert "isn't granted to any library" in said(empty)
 
 
 def test_subscribers_say_who_copied_it_and_who_kept_a_copy_without_an_invitation() -> None:
@@ -259,7 +259,7 @@ def test_subscribers_say_how_many_copied_it_by_themselves_and_never_who(tmp_path
     assert "table-one" in result.output
     assert "3 libraries copied it by themselves from Discover" in said(result)
     only = run(tmp_path, World(granted=False, public_copies=1), "subscribers", "-t", "sunken-vale")
-    assert "isn't granted to any tenant" not in said(only)
+    assert "isn't granted to any library" not in said(only)
     assert "1 library copied it by itself from Discover" in said(only)
 
 
@@ -333,7 +333,7 @@ def test_copy_plan_that_would_be_refused_exits_one_and_says_why(tmp_path: Path) 
     world = World(granted=False)
     result = run(tmp_path, world, "copy-plan", str(REPO_ID), "-t", "table-one")
     assert result.exit_code == 1
-    assert "isn't granted to this tenant" in said(result)
+    assert "isn't granted to this library" in said(result)
 
 
 def test_a_public_repository_needs_no_invitation_to_be_copied() -> None:
@@ -345,7 +345,7 @@ def test_a_public_repository_needs_no_invitation_to_be_copied() -> None:
     )
     assert copy_plan_blockers(public, REPO_ID) == []
     private = CopyPlanOut.model_validate({"steps": [step(granted=False)], "collisions": []})
-    assert "isn't granted to this tenant" in copy_plan_blockers(private, REPO_ID)[0]
+    assert "isn't granted to this library" in copy_plan_blockers(private, REPO_ID)[0]
     draft = CopyPlanOut.model_validate(
         {"steps": [step(granted=False, public=True, published=False)], "collisions": []}
     )

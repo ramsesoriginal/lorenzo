@@ -28,7 +28,7 @@ def entity_id_of(client: LorenzoClient, tenant_id: UUID, reference: str, what: s
         pass
     found = tenant_view.resolve_slugs(client, tenant_id, [reference])
     if reference not in found:
-        raise PackError(f"There is no {what} “{reference}” in this tenant.")
+        raise PackError(f"There is no {what} “{reference}” in this library.")
     return found[reference].entity_id
 
 

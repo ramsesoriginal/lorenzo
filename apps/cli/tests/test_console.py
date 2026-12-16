@@ -116,7 +116,7 @@ def test_a_write_at_a_terminal_asks_once_on_stderr_and_a_no_writes_nothing(tmp_p
     )  # fmt: skip
 
     assert result.exit_code == 2
-    assert "Create the repository tenant Core?" in result.stderr
+    assert "Create the repository Core?" in result.stderr
     assert result.stdout.strip() in ("", "n")  # the runner echoes what was typed
     assert seen == []
 

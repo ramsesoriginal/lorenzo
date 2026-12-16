@@ -44,4 +44,4 @@ def test_a_play_tenant_can_be_asked_for_and_the_importer_then_refuses_it(
 
     assert json.loads(created.stdout)["kind"] == "play"
     assert imported.exit_code == 1
-    assert "play tenant" in imported.output
+    assert "is a library" in " ".join(imported.output.split())

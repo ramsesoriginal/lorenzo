@@ -71,7 +71,7 @@ def print_subscribers(
     console: Console, rows: Sequence[SubscriberOut], *, public_copies: int = 0
 ) -> None:
     if not rows and not public_copies:
-        console.print("This repository isn't granted to any tenant yet, and nobody has copied it.")
+        console.print("This repository isn't granted to any library yet, and nobody has copied it.")
         return
     if not rows:
         _say_public_copies(console, public_copies)
@@ -191,7 +191,7 @@ def print_copy_result(console: Console, out: CopyOut) -> None:
     print_warnings(console, out.warnings)
     if out.previous is not None:
         previous = out.previous
-        kept = "kept as the tenant's own rows" if previous.mode.value == "keep" else "removed"
+        kept = "kept as the library's own rows" if previous.mode.value == "keep" else "removed"
         console.print(
             f"The earlier copy: {previous.entities} entities, {previous.stat_groups} stat groups "
             f"and {previous.stat_definitions} stat definitions {kept}.",
@@ -228,9 +228,9 @@ def _marks(row: Any, updates: UpdatesOut) -> str:
 
 def print_updates(console: Console, name: str, updates: UpdatesOut) -> None:
     if not updates_waiting(updates):
-        console.print(f"{name}: nothing new since this tenant copied or last synced it.")
+        console.print(f"{name}: nothing new since this library copied or last synced it.")
     else:
-        console.print(f"{name} has changed since this tenant copied or last synced it:")
+        console.print(f"{name} has changed since this library copied or last synced it:")
     for row in updates.changed:
         console.print(
             f"  changed {_kind(row.kind)} “{row.name}”{_marks(row, updates)}", highlight=False
@@ -454,9 +454,10 @@ def _systems_counted(contents: Contents) -> list[str]:
 def print_contents(console: Console, contents: Contents) -> None:
     tenant = contents.tenant
     state = f"published {when(tenant.published_at)}" if tenant.published_at else "a draft"
+    noun = "library" if contents.granted_to == 1 else "libraries"
     console.print(
         f"[bold]{tenant.slug}[/bold] ({tenant.name}) is a repository, {state}, granted to "
-        f"{contents.granted_to} tenant(s).",
+        f"{contents.granted_to} {noun}.",
         highlight=False,
     )
     if contents.built_on:
@@ -498,7 +499,8 @@ def print_contents(console: Console, contents: Contents) -> None:
     )
     if contents.attachments:
         console.print(
-            f"Attaches {contents.attachments} parent(s) to items it copied, which a tenant copying "
+            f"Attaches {contents.attachments} parent(s) to items it copied, which a library "
+            "copying "
             "it takes along.",
             highlight=False,
         )

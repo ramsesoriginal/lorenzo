@@ -9,6 +9,7 @@ from rich.table import Table
 
 from lorenzo_cli.evalworker import STANDARD_LISTS, EvalResult
 from lorenzo_cli.importer.plan import ImportPlan
+from lorenzo_cli.tenants import kind_word
 
 
 def print_evaluation(console: Console, result: EvalResult) -> None:
@@ -68,7 +69,7 @@ def print_import_plan(console: Console, plan: ImportPlan, *, strict: bool) -> No
     tenant = plan.tenant
     published = " (published: subscribers will see these changes)" if tenant.published_at else ""
     console.print(
-        f"Tenant [bold]{tenant.slug}[/bold], a {tenant.kind.value} tenant{published}. "
+        f"{kind_word(tenant.kind).capitalize()} [bold]{tenant.slug}[/bold]{published}. "
         f"Map: built-in {plan.loaded.builtin_version}"
         f"{', project ' + plan.loaded.user_map_sha256[:8] if plan.loaded.user_map_sha256 else ''}. "
         f"{PART_TEXT[plan.part]}."

@@ -213,7 +213,7 @@ def test_tenant_list_with_no_tenants_says_so_and_is_not_an_error(tmp_path: Path)
     empty = runner.invoke(app, ["tenant", "list"], obj=rt)
 
     assert empty.exit_code == 0, empty.output
-    assert "don't belong to any tenant" in empty.output
+    assert "don't belong to any library or repository" in empty.output
 
 
 # --- whoami -------------------------------------------------------------------------------

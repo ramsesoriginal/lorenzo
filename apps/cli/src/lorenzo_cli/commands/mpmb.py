@@ -53,7 +53,7 @@ def inspect_files(
         bool, typer.Option("--json", help="Print the whole evaluation as JSON.")
     ] = False,
 ) -> None:
-    """Show what the JavaScript host reads from MPMB files, without touching any tenant.
+    """Show what the JavaScript host reads from MPMB files, without touching anything.
 
     Name MPMB files, the sheet's own data with --base, or both: --base alone shows what the
     sheet ships.
@@ -102,7 +102,7 @@ StrictOption = Annotated[
 AllowPlayOption = Annotated[
     bool,
     typer.Option(
-        "--allow-play-tenant", help="Write to a play tenant, whose content can't be published."
+        "--allow-play-tenant", help="Write to a library, whose content can't be published."
     ),
 ]
 StateOption = Annotated[

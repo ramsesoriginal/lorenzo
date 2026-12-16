@@ -70,7 +70,7 @@ def test_login_token_connects_this_computer_and_the_token_acts_as_the_user(
     who = runner.invoke(app, ["whoami"], obj=runtime())
     assert who.exit_code == 0, who.output
     assert "E2E laptop" in who.output
-    assert "tenants" in who.output
+    assert "access" in who.output
 
     # Full as the user: the creator role carried over, so a tenant can be made with it.
     slug = f"e2e-{uuid.uuid4().hex[:8]}"
