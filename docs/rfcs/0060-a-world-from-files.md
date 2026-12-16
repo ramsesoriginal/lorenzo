@@ -1,8 +1,7 @@
 # 0060 - A world from files
 
-Status: accepted in its shape (2026-12-15, with four more answers on 2026-12-16), decided with the maintainer; not built. What the
-maintainer decided is listed under Decided inputs; the details below it and
-[ADR 0576](../adr/0576-progress-interruption-and-read-back-of-a-large-apply.md) are proposals under review.
+Status: accepted in its shape (2026-12-15, with four more answers on 2026-12-16), decided with the maintainer; the slices marked
+built below are built. What the maintainer decided is listed under Decided inputs; the details below it are proposals.
 Decisions: [ADR 0570](../adr/0570-the-library-document-holds-a-world.md) to [ADR 0580](../adr/0580-a-bulk-write-of-what-hangs-on-events.md).
 Builds on [RFC 0057](0057-the-command-line-for-game-systems.md), which built the library document, on
 [RFC 0059](0059-any-kind-on-any-entry.md), which let it hold every kind, and on
@@ -147,7 +146,7 @@ pipe or with `--json`, and the README and JSON Schema of what it changes.
 | A3 | API: the bulk write of what hangs on events | 0580 | A1 |
 | A4 | API: a picture says its SHA-256 | 0579 | |
 | W1, built | The plan compares every field the document names; `--keep`; writes carry the version the plan read | 0573 | |
-| W2 | Progress by rows, interruption, the read-back | 0576 | W1 |
+| W2, built | Progress by rows, interruption, the read-back | 0576 | W1 |
 | W3 | Format 3 with notes, keys, groups, knowers, verdicts, sources and `about`; `information create` goes | 0570, 0572, 0574 | W2 |
 | W4 | Folders, and texts in files of their own | 0571 | W3 |
 | W5 | Places: `at`, `part_of`, places on a map, members of a social web | 0570 | W4 |

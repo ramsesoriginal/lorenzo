@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -198,11 +199,12 @@ def paused() -> Iterator[None]:
 
 
 @contextmanager
-def waiting(text: str) -> Iterator[None]:
-    """A wait of unknown length: a spinner with the elapsed time, or one plain line."""
+def waiting(text: str) -> Iterator[Callable[[str], None]]:
+    """A wait of unknown length: a spinner with the elapsed time, or one plain line. Gives a
+    function that says what is being waited for now, which a plain line does not repeat."""
     if not animated():
         notice(f"{text}…")
-        yield
+        yield lambda _: None
         return
     from rich.progress import Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 
@@ -216,8 +218,8 @@ def waiting(text: str) -> Iterator[None]:
             transient=True,
         ) as progress,
     ):
-        progress.add_task(text, total=None)
-        yield
+        task = progress.add_task(text, total=None)
+        yield lambda now: progress.update(task, description=now)
 
 
 class Steps:
@@ -272,3 +274,81 @@ def counting(text: str, total: int) -> Iterator[Steps]:
             lambda n: progress.advance(task, n),
             lambda label: progress.update(task, description=label),
         )
+
+
+def clock(seconds: float) -> str:
+    """`0:41`, `12:05`, `1:02:30`."""
+    minutes, second = divmod(int(seconds), 60)
+    hours, minute = divmod(minutes, 60)
+    return f"{hours}:{minute:02}:{second:02}" if hours else f"{minute}:{second:02}"
+
+
+class Levels:
+    """What a run of a plan reports (ADR 0576): the level at work, and each row as it is done. A
+    row is counted once, however many requests it takes. Rows finish in several threads."""
+
+    def __init__(self, total: int) -> None:
+        self.total = total
+        self.done = 0
+        self._lock = threading.Lock()
+        self._name = ""
+        self._rows = self._at = self._refused = 0
+        self._began = 0.0
+
+    def start(self, name: str, rows: int) -> None:
+        self._name, self._rows, self._at, self._refused = name, rows, 0, 0
+        self._began = time.monotonic()
+        self._show()
+
+    def row(self, *, written: bool) -> None:
+        with self._lock:
+            self.done += 1
+            self._at += 1
+            self._refused += not written
+            self._show()
+
+    def end(self) -> None:
+        """One plain line, where nothing moves and no one asked for quiet or for JSON."""
+        if not animated() and not settings.json:
+            refused = f", {self._refused:,} refused" if self._refused else ""
+            took = clock(time.monotonic() - self._began)
+            notice(f"{self._name}: {self._at - self._refused:,} written{refused}, {took}")
+
+    def now(self) -> str:
+        return f"{self._name} {self._at:,} of {self._rows:,} · {self.done:,} of {self.total:,}"
+
+    def _show(self) -> None:
+        """What a bar draws."""
+
+
+@contextmanager
+def levels(total: int) -> Iterator[Levels]:
+    """One bar for a run of `total` rows, that names the level at work and never goes back:
+    `Entries 212 of 400 · 1,310 of 3,000 · 0:41`. No remaining time: levels differ in cost."""
+    if not animated():
+        yield Levels(total)
+        return
+    from rich.progress import BarColumn, Progress, ProgressColumn, SpinnerColumn, Task, TextColumn
+
+    class Elapsed(ProgressColumn):
+        def render(self, task: Task) -> Text:
+            return Text(f"· {clock(task.elapsed or 0)}")
+
+    with (
+        paused(),
+        Progress(
+            SpinnerColumn(),
+            BarColumn(),
+            TextColumn("{task.description}"),
+            Elapsed(),
+            console=err,
+            transient=True,
+        ) as progress,
+    ):
+        bar = progress.add_task("", total=total)
+
+        class Shown(Levels):
+            def _show(self) -> None:
+                progress.update(bar, completed=self.done, description=self.now())
+
+        yield Shown(total)

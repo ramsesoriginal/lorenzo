@@ -38,10 +38,14 @@ LOCALE = "en-US"
 
 
 def side_by_side[T](run: Callable[[T], None], over: Iterable[T]) -> None:
-    """`run` on each, `CONCURRENCY` at a time; the first failure is raised."""
-    with ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
+    """`run` on each, `CONCURRENCY` at a time; the first failure is raised, and what has not begun
+    by then (or by a Ctrl-C) does not begin."""
+    pool = ThreadPoolExecutor(max_workers=CONCURRENCY)
+    try:
         for _ in pool.map(run, over):
             pass
+    finally:
+        pool.shutdown(cancel_futures=True)
 
 
 @dataclass
@@ -125,7 +129,11 @@ class LibraryState:
         return seen
 
 
-def read(client: LorenzoClient, tenant: TenantOut) -> LibraryState:
+def read(
+    client: LorenzoClient, tenant: TenantOut, *, say: Callable[[str], None] | None = None
+) -> LibraryState:
+    """The library. `say` is told how far it is, which costs one request for the number of
+    entries."""
     path = {"tenant_id": tenant.id}
     state = LibraryState(tenant=tenant)
     for system in all_items(client, ops.LIST_SYSTEMS, path=path, of=SystemOut):
@@ -140,7 +148,13 @@ def read(client: LorenzoClient, tenant: TenantOut) -> LibraryState:
             ops.GET_TEMPLATE, path={**path, "template_id": summary.id}
         ).value
     cursor: str | None = None
+    entries = ""
+    if say is not None:
+        count = client.call(ops.LIST_ENTITIES, path=path, query={"page": 1, "size": 1}).value.total
+        entries = f"of {count:,} entries"
     while True:
+        if say is not None:
+            say(f"Reading the library · {len(state.entries):,} {entries}")
         page: EntityExportPage = client.call(
             ops.EXPORT_ENTITIES, path=path, query={"cursor": cursor, "limit": EXPORT_PAGE}
         ).value

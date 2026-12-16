@@ -1,6 +1,7 @@
 """Carrying a plan out (ADR 0497, ADR 0498): level by level, up to four requests at a time within a
 level, and the result listed in the plan's order whatever order the requests finished in. A failure
-stops the levels after its own; what was written stays, and the next apply finds it.
+stops the levels after its own, and a signal everything that has not begun (ADR 0576); what was
+written stays, and the next apply finds it.
 
 A change to what an entry says is sent with the version the plan read (ADR 0573), so an edit made
 since is not lost: the API refuses the write, and the next plan shows it.
@@ -9,9 +10,9 @@ since is not lost: the API refuses the write, and the next plan shows it.
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
+from itertools import groupby
 from typing import Any
 from uuid import UUID
 
@@ -42,9 +43,25 @@ from lorenzo_cli.client.models import (
     SystemUpdate,
 )
 from lorenzo_cli.client.transport import LorenzoClient
+from lorenzo_cli.console import Levels
+from lorenzo_cli.interrupts import Stop
 from lorenzo_cli.library import formulas, grants, templates
 from lorenzo_cli.library.document import Document
-from lorenzo_cli.library.planner import Action, Plan
+from lorenzo_cli.library.planner import (
+    AFTER_ENTRIES,
+    CHANGE,
+    CHANGE_LATER,
+    ENTRY,
+    GROUP,
+    KIND_LATER,
+    REMOVE,
+    ROOT,
+    STAT,
+    STAT_HINTS,
+    SYSTEM,
+    Action,
+    Plan,
+)
 from lorenzo_cli.library.state import CONCURRENCY, LOCALE, LibraryState, description_payloads
 
 CHANGED_SINCE = "it changed since the plan. Plan again to see it as it is now."
@@ -54,13 +71,24 @@ CHANGED_SINCE = "it changed since the plan. Plan again to see it as it is now."
 class Result:
     done: list[Action] = field(default_factory=list)
     failed: list[tuple[Action, str]] = field(default_factory=list)
+    # Not reached: after a failure or an interruption.
     skipped: list[Action] = field(default_factory=list)
+    # Sent when it was stopped at once, without an answer.
+    unknown: list[Action] = field(default_factory=list)
+    interrupted: bool = False
+    # Where the library does not say what was written; None while nobody has looked.
+    differences: list[Action] | None = None
 
     def as_json(self) -> dict[str, Any]:
         return {
+            "interrupted": self.interrupted,
             "done": [a.as_json() for a in self.done],
             "failed": [{**a.as_json(), "reason": why} for a, why in self.failed],
             "skipped": [a.as_json() for a in self.skipped],
+            "unknown": [a.as_json() for a in self.unknown],
+            "differences": None
+            if self.differences is None
+            else [a.as_json() for a in self.differences],
         }
 
 
@@ -565,59 +593,108 @@ class _Writer:
         self.client.call(ops.DELETE_ENTITY, path=path, if_match=current.etag)
 
 
+# What the levels of a plan are called while it runs, each with the first level of its range.
+LEVEL_NAMES = (
+    (SYSTEM, "System"),
+    (GROUP, "Groups"),
+    (STAT, "Stats"),
+    (STAT_HINTS, "Stat details"),
+    (CHANGE, "Changes"),
+    (ENTRY, "Entries"),
+    (KIND_LATER, "Kinds"),
+    (CHANGE_LATER, "Later changes"),
+    (AFTER_ENTRIES, "Values and texts"),
+    (ROOT, "Root"),
+    (REMOVE, "Removals"),
+)
+# How long a wait for the requests in flight lasts before it looks for a signal.
+LOOK = 0.1
+
+
+def level_name(level: int) -> str:
+    return next(name for first, name in reversed(LEVEL_NAMES) if level >= first)
+
+
 def apply(
     client: LorenzoClient,
     plan: Plan,
     state: LibraryState,
     *,
-    advance: Callable[[], None] = lambda: None,
-    describe: Callable[[str], None] = lambda text: None,
+    levels: Levels | None = None,
+    stop: Stop | None = None,
 ) -> Result:
-    """Write the plan. A plan with problems is never applied."""
+    """Write the plan. A plan with problems is never applied. `stop` is looked at before every
+    request: once it is asked, those in flight are waited for and nothing else is started."""
     if plan.problems:
         raise ValueError("A plan with problems is never applied.")
     writer = _Writer(client, plan, state)
-    result = Result()
-    levels = plan.levels()
+    levels = levels or Levels(len(plan.actions))
+    stop = stop or Stop()
+    started: set[int] = set()
+    # By action: None when it was written, else why not.
+    outcomes: dict[int, str | None] = {}
 
-    def one(action: Action) -> str | None:
-        """None when it was written, else why not."""
-        describe(f"{action.verb} {action.kind} {action.key}")
+    def one(action: Action) -> None:
+        started.add(id(action))
+        why: str | None = None
         try:
             writer.run(action)
-            return None
         except StaleResourceError:
-            return CHANGED_SINCE
+            why = CHANGED_SINCE
         except (LorenzoApiError, LorenzoConnectionError) as exc:
-            return str(exc)
+            why = str(exc)
         except Exception as exc:  # reported with the action, not lost in a worker thread
-            return f"{type(exc).__name__}: {exc}"
-        finally:
-            advance()
+            why = f"{type(exc).__name__}: {exc}"
+        outcomes[id(action)] = why
+        levels.row(written=why is None)
 
-    def in_turn(actions: list[Action]) -> list[str | None]:
-        return [one(action) for action in actions]
+    def in_turn(actions: list[Action]) -> None:
+        for action in actions:
+            if stop.asked:
+                return
+            one(action)
 
-    for index, level in enumerate(levels):
-        # Writes to one row run one after another, each with the version the one before it gave;
-        # different rows run side by side.
+    def written(level: list[Action], pool: ThreadPoolExecutor) -> bool:
+        """Whether all of the level was. Writes to one row run one after another, each with the
+        version the one before it gave; different rows run side by side."""
         by_row: dict[str, list[Action]] = {}
         for action in level:
             by_row.setdefault(action.key.split(": ")[0], []).append(action)
-        with ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
-            answers = list(pool.map(in_turn, by_row.values()))
-        why_not = {
-            id(action): why
-            for actions, whys in zip(by_row.values(), answers, strict=True)
-            for action, why in zip(actions, whys, strict=True)
-        }
-        outcomes = [why_not[id(action)] for action in level]
-        for action, why in zip(level, outcomes, strict=True):
+        running = {pool.submit(in_turn, actions) for actions in by_row.values()}
+        while running:
+            # In short waits, since on Windows a signal is not seen during a long one.
+            finished, running = wait(running, timeout=LOOK)
+            for future in finished:
+                future.result()
+            stop.tell()
+            if stop.at_once:
+                return False
+        return all(outcomes.get(id(action), "") is None for action in level)
+
+    pool = ThreadPoolExecutor(max_workers=CONCURRENCY)
+    try:
+        for name, same_name in groupby(plan.levels(), key=lambda rows: level_name(rows[0].level)):
+            parts = list(same_name)
+            levels.start(name, sum(len(part) for part in parts))
+            whole = all(written(part, pool) for part in parts)
+            levels.end()
+            if not whole or stop.asked:
+                break
+    finally:
+        pool.shutdown(wait=not stop.at_once, cancel_futures=True)
+
+    # In the plan's order, whatever finished first.
+    known, began = dict(outcomes), set(started)
+    result = Result(interrupted=stop.asked)
+    for action in plan.actions:
+        if id(action) in known:
+            why = known[id(action)]
             if why is None:
                 result.done.append(action)
             else:
                 result.failed.append((action, why))
-        if result.failed:
-            result.skipped = [a for later in levels[index + 1 :] for a in later]
-            break
+        elif id(action) in began:
+            result.unknown.append(action)
+        else:
+            result.skipped.append(action)
     return result

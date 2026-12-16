@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 
 from rich.table import Table
@@ -27,7 +28,7 @@ def plan_json(plan: Plan, result: Result | None = None) -> dict[str, Any]:
         "notes": plan.notes,
     }
     if result is not None:
-        document["result"] = result.as_json()
+        document["result"] = {**result.as_json(), "by_kind": by_kind(plan, result)}
     return document
 
 
@@ -97,12 +98,55 @@ def print_plan(plan: Plan, *, full: bool = False) -> None:
         console.err.print(console.status("refused", problem), soft_wrap=True)
 
 
-def print_result(result: Result) -> None:
-    done = len(result.done)
-    console.out.print(console.status("done", f"{done} written."), soft_wrap=True)
+def by_kind(plan: Plan, result: Result) -> list[dict[str, Any]]:
+    """For each kind of row, in the plan's order, how many were created, changed and so on."""
+    counted: dict[str, Counter[str]] = {}
+    for a in [*plan.actions, *plan.kept]:
+        counted.setdefault(a.kind, Counter())
+    said = {"create": "created", "change": "changed", "remove": "removed"}
+    for a in result.done:
+        counted[a.kind][said[a.verb]] += 1
+    for word, actions in (
+        ("kept", plan.kept),
+        ("refused", [a for a, _ in result.failed]),
+        ("not reached", result.skipped),
+        ("unknown", result.unknown),
+    ):
+        for a in actions:
+            counted[a.kind][word] += 1
+    return [
+        {"kind": kind} | {word.replace(" ", "_"): counts[word] for word in OUTCOMES}
+        for kind, counts in counted.items()
+    ]
+
+
+OUTCOMES = ("created", "changed", "removed", "kept", "refused", "not reached", "unknown")
+
+
+def print_result(plan: Plan, result: Result) -> None:
+    """The same after success, failure and interruption (ADR 0576): what happened to each kind of
+    row, then each refused row with the API's message, then where the library differs."""
+    out = console.out
+    out.print(console.status("done", f"{len(result.done)} written."), soft_wrap=True)
+    rows = by_kind(plan, result)
+    shown = [w for w in OUTCOMES if any(row[w.replace(" ", "_")] for row in rows)]
+    table = Table("what", *shown, box=None, pad_edge=False)
+    for row in rows:
+        table.add_row(row["kind"], *(str(row[w.replace(" ", "_")] or "") for w in shown))
+    out.print(table)
     for action, why in result.failed:
         console.error(f"{action.verb} {action.kind} {action.key}: {why}")
-    if result.skipped:
+    if result.unknown:
+        names = ", ".join(f"{a.kind} {a.key}" for a in result.unknown)
         console.warning(
-            f"{len(result.skipped)} not written, after the failure; apply again to finish."
+            f"stopped at once: {len(result.unknown)} sent without an answer, so they may or may "
+            f"not be written: {names}."
         )
+    if result.skipped:
+        after = "the interruption" if result.interrupted else "the failure"
+        console.warning(f"{len(result.skipped)} not written, after {after}; apply again to finish.")
+    if result.differences:
+        for action in result.differences:
+            console.error(f"not as the files say: {action.kind} {action.key}: {action.detail}")
+    elif result.differences is not None:
+        out.print(console.status("done", "The library matches the files."), soft_wrap=True)
