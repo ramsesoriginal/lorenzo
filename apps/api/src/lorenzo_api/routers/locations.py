@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Select, delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from lorenzo_api.client_ids import replayed
 from lorenzo_api.date_lens import lens_for_request
 from lorenzo_api.dependencies import (
     CurrentUser,
@@ -352,6 +353,16 @@ async def create_location(
     """A Location, restricted unless `is_public`. With `parent_id` it is made a part of that
     Location in the same transaction."""
     vis = await require_manager(session, user, tenant_id)
+    if (
+        old := await replayed(
+            session,
+            response,
+            tenant_id=tenant_id,
+            entity_id=body.id,
+            read=lambda made: get_location(tenant_id, made, response, session, user),
+        )
+    ) is not None:
+        return old
     parent = None
     if body.parent_id is not None:
         parent = await _visible_location(session, user, tenant_id, body.parent_id)

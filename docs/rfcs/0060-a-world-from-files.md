@@ -142,7 +142,7 @@ pipe or with `--json`, and the README and JSON Schema of what it changes.
 
 | Slice | What | ADR | Builds on |
 | --- | --- | --- | --- |
-| A1 | API: every create with an id replays it, a taken name is a 409, concurrent values on one entry work | 0577 | |
+| A1, built | API: every create with an id replays it, a taken name is a 409, concurrent values on one entry work | 0577 | |
 | A2 | API: the bulk write of entries with their notes | 0578 | A1 |
 | A3 | API: the bulk write of what hangs on events | 0580 | A1 |
 | A4 | API: a picture says its SHA-256 | 0579 | |

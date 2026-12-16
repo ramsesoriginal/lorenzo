@@ -1,6 +1,6 @@
 # 0577 - A create replays its id, and a taken name is a 409
 
-Status: accepted (2026-12-15), decided with the maintainer, not built. Slice A1 of [RFC 0060](../rfcs/0060-a-world-from-files.md). Completes [ADR 0222](0222-ids-made-by-the-client.md) and [ADR 0107](0107-entity-slugs-and-batch-resolve.md).
+Status: accepted (2026-12-15), decided with the maintainer, built (2026-12-16). Slice A1 of [RFC 0060](../rfcs/0060-a-world-from-files.md). Completes [ADR 0222](0222-ids-made-by-the-client.md) and [ADR 0107](0107-entity-slugs-and-batch-resolve.md).
 
 ## Context
 
@@ -27,4 +27,11 @@ Ids for inventory items, campaigns and verdicts, and the API document's `If-Matc
 ## Consequences
 
 - A client can repeat any create that takes an id, after a lost answer or an interrupted run.
-- The change is additive for the API document: eight routes gain a 200.
+- The change is additive for the API document.
+
+## As built (slice A1)
+
+- The 200 of a replay is not in the API document, as it is not for the creates that replayed before. The one change there is the text of the relationships bulk route.
+- A replay answers with the route's own read of the entry, so its `ETag` is the one a read gives. It has no `Location`: the body has the id.
+- In the bulk route a replayed create counts neither as new nor against the limit of relationships, and the standings sent with it are not written.
+- The test that sends every create twice reads the list of routes from the API document, so a new create that takes an `id` fails it until it is added.

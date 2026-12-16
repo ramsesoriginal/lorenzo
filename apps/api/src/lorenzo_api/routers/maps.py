@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from lorenzo_api.activity_log import record_activity
+from lorenzo_api.client_ids import replayed
 from lorenzo_api.date_lens import lens_for_request
 from lorenzo_api.dependencies import (
     CurrentUser,
@@ -442,6 +443,16 @@ async def create_map(
 ) -> MapOut:
     """A Map, restricted unless `is_public`."""
     vis = await require_manager(session, user, tenant_id)
+    if (
+        old := await replayed(
+            session,
+            response,
+            tenant_id=tenant_id,
+            entity_id=body.id,
+            read=lambda made: get_map(tenant_id, made, response, session, user),
+        )
+    ) is not None:
+        return old
     try:
         system = validate_system(body.system)
         theme = validate_theme_hint(body.theme_hint)

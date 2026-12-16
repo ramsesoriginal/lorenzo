@@ -4735,7 +4735,9 @@ export interface paths {
          *     An operation that is refused refuses the request with that operation's own problem (its status
          *     and type) and its position as `operation`, and nothing is written. A relationship is addressed
          *     by the ETag it was read at; a request holds every operation to that version, so two standings
-         *     of one relationship can go in together.
+         *     of one relationship can go in together. A create whose `id` is a relationship the library
+         *     already has is a replay: it is answered as it is and writes nothing, its standings included
+         *     (ADR 0577).
          */
         post: operations["write_relationships"];
         delete?: never;

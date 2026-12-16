@@ -14,6 +14,7 @@ from lorenzo_calendar import CalendarDate, CalendarDefinition, from_day, to_day
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, text
 
+from lorenzo_api.client_ids import replayed
 from lorenzo_api.clock_values import Rational, ReadingRange
 from lorenzo_api.dependencies import (
     CurrentUser,
@@ -235,6 +236,16 @@ async def create_clock(
 ) -> ClockOut:
     await require_tenant_participant(session, tenant_id=tenant_id, user=user)
     await require_event_order_access(session, user, tenant_id)
+    if (
+        old := await replayed(
+            session,
+            response,
+            tenant_id=tenant_id,
+            entity_id=body.id,
+            read=lambda made: get_clock(tenant_id, made, session, user, response),
+        )
+    ) is not None:
+        return old
     await mutation_lock(session, tenant_id)
     entity = await create_entry(
         session,
