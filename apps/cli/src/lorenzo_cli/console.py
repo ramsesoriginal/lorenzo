@@ -44,6 +44,7 @@ STATUS: dict[str, tuple[str, str, str]] = {
     "create": ("+", "create", "green"),
     "change": ("~", "change", "yellow"),
     "remove": ("-", "remove", "red"),
+    "kept": ("=", "kept", "cyan"),
     "warning": ("⚠", "warning", "yellow"),
     "refused": ("✗", "refused", "red"),
     "error": ("✗", "error", "red"),

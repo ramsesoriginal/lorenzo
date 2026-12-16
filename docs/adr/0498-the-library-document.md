@@ -63,8 +63,8 @@ Formula notation (RFC 0016), unit conversion, documents in another format, a mer
   `lorenzo export SLUG` stands for `lorenzo export system SLUG`.
 - The entries a document holds are its vocabulary: an entry under the system's root (or under no root, for `neutral`) is exported,
   and pruned, only when it is a feature or something inherits from it; a leaf item imported under a root is content.
-- `--prune` is refused for a document without a `[system]`: nothing tells a neutral row a document made from one the library made.
-- A description is created when an entry has none; one whose text differs is reported, not rewritten.
+- (Changed by [ADR 0573](0573-the-document-wins.md): such a document now prunes its rows' own lists, and no row.) `--prune` is refused for a document without a `[system]`: nothing tells a neutral row a document made from one the library made.
+- A description is created when an entry has none; one whose text differs is reported, not rewritten (rewritten since ADR 0573).
 - A library is read with the entry export (ADR 0262) in pages of 500. Writes to one row run in turn, different rows four at a
   time: two values written to one entry at once both add its stat group, and the API refuses the second.
 
@@ -93,4 +93,4 @@ a document carries every kind an entry has, never only some of them and never `i
 
 ## Addendum (2026-12-15): a world
 
-Decided in [RFC 0060](../rfcs/0060-a-world-from-files.md), not built: format 3 holds notes, knowledge and links ([ADR 0570](0570-the-library-document-holds-a-world.md)) and play ([ADR 0574](0574-play-in-a-document.md)), a document may be a folder with Markdown in it ([ADR 0571](0571-a-document-is-a-file-or-a-folder.md)), and every field it names is compared and written ([ADR 0573](0573-the-document-wins.md)), which ends the two exceptions under "As built" and in the addendum above.
+Decided in [RFC 0060](../rfcs/0060-a-world-from-files.md), not built: format 3 holds notes, knowledge and links ([ADR 0570](0570-the-library-document-holds-a-world.md)) and play ([ADR 0574](0574-play-in-a-document.md)), and a document may be a folder with Markdown in it ([ADR 0571](0571-a-document-is-a-file-or-a-folder.md)). Built: every field a document names is compared and written ([ADR 0573](0573-the-document-wins.md)), which ends the two exceptions under "As built" and in the addendum above.

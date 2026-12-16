@@ -20,6 +20,8 @@ from pydantic import (
     model_validator,
 )
 
+from lorenzo_cli.client.models import Layout
+
 FORMAT = 2
 SYSTEM_SLUG = r"^[a-z][a-z0-9]{0,31}$"
 ENTRY_SLUG = r"^[A-Za-z0-9][A-Za-z0-9_-]*$"
@@ -162,7 +164,7 @@ class SceneData(_Row):
 
 
 class SocialWebData(_Row):
-    layout: str = Field(min_length=1)
+    layout: Layout
 
 
 # The kinds that need data, and the entry field that holds it (named as the kind).
@@ -180,7 +182,7 @@ KIND_DATA: dict[str, type[_Row]] = {
 }
 
 
-def references(data: _Row) -> list[str]:
+def references(data: BaseModel) -> list[str]:
     """The slugs of the entries a kind's data names."""
     names = ("end_a", "end_b", "calendar", "parent_period", "book", "scene")
     return [v for n in names if isinstance(v := getattr(data, n, None), str)]

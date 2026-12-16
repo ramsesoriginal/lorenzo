@@ -52,11 +52,13 @@ def stat(name: str, of: StatGroupOut, kind: str = "int", **extra: object) -> Sta
     )
 
 
-def entry(slug: str, *parents: EntryState, values: dict | None = None) -> EntryState:
+def entry(
+    slug: str, *parents: EntryState, values: dict | None = None, name: str | None = None
+) -> EntryState:
     return EntryState(
         id=uuid.uuid4(),
         slug=slug,
-        name=slug,
+        name=name or slug,
         kinds=["item"],
         parent_ids=[p.id for p in parents],
         values=values or {},
@@ -71,8 +73,8 @@ def applied() -> LibraryState:
     vitals = group("ds_vitals", system)
     stamina = stat("ds_stamina", vitals, min_value=0.0, max_value=20.0)
     bite = stat("ds_bite", vitals, "dice")
-    root = entry("ds-root")
-    hunter = entry("ds-hunter", root, values={stamina.id: 12, bite.id: "1d6"})
+    root = entry("ds-root", name="Dust and Sun")
+    hunter = entry("ds-hunter", root, values={stamina.id: 12, bite.id: "1d6"}, name="Hunter")
     system.root_entry_id = root.id
     state.systems = {"ds": system}
     state.groups = {"ds_vitals": vitals}
@@ -182,14 +184,15 @@ def test_prune_removes_only_the_systems_rows_the_document_no_longer_names() -> N
     assert any("ds-category would go" in p for p in plan.problems)  # the sword inherits from it
 
 
-def test_prune_needs_a_system() -> None:
-    plan = make_plan(parse('format = 1\nname = "n"\n'), library(), prune=True)
+def test_prune_without_a_system_removes_no_row() -> None:
+    state = applied()
+    plan = make_plan(parse('format = 1\nname = "n"\n'), state, prune=True)
 
-    assert any("has no [system]" in p for p in plan.problems)
+    assert plan.actions == [] and plan.problems == []
 
 
 def test_dice_are_the_same_however_they_are_written() -> None:
-    from lorenzo_cli.library.planner import same
+    from lorenzo_cli.library.compare import same
 
     assert same("d6", "1d6") and same("1W6", "1d6") and same("4d6dl1", "4D6DL1")
     assert not same("2d6", "1d6") and not same("d8", "d6")

@@ -9,7 +9,7 @@ from rich.table import Table
 from rich.text import Text
 
 from lorenzo_cli import console
-from lorenzo_cli.library.planner import Plan
+from lorenzo_cli.library.planner import Action, Plan
 from lorenzo_cli.library.writer import Result
 from lorenzo_cli.terminal_script import safe
 
@@ -19,8 +19,10 @@ def plan_json(plan: Plan, result: Result | None = None) -> dict[str, Any]:
         "document": plan.document.name,
         "library": plan.tenant.slug,
         "prune": plan.prune,
+        "keep": plan.keep,
         "counts": plan.counts(),
         "actions": [a.as_json() for a in plan.actions],
+        "kept": [a.as_json() for a in plan.kept],
         "problems": plan.problems,
         "notes": plan.notes,
     }
@@ -34,6 +36,8 @@ def counts_line(plan: Plan) -> str:
     said = [f"{counts['create']} to create", f"{counts['change']} to change"]
     if plan.prune:
         said.append(f"{counts['remove']} to remove")
+    if plan.kept:
+        said.append(f"{len(plan.kept)} kept as the library has them")
     return ", ".join(said)
 
 
@@ -49,22 +53,24 @@ def print_plan(plan: Plan, *, full: bool = False) -> None:
     out.print(
         Text(f"{plan.document.name} into {plan.tenant.slug}: {counts_line(plan)}."), soft_wrap=True
     )
-    listed = list(plan.actions)
-    summed: list[Any] = []
-    if not full and len(plan.actions) > LONG:
-        listed = [a for a in plan.actions if a.verb != "create"]
-        summed = [a for a in plan.actions if a.verb == "create"]
+    # Each row with the word it is listed under: a kept one is a change that is not made.
+    rows: list[tuple[str, Action]] = [(a.verb, a) for a in plan.actions]
+    rows += [("kept", a) for a in plan.kept]
+    listed, summed = rows, []
+    if not full and len(rows) > LONG:
+        listed = [r for r in rows if r[0] != "create"]
+        summed = [r for r in rows if r[0] == "create"]
         if len(listed) > LONG:
-            listed, summed = [], list(plan.actions)
+            listed, summed = [], rows
     if summed:
         groups: dict[tuple[str, str], list[str]] = {}
-        for action in summed:
-            groups.setdefault((action.verb, action.kind), []).append(action.key)
+        for word, action in summed:
+            groups.setdefault((word, action.kind), []).append(action.key)
         table = Table("", "what", "how many", "for example", box=None, pad_edge=False)
-        for (verb, kind), keys in groups.items():
+        for (word, kind), keys in groups.items():
             more = f", and {len(keys) - EXAMPLES} more" if len(keys) > EXAMPLES else ""
             table.add_row(
-                console.status(verb),
+                console.status(word),
                 kind,
                 str(len(keys)),
                 Text(safe(", ".join(keys[:EXAMPLES]) + more)),
@@ -72,9 +78,9 @@ def print_plan(plan: Plan, *, full: bool = False) -> None:
         out.print(table)
     if listed:
         table = Table("", "what", "name", "detail", box=None, pad_edge=False)
-        for action in listed:
+        for word, action in listed:
             table.add_row(
-                console.status(action.verb),
+                console.status(word),
                 action.kind,
                 Text(safe(action.key)),
                 Text(safe(action.detail)),

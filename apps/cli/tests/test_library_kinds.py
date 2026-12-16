@@ -132,11 +132,12 @@ def test_an_export_carries_each_kinds_data_and_leaves_out_play() -> None:
     year = _entry("year-1", ["calendar_period"], root)
     saga = _entry("saga", ["book"], root)
     first = _entry("saga-first", ["edition"], root)
+    sight = _entry("sight", ["feature"], root)
     hero = _entry("hero", ["being", "character"], root)
     play = _entry("play", ["session"], root)
     # Each is something others inherit from, so the system's document holds it.
     leaf = _entry("leaf", ["item"], gate, harbor, road, reckoning, year, saga, first, hero, play)
-    state = _state(root, gate, harbor, road, reckoning, year, saga, first, hero, play, leaf)
+    state = _state(root, gate, harbor, road, reckoning, year, saga, first, sight, hero, play, leaf)
     state.kind_data = {
         harbor.id: {"map": {"system": {"kind": "flat"}}},
         road.id: {"connection": {"end_a": harbor.id, "end_b": gate.id, "one_way": True}},
@@ -144,6 +145,8 @@ def test_an_export_carries_each_kinds_data_and_leaves_out_play() -> None:
         year.id: {"calendar_period": {"calendar": reckoning.id, "year": 1}},
         first.id: {"edition": {"book": saga.id}},
     }
+    state.public = {harbor.id: True, root.id: False}
+    state.feature_columns = {sight.id: {"repeatable": True, "starts_inactive": False}}
     state.systems["w"] = cast(
         Any,
         type("S", (), {"id": uuid.uuid4(), "slug": "w", "name": "W", "root_entry_id": root.id}),
@@ -159,6 +162,8 @@ def test_an_export_carries_each_kinds_data_and_leaves_out_play() -> None:
     assert rows["year-1"].calendar_period.calendar == "reckoning"
     assert rows["saga-first"].edition is not None and rows["saga-first"].edition.book == "saga"
     assert rows["hero"].kinds == ["being"]
+    assert rows["harbor"].public and "public" not in rows["root"].model_dump(exclude_defaults=True)
+    assert (rows["sight"].repeatable, rows["sight"].starts_inactive) == (True, None)
     assert "play" not in rows
     assert any("play" in note for note in state.notes)
     assert parse(to_toml(doc)) == doc

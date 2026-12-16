@@ -20,9 +20,11 @@ from lorenzo_cli.library.render import counts_line, plan_json, print_plan, print
 from lorenzo_cli.library.state import (
     LibraryState,
     read,
+    read_feature_columns,
     read_formulas,
     read_kind_data,
     read_prerequisites,
+    read_public,
 )
 from lorenzo_cli.library.writer import apply as write_plan
 from lorenzo_cli.runtime import Runtime, _client, _reporting_errors, may_write
@@ -44,7 +46,15 @@ PruneOption = Annotated[
     bool,
     typer.Option(
         "--prune",
-        help="Also remove what the document's system no longer names (shown first; ADR 0498).",
+        help="Also remove what the document's system no longer names or, for a document without "
+        "one, the parents and tags its entries no longer name (shown first).",
+    ),
+]
+KeepOption = Annotated[
+    bool,
+    typer.Option(
+        "--keep",
+        help="Overwrite nothing: make what is new, add what is missing, list what differs.",
     ),
 ]
 JsonOption = Annotated[bool, typer.Option("--json", help="Print the plan as one JSON document.")]
@@ -62,11 +72,12 @@ def _document(file: Path | None, starter: str | None) -> Document:
         raise SelfServiceError(str(exc)) from exc
 
 
-def read_formulas_for(
+def read_compared(
     client: LorenzoClient, state: LibraryState, doc: Document, *, prune: bool
 ) -> None:
-    """The formulas the plan compares: on the entries the document's formulas name, and, when
-    pruning a system, on its vocabulary entries."""
+    """What the plan compares and the library's export does not say, for the entries the document
+    names: formulas (when pruning a system, on its vocabulary entries too), a feature's columns and
+    prerequisites, an item's `public` flag, and the data of each kind (ADR 0573)."""
     wanted = {e.id for f in doc.formula if (e := state.entry(f.on)) is not None}
     if prune and doc.system is not None and doc.system.slug in state.systems:
         wanted |= {e.id for e in chosen(state, doc.system.slug)}
@@ -77,17 +88,31 @@ def read_formulas_for(
         if row.prerequisites is not None and (e := state.entry(row.slug)) is not None
     }
     read_prerequisites(client, state, features)
+    held = {e.slug: e for e in state.entries.values()}
+    rows = [(row, e) for row in doc.entry if (e := held.get(row.slug)) is not None]
+    public = {e.id for row, e in rows if "public" in row.model_fields_set and "item" in e.kinds}
+    columns = {
+        e.id
+        for row, e in rows
+        if "feature" in e.kinds and (row.repeatable is not None or row.starts_inactive is not None)
+    }
+    data = {(e.id, kind) for row, e in rows for kind in row.data()}
+    read_public(client, state, public)
+    read_feature_columns(client, state, columns)
+    read_kind_data(
+        client, state, {i for i, _ in data}, only=lambda entry_id, kind: (entry_id, kind) in data
+    )
 
 
 def _planned(
-    runtime: Runtime, tenant: str, doc: Document, *, prune: bool, writes: bool
+    runtime: Runtime, tenant: str, doc: Document, *, prune: bool, keep: bool, writes: bool
 ) -> tuple[Plan, LibraryState]:
     with _client(runtime, writes=writes) as client:
         target = resolve_tenant(client, tenant)
         with console.waiting(f"Reading {target.slug}"):
             state = read(client, target)
-            read_formulas_for(client, state, doc, prune=prune)
-    return make_plan(doc, state, prune=prune), state
+            read_compared(client, state, doc, prune=prune)
+    return make_plan(doc, state, prune=prune, keep=keep), state
 
 
 @app.command("plan")
@@ -97,16 +122,18 @@ def plan_command(
     file: FileArgument = None,
     starter: StarterOption = None,
     prune: PruneOption = False,
+    keep: KeepOption = False,
     full: FullOption = False,
     as_json: JsonOption = False,
 ) -> None:
     """Work out what applying a document would do, and change nothing.
 
-    Exit codes: 0 nothing to do, 2 changes pending, 1 something it cannot do.
+    Exit codes: 0 nothing to do (with --keep also when only kept rows remain), 2 changes pending,
+    1 something it cannot do.
     """
     with _reporting_errors():
         doc = _document(file, starter)
-        plan, _ = _planned(ctx.obj, tenant, doc, prune=prune, writes=False)
+        plan, _ = _planned(ctx.obj, tenant, doc, prune=prune, keep=keep, writes=False)
     if as_json:
         console.emit(plan_json(plan))
     else:
@@ -121,6 +148,7 @@ def apply_command(
     file: FileArgument = None,
     starter: StarterOption = None,
     prune: PruneOption = False,
+    keep: KeepOption = False,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Show the plan and write nothing (as `plan`).")
     ] = False,
@@ -130,9 +158,10 @@ def apply_command(
 ) -> None:
     """Apply a document: create what the library lacks and set what the document names.
 
-    It never deletes, unless --prune; a second apply finds what the first made. Exit codes: 0 done
-    or nothing to do, 2 not written (asked, declined, or --dry-run with changes), 1 refused or
-    failed.
+    The document wins: what differs in the library is overwritten, after the plan has shown it;
+    --keep leaves it. It never deletes, unless --prune; a second apply finds what the first made.
+    Exit codes: 0 done or nothing to do, 2 not written (asked, declined, or --dry-run with
+    changes), 1 refused or failed.
     """
     runtime: Runtime = ctx.obj
     with _reporting_errors():
@@ -141,8 +170,8 @@ def apply_command(
             target = resolve_tenant(client, tenant)
             with console.waiting(f"Reading {target.slug}"):
                 state = read(client, target)
-                read_formulas_for(client, state, doc, prune=prune)
-            plan = make_plan(doc, state, prune=prune)
+                read_compared(client, state, doc, prune=prune)
+            plan = make_plan(doc, state, prune=prune, keep=keep)
             if not as_json:
                 print_plan(plan, full=full)
             if plan.problems or dry_run or not plan.actions:
@@ -174,7 +203,10 @@ def _export(ctx: typer.Context, tenant: str, system: str | None, output: Path | 
         try:
             entries = chosen(state, system)
             read_formulas(client, state, {e.id for e in entries})
-            read_prerequisites(client, state, {e.id for e in entries if "feature" in e.kinds})
+            features = {e.id for e in entries if "feature" in e.kinds}
+            read_prerequisites(client, state, features)
+            read_feature_columns(client, state, features)
+            read_public(client, state, {e.id for e in entries if "item" in e.kinds})
             read_kind_data(client, state, {e.id for e in entries})
             text = to_toml(export(state, system))
         except ExportError as exc:

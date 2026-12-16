@@ -146,7 +146,7 @@ pipe or with `--json`, and the README and JSON Schema of what it changes.
 | A2 | API: the bulk write of entries with their notes | 0578 | A1 |
 | A3 | API: the bulk write of what hangs on events | 0580 | A1 |
 | A4 | API: a picture says its SHA-256 | 0579 | |
-| W1 | The plan compares every field the document names; `--keep`; writes carry the version the plan read | 0573 | |
+| W1, built | The plan compares every field the document names; `--keep`; writes carry the version the plan read | 0573 | |
 | W2 | Progress by rows, interruption, the read-back | 0576 | W1 |
 | W3 | Format 3 with notes, keys, groups, knowers, verdicts, sources and `about`; `information create` goes | 0570, 0572, 0574 | W2 |
 | W4 | Folders, and texts in files of their own | 0571 | W3 |
