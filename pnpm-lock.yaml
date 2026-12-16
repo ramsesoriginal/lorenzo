@@ -744,9 +744,6 @@ importers:
       '@lorenzo/brand':
         specifier: workspace:*
         version: link:../../packages/brand
-      '@lorenzo/entry-preview':
-        specifier: workspace:*
-        version: link:../../packages/entry-preview
       '@lorenzo/graph-renderer':
         specifier: workspace:*
         version: link:../../packages/graph-renderer
@@ -762,9 +759,6 @@ importers:
       '@lorenzo/page-dom':
         specifier: workspace:*
         version: link:../../packages/page-dom
-      '@lorenzo/period-picker':
-        specifier: workspace:*
-        version: link:../../packages/period-picker
       '@lorenzo/read-cache':
         specifier: workspace:*
         version: link:../../packages/read-cache
