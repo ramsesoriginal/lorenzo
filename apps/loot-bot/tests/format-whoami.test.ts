@@ -88,22 +88,22 @@ describe("formatWhoamiEmbed", () => {
 
   it("labels an owner membership", () => {
     const embed = formatWhoamiEmbed(profile({ membershipRole: "owner" })).toJSON();
-    expect(embed.fields?.find((f) => f.name === "Tenant role")?.value).toBe("Owner");
+    expect(embed.fields?.find((f) => f.name === "Role in this library")?.value).toBe("Owner");
   });
 
   it("labels an orga membership as Organizer", () => {
     const embed = formatWhoamiEmbed(profile({ membershipRole: "orga" })).toJSON();
-    expect(embed.fields?.find((f) => f.name === "Tenant role")?.value).toBe("Organizer");
+    expect(embed.fields?.find((f) => f.name === "Role in this library")?.value).toBe("Organizer");
   });
 
   it("labels an author membership", () => {
     const embed = formatWhoamiEmbed(profile({ membershipRole: "author" })).toJSON();
-    expect(embed.fields?.find((f) => f.name === "Tenant role")?.value).toBe("Author");
+    expect(embed.fields?.find((f) => f.name === "Role in this library")?.value).toBe("Author");
   });
 
   it("explains a null membershipRole as the normal player case, not an error", () => {
     const embed = formatWhoamiEmbed(profile()).toJSON();
-    expect(embed.fields?.find((f) => f.name === "Tenant role")?.value).toBe(
+    expect(embed.fields?.find((f) => f.name === "Role in this library")?.value).toBe(
       "Player (no library-wide admin role)",
     );
   });
