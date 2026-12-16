@@ -203,7 +203,8 @@ async def get_public_entry_picture(
 
 def _library_not_found(tenant_id: uuid.UUID, repository_id: uuid.UUID) -> RepositoryNotFoundError:
     return RepositoryNotFoundError(
-        detail=f"No published repository {repository_id} is granted to tenant {tenant_id}"
+        detail=f"No published repository {repository_id} is granted to library or repository "
+        f"{tenant_id}"
     )
 
 

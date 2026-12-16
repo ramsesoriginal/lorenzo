@@ -189,7 +189,7 @@ async def create_entry(
         )
         if taken is not None:
             raise EntitySlugConflictError(
-                detail=f"Slug {slug!r} is already in use in tenant {tenant_id}"
+                detail=f"Slug {slug!r} is already in use in library or repository {tenant_id}"
             )
     for kind in ("connection", "relationship"):
         if kind in kinds:

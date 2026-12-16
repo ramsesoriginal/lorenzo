@@ -343,7 +343,7 @@ async def _require_knower_entity_exists(
     0001's own three knower cases (character, group, player) both use a
     plain entity_id for the first two, disambiguated only by whether a
     Being row also exists (Knowledge's own docstring) - no stricter check
-    than "this is some entity in this tenant" is enforced here, matching
+    than "this is some entity in this library or repository" is enforced here, matching
     that same looseness. Player-knowers are told through the player-knowers routes
     instead (`_require_player_exists`, ADR 0109); this check is for
     entity-knowers (character or group).
@@ -351,7 +351,7 @@ async def _require_knower_entity_exists(
     stmt = select(Entity.id).where(Entity.id == knower_entity_id, Entity.tenant_id == tenant_id)
     if (await session.execute(stmt)).first() is None:
         raise EntityNotFoundError(
-            detail=f"No entity with id {knower_entity_id} in tenant {tenant_id}"
+            detail=f"No entity with id {knower_entity_id} in library or repository {tenant_id}"
         )
 
 
@@ -562,7 +562,7 @@ async def _require_player_exists(
     entity-knower route has for characters (ADR 0028's addendum)."""
     stmt = select(Player.id).where(Player.id == player_id, Player.tenant_id == tenant_id)
     if (await session.execute(stmt)).first() is None:
-        raise PlayerNotFoundError(detail=f"No player with id {player_id} in tenant {tenant_id}")
+        raise PlayerNotFoundError(detail=f"No player with id {player_id} in library {tenant_id}")
 
 
 async def _get_player_knowledge_link(

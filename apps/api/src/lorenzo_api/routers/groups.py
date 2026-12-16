@@ -259,7 +259,8 @@ async def _authorize_add_member(
     ).first()
     if exists is None:
         raise InvalidCharacterError(
-            detail=f"{character_entity_id} is not an existing being in tenant {tenant_id}"
+            detail=f"{character_entity_id} is not an existing being in library or repository "
+            f"{tenant_id}"
         )
     if not await _can_manage_member(
         session, user_id=user.id, tenant_id=tenant_id, character_entity_id=character_entity_id

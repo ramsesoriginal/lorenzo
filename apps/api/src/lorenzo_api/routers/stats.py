@@ -129,7 +129,7 @@ async def _get_stat_group_or_404(
     stat_group = (await session.execute(stmt)).scalar_one_or_none()
     if stat_group is None:
         raise StatGroupNotFoundError(
-            detail=f"No stat group with id {stat_group_id} in tenant {tenant_id}"
+            detail=f"No stat group with id {stat_group_id} in library or repository {tenant_id}"
         )
     return stat_group
 
@@ -148,7 +148,8 @@ async def _get_stat_definition_or_404(
     stat_definition = (await session.execute(stmt)).scalar_one_or_none()
     if stat_definition is None:
         raise StatDefinitionNotFoundError(
-            detail=f"No stat definition with id {stat_definition_id} in tenant {tenant_id}"
+            detail=f"No stat definition with id {stat_definition_id} in library or repository "
+            f"{tenant_id}"
         )
     return stat_definition
 
@@ -165,7 +166,9 @@ async def _require_system(
         )
     ).scalar_one_or_none()
     if system is None:
-        raise InvalidSystemError(detail=f"{system_id} is not a system of tenant {tenant_id}")
+        raise InvalidSystemError(
+            detail=f"{system_id} is not a system of library or repository {tenant_id}"
+        )
     return system
 
 
@@ -262,7 +265,7 @@ async def _check_definition_role(
         )
     if await _role_holder(session, StatDefinition, tenant_id, role, own_id=own_id) is not None:
         raise StatRoleTakenError(
-            detail=f"Another stat of tenant {tenant_id} holds the role {role!r}"
+            detail=f"Another stat of library or repository {tenant_id} holds the role {role!r}"
         )
 
 
@@ -310,7 +313,8 @@ async def _check_group_role(
         )
     if await _role_holder(session, StatGroup, tenant_id, role, own_id=own_id) is not None:
         raise StatRoleTakenError(
-            detail=f"Another stat group of tenant {tenant_id} holds the role {role!r}"
+            detail=f"Another stat group of library or repository {tenant_id} holds the role "
+            f"{role!r}"
         )
 
 
@@ -414,7 +418,8 @@ async def _check_hints(
         label = name.removesuffix("_id")
         if target not in found:
             raise InvalidStatHintError(
-                detail=f"{label} {target} is not a stat definition in tenant {tenant_id}"
+                detail=f"{label} {target} is not a stat definition in library or repository "
+                f"{tenant_id}"
             )
         if target == own_id:
             raise InvalidStatHintError(detail=f"A stat definition cannot be its own {label}")
@@ -446,7 +451,8 @@ async def create_stat_group(
         select(StatGroup.id).where(StatGroup.tenant_id == tenant_id, StatGroup.name == body.name)
     ):
         raise StatGroupNameTakenError(
-            detail=f"Another stat group in tenant {tenant_id} is already called {body.name!r}"
+            detail=f"Another stat group in library or repository {tenant_id} is already called "
+            f"{body.name!r}"
         )
     if body.system_id is not None:
         await _require_system(session, tenant_id, body.system_id)
@@ -511,7 +517,8 @@ async def reorder_stat_groups(
         by_id
     ):
         raise InvalidStatOrderError(
-            detail=f"The order lists {len(body.stat_group_ids)} id(s); the tenant has "
+            detail=f"The order lists {len(body.stat_group_ids)} id(s); the library or repository "
+            "has "
             f"{len(by_id)} stat group(s), and each must appear once"
         )
     for position, stat_group_id in enumerate(body.stat_group_ids):
@@ -547,7 +554,7 @@ async def update_stat_group(
         )
         if taken is not None:
             raise StatGroupNameTakenError(
-                detail=f"Another stat group in tenant {tenant_id} is already called "
+                detail=f"Another stat group in library or repository {tenant_id} is already called "
                 f"{changes['name']!r}"
             )
     if changes.get("system_id") is not None:
@@ -728,7 +735,7 @@ async def create_stat_definition(
     )
     if (await session.execute(stat_group_stmt)).first() is None:
         raise InvalidStatGroupError(
-            detail=f"{body.stat_group_id} is not a stat group in tenant {tenant_id}"
+            detail=f"{body.stat_group_id} is not a stat group in library or repository {tenant_id}"
         )
     _check_prefix(await _system_slug_of_group(session, tenant_id, body.stat_group_id), body.name)
 
@@ -738,7 +745,8 @@ async def create_stat_definition(
         )
     ):
         raise StatDefinitionNameTakenError(
-            detail=f"Another stat in tenant {tenant_id} is already called {body.name!r}"
+            detail=f"Another stat in library or repository {tenant_id} is already called "
+            f"{body.name!r}"
         )
 
     enum_values = body.enum_values or []
@@ -910,7 +918,8 @@ async def update_stat_definition(
         )
         if taken is not None:
             raise StatDefinitionNameTakenError(
-                detail=f"Another stat in tenant {tenant_id} is already called {changes['name']!r}"
+                detail=f"Another stat in library or repository {tenant_id} is already called "
+                f"{changes['name']!r}"
             )
     if changes.get("role") is not None and changes["role"] != stat_definition.role:
         await _check_definition_role(

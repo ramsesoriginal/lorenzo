@@ -137,7 +137,9 @@ async def get_entity_preview(
         )
     )
     if entity is None:
-        raise EntityNotFoundError(detail=f"No entity with id {entity_id} in tenant {tenant_id}")
+        raise EntityNotFoundError(
+            detail=f"No entity with id {entity_id} in library or repository {tenant_id}"
+        )
     await attach_contents(session, [entity], tenant_id=tenant_id)
     visibility = await resolve_information_visibility(session, user_id=user.id, tenant_id=tenant_id)
 

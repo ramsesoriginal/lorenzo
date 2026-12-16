@@ -398,7 +398,8 @@ async def manifest(
         if await _holds_protected(session, tenant_id, repository_id):
             raise _protected_alone()
         raise RepositoryNotFoundError(
-            detail=f"No published repository {repository_id} is granted to tenant {tenant_id}"
+            detail=f"No published repository {repository_id} is granted to library or repository "
+            f"{tenant_id}"
             if tenant_id is not None
             else f"No public repository {repository_id}"
         )

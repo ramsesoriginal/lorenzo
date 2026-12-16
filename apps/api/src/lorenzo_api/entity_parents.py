@@ -69,7 +69,8 @@ async def replace_parents(
         # none (ADR 0437, ADR 0443).
         if hidden := await hidden_among(session, tenant_id=tenant_id, entity_ids=wanted):
             raise EntityNotFoundError(
-                detail=f"No entity with id {sorted(hidden, key=str)[0]} in tenant {tenant_id}"
+                detail=f"No entity with id {sorted(hidden, key=str)[0]} in library or repository "
+                f"{tenant_id}"
             )
 
     current = list(

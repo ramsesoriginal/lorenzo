@@ -47,7 +47,9 @@ async def require_system_slug(
         select(System.id).where(System.tenant_id == tenant_id, System.slug == slug)
     )
     if found is None:
-        raise SystemNotFoundError(detail=f"No system with slug {slug!r} in tenant {tenant_id}")
+        raise SystemNotFoundError(
+            detail=f"No system with slug {slug!r} in library or repository {tenant_id}"
+        )
 
 
 def only_system[T: _HasSystem](stats: Sequence[T], slug: str | None) -> list[T]:

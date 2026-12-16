@@ -112,7 +112,8 @@ async def _get_stat_definition_or_404(
     stat_definition = (await session.execute(stmt)).scalar_one_or_none()
     if stat_definition is None:
         raise StatDefinitionNotFoundError(
-            detail=f"No stat definition with id {stat_definition_id} in tenant {tenant_id}"
+            detail=f"No stat definition with id {stat_definition_id} in library or repository "
+            f"{tenant_id}"
         )
     return stat_definition
 
@@ -473,7 +474,7 @@ async def _validate(
     missing = [str(i) for i in ids if i not in inputs]
     if missing:
         raise InvalidComputedStatError(
-            detail=f"Not a stat definition in this tenant: {', '.join(missing)}"
+            detail=f"Not a stat definition in this library or repository: {', '.join(missing)}"
         )
     _check_types(formula, target, inputs)
 

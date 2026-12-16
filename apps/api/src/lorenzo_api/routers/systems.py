@@ -52,7 +52,9 @@ async def _get_system_or_404(
         )
     ).scalar_one_or_none()
     if system is None:
-        raise SystemNotFoundError(detail=f"No system with id {system_id} in tenant {tenant_id}")
+        raise SystemNotFoundError(
+            detail=f"No system with id {system_id} in library or repository {tenant_id}"
+        )
     return system
 
 
@@ -61,7 +63,9 @@ async def _check_root(session: SessionDep, tenant_id: uuid.UUID, root_entry_id: 
         select(Entity.id).where(Entity.id == root_entry_id, Entity.tenant_id == tenant_id)
     )
     if found is None:
-        raise InvalidSystemError(detail=f"{root_entry_id} is not an entry of tenant {tenant_id}")
+        raise InvalidSystemError(
+            detail=f"{root_entry_id} is not an entry of library or repository {tenant_id}"
+        )
 
 
 async def _check_slug_free(
@@ -76,7 +80,8 @@ async def _check_slug_free(
     )
     if taken is not None:
         raise SystemSlugTakenError(
-            detail=f"Another system in tenant {tenant_id} already has the slug {slug!r}"
+            detail=f"Another system in library or repository {tenant_id} already has the slug "
+            f"{slug!r}"
         )
 
 

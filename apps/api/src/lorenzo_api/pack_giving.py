@@ -80,7 +80,7 @@ async def _owner_kind(
     ):
         return "group"
     raise InvalidPackOwnerError(
-        detail=f"{owner_id} is neither a being nor a group with members in tenant {tenant_id}"
+        detail=f"{owner_id} is neither a being nor a group with members in library {tenant_id}"
     )
 
 
@@ -101,7 +101,7 @@ async def _public_description(
         )
     )
     if is_item is None:
-        raise NotAPackError(detail=f"{pack_id} is not an item of tenant {tenant_id}")
+        raise NotAPackError(detail=f"{pack_id} is not an item of library {tenant_id}")
     contents = await session.scalars(
         select(PayloadDescription.content)
         .join(Payload, Payload.id == PayloadDescription.payload_id)
@@ -262,7 +262,7 @@ async def hand_out(
     problems = list_problems(nodes, group=kind == "group")
     slugs = _slugs(nodes)
     items = await _items_by_slug(session, tenant_id=tenant_id, slugs=slugs, public_only=public_only)
-    problems += [f"“{slug}” is not an item of this tenant" for slug in sorted(slugs - set(items))]
+    problems += [f"“{slug}” is not an item of this library" for slug in sorted(slugs - set(items))]
     if problems:
         raise PackListError(
             detail="The pack's list can't be handed out as it is: " + "; ".join(problems),

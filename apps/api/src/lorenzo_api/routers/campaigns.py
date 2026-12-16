@@ -126,7 +126,7 @@ async def _get_campaign_or_404(
     campaign = (await session.execute(stmt)).scalar_one_or_none()
     if campaign is None:
         raise CampaignNotFoundError(
-            detail=f"No campaign with id {campaign_id} in tenant {tenant_id}"
+            detail=f"No campaign with id {campaign_id} in library {tenant_id}"
         )
     return campaign
 
@@ -156,7 +156,9 @@ async def _require_system(
     if system_id is not None and not await session.scalar(
         select(System.id).where(System.id == system_id, System.tenant_id == tenant_id)
     ):
-        raise InvalidSystemError(detail=f"{system_id} is not a system of tenant {tenant_id}")
+        raise InvalidSystemError(
+            detail=f"{system_id} is not a system of library or repository {tenant_id}"
+        )
 
 
 @router.post("", status_code=201)
@@ -176,7 +178,7 @@ async def create_campaign(
     """
     if (await session.get_one(Tenant, tenant_id)).kind is TenantKind.REPOSITORY:
         raise RepositoryHasNoCampaignsError(
-            detail="A repository is a setting other tenants copy from; nobody plays in it."
+            detail="A repository is a setting that libraries copy from; nobody plays in it."
         )
     await _require_system(session, tenant_id, body.system_id)
     entity = Entity(tenant_id=tenant_id, name=body.name, created_by=user.id, updated_by=user.id)
@@ -492,7 +494,7 @@ async def opt_out_of_campaign_admin_visibility(
     await _get_campaign_or_404(tenant_id, campaign_id, session)
     if not await is_tenant_admin(session, tenant_id=tenant_id, user_id=user.id):
         raise CampaignAdminOptOutRequiresAdminError(
-            detail="Opting out requires holding tenant-wide OWNER or ORGA in this tenant"
+            detail="Opting out requires being an Owner or an Organizer of this library"
         )
 
     existing = await session.get(TenantAdminCampaignOptOut, (tenant_id, user.id, campaign_id))

@@ -110,6 +110,8 @@ def test_an_owner_without_the_tenant_creator_role_is_told_so(stack: Stack, tmp_p
     refused = run_cli(stack, roleless, tmp_path, "tenant", "delete", mine.core, "--yes")
 
     assert refused.exit_code == 1
-    assert "tenant-creator role" in plain(refused.output)
+    assert "permission to create libraries or repositories" in " ".join(
+        plain(refused.output).split()
+    )
     assert "HTTP 403" in plain(refused.output)
     assert mine.core in slugs(stack, mine.token)

@@ -431,7 +431,7 @@ async def list_effective_stats(
     )
     if missing := [w for w in wanted if w not in known]:
         raise StatDefinitionNotFoundError(
-            detail=f"No stat definition {missing[0]} in tenant {tenant_id}"
+            detail=f"No stat definition {missing[0]} in library or repository {tenant_id}"
         )
     visibility = await resolve_information_visibility(session, user_id=user.id, tenant_id=tenant_id)
     stmt = await entries_statement(
@@ -859,7 +859,9 @@ async def get_entity_detail_or_404(
     )
     entity = await session.scalar(stmt)
     if entity is None:
-        raise EntityNotFoundError(detail=f"No entity with id {entity_id} in tenant {tenant_id}")
+        raise EntityNotFoundError(
+            detail=f"No entity with id {entity_id} in library or repository {tenant_id}"
+        )
     # What a contents formula reads (ADR 0127).
     await attach_contents(session, [entity], tenant_id=tenant_id)
     return entity
@@ -1018,7 +1020,9 @@ async def get_entity_by_slug(
         )
     )
     if entity_id is None:
-        raise EntitySlugNotFoundError(detail=f"No entity with slug {slug!r} in tenant {tenant_id}")
+        raise EntitySlugNotFoundError(
+            detail=f"No entity with slug {slug!r} in library or repository {tenant_id}"
+        )
     out = await entity_detail_out(
         session, request, tenant_id=tenant_id, entity_id=entity_id, user=user, system=system
     )
@@ -1267,7 +1271,7 @@ async def set_entity_slug(
     )
     if holder is not None and holder != entity_id:
         raise EntitySlugConflictError(
-            detail=f"Slug {body.slug!r} is already in use in tenant {tenant_id}"
+            detail=f"Slug {body.slug!r} is already in use in library or repository {tenant_id}"
         )
     current = await session.get(EntitySlug, entity_id)
     if current is None:
@@ -1348,7 +1352,9 @@ async def list_entity_information(
     await require_visible_entry(session, entity_id=entity_id, tenant_id=tenant_id, user_id=user.id)
     entity_stmt = select(Entity.id).where(Entity.id == entity_id, Entity.tenant_id == tenant_id)
     if (await session.execute(entity_stmt)).first() is None:
-        raise EntityNotFoundError(detail=f"No entity with id {entity_id} in tenant {tenant_id}")
+        raise EntityNotFoundError(
+            detail=f"No entity with id {entity_id} in library or repository {tenant_id}"
+        )
     visibility = await resolve_information_visibility(session, user_id=user.id, tenant_id=tenant_id)
 
     stmt = (
@@ -1548,7 +1554,9 @@ async def create_information(
     await require_visible_entry(session, entity_id=entity_id, tenant_id=tenant_id, user_id=user.id)
     entity_stmt = select(Entity.id).where(Entity.id == entity_id, Entity.tenant_id == tenant_id)
     if (await session.execute(entity_stmt)).first() is None:
-        raise EntityNotFoundError(detail=f"No entity with id {entity_id} in tenant {tenant_id}")
+        raise EntityNotFoundError(
+            detail=f"No entity with id {entity_id} in library or repository {tenant_id}"
+        )
 
     await require_tenant_participant(session, tenant_id=tenant_id, user=user)
     from lorenzo_api.session_access import manages_planning_entry, planning_entry
@@ -1661,7 +1669,9 @@ async def reorder_entity_information(
     await require_visible_entry(session, entity_id=entity_id, tenant_id=tenant_id, user_id=user.id)
     entity_stmt = select(Entity.id).where(Entity.id == entity_id, Entity.tenant_id == tenant_id)
     if (await session.execute(entity_stmt)).first() is None:
-        raise EntityNotFoundError(detail=f"No entity with id {entity_id} in tenant {tenant_id}")
+        raise EntityNotFoundError(
+            detail=f"No entity with id {entity_id} in library or repository {tenant_id}"
+        )
     await authorize_entity_write(session, tenant_id=tenant_id, user=user, entity_id=entity_id)
 
     await lock_entity_information(session, entity_id=entity_id, tenant_id=tenant_id)
@@ -1733,7 +1743,9 @@ async def set_entity_picture(
     await require_visible_entry(session, entity_id=entity_id, tenant_id=tenant_id, user_id=user.id)
     entity_stmt = select(Entity.id).where(Entity.id == entity_id, Entity.tenant_id == tenant_id)
     if (await session.execute(entity_stmt)).first() is None:
-        raise EntityNotFoundError(detail=f"No entity with id {entity_id} in tenant {tenant_id}")
+        raise EntityNotFoundError(
+            detail=f"No entity with id {entity_id} in library or repository {tenant_id}"
+        )
     await authorize_entity_write(session, tenant_id=tenant_id, user=user, entity_id=entity_id)
     data, file_type = await read_picture_upload(file)
 
@@ -1814,7 +1826,9 @@ async def clear_entity_picture(
     await require_visible_entry(session, entity_id=entity_id, tenant_id=tenant_id, user_id=user.id)
     entity_stmt = select(Entity.id).where(Entity.id == entity_id, Entity.tenant_id == tenant_id)
     if (await session.execute(entity_stmt)).first() is None:
-        raise EntityNotFoundError(detail=f"No entity with id {entity_id} in tenant {tenant_id}")
+        raise EntityNotFoundError(
+            detail=f"No entity with id {entity_id} in library or repository {tenant_id}"
+        )
     await authorize_entity_write(session, tenant_id=tenant_id, user=user, entity_id=entity_id)
 
     await lock_entity_information(session, entity_id=entity_id, tenant_id=tenant_id)
@@ -1869,7 +1883,7 @@ async def get_information_or_404(
     information = (await session.execute(stmt)).scalar_one_or_none()
     if information is None:
         raise InformationNotFoundError(
-            detail=f"No information with id {information_id} in tenant {tenant_id}"
+            detail=f"No information with id {information_id} in library or repository {tenant_id}"
         )
     return information
 
@@ -1903,7 +1917,7 @@ async def information_out_or_404(
         )
     except EntityNotFoundError:
         raise InformationNotFoundError(
-            detail=f"No information with id {information_id} in tenant {tenant_id}"
+            detail=f"No information with id {information_id} in library or repository {tenant_id}"
         ) from None
     if require_visible:
         reader = await resolve_information_reader(
@@ -1911,7 +1925,8 @@ async def information_out_or_404(
         )
         if not reader.can_see(information):
             raise InformationNotFoundError(
-                detail=f"No information with id {information_id} in tenant {tenant_id}"
+                detail=f"No information with id {information_id} in library or repository "
+                f"{tenant_id}"
             )
     return InformationOut.from_information(information, request)
 
@@ -1944,7 +1959,7 @@ async def authorize_information_edit(
         )
     except EntityNotFoundError:
         raise InformationNotFoundError(
-            detail=f"No information with id {information.id} in tenant {tenant_id}"
+            detail=f"No information with id {information.id} in library or repository {tenant_id}"
         ) from None
     from lorenzo_api.session_access import manages_planning_entry, planning_entry
 
@@ -1977,7 +1992,8 @@ async def authorize_information_edit(
         )
         if not reader.can_see(information):
             raise InformationNotFoundError(
-                detail=f"No information with id {information.id} in tenant {tenant_id}"
+                detail=f"No information with id {information.id} in library or repository "
+                f"{tenant_id}"
             )
     await authorize_entity_write(
         session, tenant_id=tenant_id, user=user, entity_id=information.entity_id
@@ -2256,7 +2272,9 @@ async def list_fact_subjects(
     await require_tenant_participant(session, tenant_id=tenant_id, user=user)
     await require_visible_entry(session, entity_id=entity_id, tenant_id=tenant_id, user_id=user.id)
     if await session.get(Fact, entity_id) is None:
-        raise EntityNotFoundError(detail=f"No fact with id {entity_id} in tenant {tenant_id}")
+        raise EntityNotFoundError(
+            detail=f"No fact with id {entity_id} in library or repository {tenant_id}"
+        )
     vis = await resolve_information_visibility(session, tenant_id=tenant_id, user_id=user.id)
     rows = await session.scalars(
         select(Entity)

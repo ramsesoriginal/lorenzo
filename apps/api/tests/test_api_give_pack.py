@@ -739,8 +739,8 @@ async def test_a_slug_that_is_not_an_item_refuses_the_whole_pack(
     body = response.json()
     assert body["type"] == "pack-list"
     assert body["lines"] == [
-        "“gone” is not an item of this tenant",
-        "“not-an-item” is not an item of this tenant",
+        "“gone” is not an item of this library",
+        "“not-an-item” is not an item of this library",
     ]
     assert await _count(world) == 0
 

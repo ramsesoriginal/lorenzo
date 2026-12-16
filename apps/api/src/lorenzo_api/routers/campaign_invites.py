@@ -49,7 +49,7 @@ async def _require_manageable_campaign(
     """
     exists = select(Campaign.id).where(Campaign.id == campaign_id, Campaign.tenant_id == tenant_id)
     not_found = CampaignNotFoundError(
-        detail=f"No campaign with id {campaign_id} in tenant {tenant_id}"
+        detail=f"No campaign with id {campaign_id} in library {tenant_id}"
     )
     if (await session.execute(exists)).first() is None:
         raise not_found

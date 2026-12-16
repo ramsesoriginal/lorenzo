@@ -259,7 +259,7 @@ async def _tenant_out(tenant_id: uuid.UUID, session: SessionDep) -> TenantOut:
     # non-None below.
     tenant = await session.get(Tenant, tenant_id)
     if tenant is None:
-        raise TenantNotFoundError(detail=f"No tenant with id {tenant_id}")
+        raise TenantNotFoundError(detail=f"No library or repository with id {tenant_id}")
     return TenantOut.model_validate(tenant)
 
 
@@ -330,7 +330,7 @@ async def update_tenant(
     """
     tenant = await session.get(Tenant, tenant_id)
     if tenant is None:
-        raise TenantNotFoundError(detail=f"No tenant with id {tenant_id}")
+        raise TenantNotFoundError(detail=f"No library or repository with id {tenant_id}")
     check_if_match(if_match, updated_at=tenant.updated_at)
 
     update = body.model_dump(exclude_unset=True)
@@ -360,7 +360,7 @@ async def update_tenant(
             )
             if found is None:
                 raise InvalidSheetSettingError(
-                    detail=f"No stat group with id {update[field]} in this tenant"
+                    detail=f"No stat group with id {update[field]} in this library or repository"
                 )
         setattr(tenant, field, update[field])
         changed_fields.append(field)
@@ -376,7 +376,8 @@ async def update_tenant(
             )
             if found_type is None:
                 raise InvalidRelationshipTypeStatError(
-                    detail=f"No stat definition with id {update[field]} in this tenant"
+                    detail=f"No stat definition with id {update[field]} in this library or "
+                    "repository"
                 )
             if found_type is not wanted:
                 raise InvalidRelationshipTypeStatError(
@@ -426,11 +427,11 @@ async def delete_tenant(
     """
     if not await is_tenant_owner(session, tenant_id=tenant_id, user_id=user.id):
         raise TenantDeletionForbiddenError(
-            detail=f"Only an owner of tenant {tenant_id} can delete it"
+            detail="Only an Owner of this library or repository can delete it"
         )
     tenant = await session.get(Tenant, tenant_id)
     if tenant is None:
-        raise TenantNotFoundError(detail=f"No tenant with id {tenant_id}")
+        raise TenantNotFoundError(detail=f"No library or repository with id {tenant_id}")
     grants = await session.scalar(
         select(func.count()).where(RepositorySubscription.repository_tenant_id == tenant_id)
     )
@@ -442,7 +443,8 @@ async def delete_tenant(
             )
         )
         raise RepositoryStillGrantedError(
-            detail=f"Tenant {tenant_id} is still granted to {grants} tenant(s)"
+            detail=f"Repository {tenant_id} is still granted to {grants} "
+            + ("library" if grants == 1 else "libraries")
             + (
                 f", {public} of them by copying it while it was public or through another "
                 "repository: make it private first, which revokes those grants (ADR 0290)"
@@ -619,7 +621,7 @@ async def _require_owner(session: SessionDep, *, tenant_id: uuid.UUID, user_id: 
     """
     if not await is_tenant_owner(session, tenant_id=tenant_id, user_id=user_id):
         raise MembershipManagementForbiddenError(
-            detail=f"Not authorized to manage memberships in tenant {tenant_id}"
+            detail=f"Not authorized to manage people in library or repository {tenant_id}"
         )
 
 
@@ -637,7 +639,7 @@ async def _membership_out(
     membership = await session.get(Membership, (tenant_id, user_id))
     if membership is None:
         raise MembershipNotFoundError(
-            detail=f"No membership for user {user_id} in tenant {tenant_id}"
+            detail=f"User {user_id} has no role in library or repository {tenant_id}"
         )
     user = await session.get(User, user_id)
     return MembershipRosterEntryOut.from_membership(
@@ -671,7 +673,7 @@ async def _create_membership_core(
         raise InvalidUserError(detail=f"{body.user_id} is not an existing user")
     if await session.get(Membership, (tenant_id, body.user_id)) is not None:
         raise MembershipAlreadyExistsError(
-            detail=f"User {body.user_id} already has a membership in tenant {tenant_id}"
+            detail=f"User {body.user_id} already has a role in library or repository {tenant_id}"
         )
 
     role = MembershipRole(body.role)
@@ -719,7 +721,7 @@ async def create_membership(
     await _require_owner(session, tenant_id=tenant_id, user_id=user.id)
     tenant = await session.get(Tenant, tenant_id)
     if tenant is None:
-        raise TenantNotFoundError(detail=f"No tenant with id {tenant_id}")
+        raise TenantNotFoundError(detail=f"No library or repository with id {tenant_id}")
 
     await _create_membership_core(session, tenant_id=tenant_id, tenant=tenant, body=body, user=user)
     await session.commit()
@@ -752,7 +754,7 @@ async def bulk_create_memberships(
     await _require_owner(session, tenant_id=tenant_id, user_id=user.id)
     tenant = await session.get(Tenant, tenant_id)
     if tenant is None:
-        raise TenantNotFoundError(detail=f"No tenant with id {tenant_id}")
+        raise TenantNotFoundError(detail=f"No library or repository with id {tenant_id}")
 
     results: list[BulkMembershipResultItem] = []
     for item in body:
@@ -796,7 +798,7 @@ async def update_membership(
     membership = await session.get(Membership, (tenant_id, user_id))
     if membership is None:
         raise MembershipNotFoundError(
-            detail=f"No membership for user {user_id} in tenant {tenant_id}"
+            detail=f"User {user_id} has no role in library or repository {tenant_id}"
         )
     check_if_match(if_match, updated_at=membership.updated_at)
 
@@ -858,7 +860,7 @@ async def delete_membership(
     membership = await session.get(Membership, (tenant_id, user_id))
     if membership is None:
         raise MembershipNotFoundError(
-            detail=f"No membership for user {user_id} in tenant {tenant_id}"
+            detail=f"User {user_id} has no role in library or repository {tenant_id}"
         )
     check_if_match(if_match, updated_at=membership.updated_at)
 
@@ -869,7 +871,7 @@ async def delete_membership(
 
     tenant = await session.get(Tenant, tenant_id)
     if tenant is None:
-        raise TenantNotFoundError(detail=f"No tenant with id {tenant_id}")
+        raise TenantNotFoundError(detail=f"No library or repository with id {tenant_id}")
 
     left = user_id == user.id
     await record_activity(

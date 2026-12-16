@@ -207,7 +207,7 @@ async def _get_character_or_404(
     character = (await session.execute(stmt)).scalar_one_or_none()
     if character is None:
         raise CharacterNotFoundError(
-            detail=f"No character with id {character_id} in tenant {tenant_id}"
+            detail=f"No character with id {character_id} in library {tenant_id}"
         )
     return character
 
@@ -223,7 +223,7 @@ async def _get_being_or_404(
     stmt = select(Being).where(Being.entity_id == entity_id, Being.tenant_id == tenant_id)
     being = (await session.execute(stmt)).scalar_one_or_none()
     if being is None:
-        raise CharacterNotFoundError(detail=f"No being with id {entity_id} in tenant {tenant_id}")
+        raise CharacterNotFoundError(detail=f"No being with id {entity_id} in library {tenant_id}")
     return being
 
 
@@ -238,7 +238,7 @@ async def _character_out(
     character = (await session.execute(stmt)).scalar_one_or_none()
     if character is None:
         raise CharacterNotFoundError(
-            detail=f"No character with id {character_id} in tenant {tenant_id}"
+            detail=f"No character with id {character_id} in library {tenant_id}"
         )
     return CharacterOut.from_character(character)
 
@@ -305,7 +305,7 @@ async def _require_players_exist(
     missing = player_ids - found_ids
     if missing:
         raise PlayerNotFoundError(
-            detail=f"No player with id {sorted(missing, key=str)[0]} in tenant {tenant_id}"
+            detail=f"No player with id {sorted(missing, key=str)[0]} in library {tenant_id}"
         )
     return await campaign_ids_for_players(session, player_ids=player_ids, tenant_id=tenant_id)
 

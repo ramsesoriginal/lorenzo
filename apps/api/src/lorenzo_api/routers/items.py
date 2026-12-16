@@ -347,7 +347,9 @@ async def _get_v_item_or_404(
     )
     view = (await session.execute(stmt)).scalar_one_or_none()
     if view is None:
-        raise ItemNotFoundError(detail=f"No item with id {entity_id} in tenant {tenant_id}")
+        raise ItemNotFoundError(
+            detail=f"No item with id {entity_id} in library or repository {tenant_id}"
+        )
     # What a contents formula reads (ADR 0127).
     await attach_contents(session, [view.entity], tenant_id=tenant_id)
     return view
@@ -367,7 +369,9 @@ async def _get_item_entity_or_404(
     )
     entity = (await session.execute(stmt)).scalar_one_or_none()
     if entity is None:
-        raise ItemNotFoundError(detail=f"No item with id {entity_id} in tenant {tenant_id}")
+        raise ItemNotFoundError(
+            detail=f"No item with id {entity_id} in library or repository {tenant_id}"
+        )
     return entity
 
 
@@ -425,7 +429,7 @@ async def create_item(
         )
         if (await session.execute(slug_stmt)).first() is not None:
             raise EntitySlugConflictError(
-                detail=f"Slug {body.slug!r} is already in use in tenant {tenant_id}"
+                detail=f"Slug {body.slug!r} is already in use in library or repository {tenant_id}"
             )
     entity = Entity(tenant_id=tenant_id, name=body.name, created_by=user.id, updated_by=user.id)
     if body.id is None:

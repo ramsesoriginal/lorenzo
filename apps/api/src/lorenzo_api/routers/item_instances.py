@@ -484,7 +484,9 @@ async def list_item_instances_held_by(
     visibility = await resolve_information_visibility(session, user_id=user.id, tenant_id=tenant_id)
     reach = await caller_reach(session, tenant_id=tenant_id, user=user, visibility=visibility)
     if reach is not None and entity_id not in reach:
-        raise EntityNotFoundError(detail=f"No entity with id {entity_id} in tenant {tenant_id}")
+        raise EntityNotFoundError(
+            detail=f"No entity with id {entity_id} in library or repository {tenant_id}"
+        )
 
     held = await reachable_entity_ids(
         session,
@@ -636,7 +638,9 @@ async def list_item_instances_controlled_by(
     visibility = await resolve_information_visibility(session, user_id=user.id, tenant_id=tenant_id)
     reach = await caller_reach(session, tenant_id=tenant_id, user=user, visibility=visibility)
     if reach is not None and entity_id not in reach:
-        raise EntityNotFoundError(detail=f"No entity with id {entity_id} in tenant {tenant_id}")
+        raise EntityNotFoundError(
+            detail=f"No entity with id {entity_id} in library or repository {tenant_id}"
+        )
 
     holder_is_being = (
         await session.execute(
@@ -893,7 +897,7 @@ async def get_item_instance_by_slug(
     view = (await session.execute(stmt)).scalar_one_or_none()
     if view is None:
         raise ItemInstanceSlugNotFoundError(
-            detail=f"No item instance with slug {slug!r} in tenant {tenant_id}"
+            detail=f"No item instance with slug {slug!r} in library or repository {tenant_id}"
         )
     await attach_contents(session, [view.entity], tenant_id=tenant_id)
     await attach_bound(session, [view], tenant_id=tenant_id)
@@ -967,7 +971,7 @@ async def _get_v_item_instance_or_404(
     view = (await session.execute(stmt)).scalar_one_or_none()
     if view is None:
         raise ItemInstanceNotFoundError(
-            detail=f"No item instance with id {entity_id} in tenant {tenant_id}"
+            detail=f"No item instance with id {entity_id} in library or repository {tenant_id}"
         )
     # What a contents formula reads (ADR 0127), and whether it's bound (ADR
     # 0129), which may depend on it.
@@ -992,7 +996,7 @@ async def _get_item_instance_entity_or_404(
     entity = (await session.execute(stmt)).scalar_one_or_none()
     if entity is None:
         raise ItemInstanceNotFoundError(
-            detail=f"No item instance with id {entity_id} in tenant {tenant_id}"
+            detail=f"No item instance with id {entity_id} in library or repository {tenant_id}"
         )
     return entity
 
@@ -1095,7 +1099,7 @@ async def _check_self_service_create(
     so the call doesn't say which items exist."""
     if not prototype_is_public:
         raise InvalidItemPrototypeError(
-            detail=f"{prototype_id} is not a base item in tenant {tenant_id}"
+            detail=f"{prototype_id} is not a base item in library or repository {tenant_id}"
         )
     if slug is not None:
         raise ItemInstanceManagementForbiddenError(
@@ -1255,7 +1259,7 @@ async def create_item_instance(
     proto_row = (await session.execute(proto_stmt)).one_or_none()
     if proto_row is None:
         raise InvalidItemPrototypeError(
-            detail=f"{body.prototype_id} is not a base item in tenant {tenant_id}"
+            detail=f"{body.prototype_id} is not a base item in library or repository {tenant_id}"
         )
     prototype_entity, prototype_is_public, prototype_starts_inactive = proto_row
 
@@ -1285,7 +1289,7 @@ async def create_item_instance(
         )
         if (await session.execute(slug_stmt)).first() is not None:
             raise ItemInstanceSlugConflictError(
-                detail=f"Slug {body.slug!r} is already in use in tenant {tenant_id}"
+                detail=f"Slug {body.slug!r} is already in use in library or repository {tenant_id}"
             )
 
     if body.container_entity_id is not None:
@@ -1491,7 +1495,7 @@ async def _change_prototype(
     ).one_or_none()
     if proto_row is None:
         raise InvalidItemPrototypeError(
-            detail=f"{prototype_id} is not a base item in tenant {tenant_id}"
+            detail=f"{prototype_id} is not a base item in library or repository {tenant_id}"
         )
     links = list(
         (

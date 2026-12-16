@@ -125,13 +125,17 @@ async def get_payload_content(
     )
     payload = (await session.execute(stmt)).scalar_one_or_none()
     if payload is None:
-        raise PayloadNotFoundError(detail=f"No payload with id {payload_id} in tenant {tenant_id}")
+        raise PayloadNotFoundError(
+            detail=f"No payload with id {payload_id} in library or repository {tenant_id}"
+        )
 
     visibility = await resolve_information_visibility(session, user_id=user.id, tenant_id=tenant_id)
     if not visibility.can_see(payload.information) and not await _inherited_from_hidden(
         session, visibility, payload.information
     ):
-        raise PayloadNotFoundError(detail=f"No payload with id {payload_id} in tenant {tenant_id}")
+        raise PayloadNotFoundError(
+            detail=f"No payload with id {payload_id} in library or repository {tenant_id}"
+        )
 
     if payload.picture is not None:
         # The representation includes its media type. Hashing the bytes also covers direct
@@ -184,7 +188,9 @@ async def _get_payload_for_edit_or_404(
     )
     payload = (await session.execute(stmt)).scalar_one_or_none()
     if payload is None:
-        raise PayloadNotFoundError(detail=f"No payload with id {payload_id} in tenant {tenant_id}")
+        raise PayloadNotFoundError(
+            detail=f"No payload with id {payload_id} in library or repository {tenant_id}"
+        )
     return payload
 
 
@@ -214,7 +220,9 @@ async def delete_payload(
     )
     payload = (await session.execute(stmt)).scalar_one_or_none()
     if payload is None:
-        raise PayloadNotFoundError(detail=f"No payload with id {payload_id} in tenant {tenant_id}")
+        raise PayloadNotFoundError(
+            detail=f"No payload with id {payload_id} in library or repository {tenant_id}"
+        )
     information = await locked_information(session, payload.information_id, tenant_id)
     await authorize_information_edit(
         session, tenant_id=tenant_id, user=user, information=information
@@ -229,7 +237,9 @@ async def delete_payload(
         select(Payload.updated_at).where(Payload.id == payload_id, Payload.tenant_id == tenant_id)
     )
     if current_version is None:
-        raise PayloadNotFoundError(detail=f"No payload with id {payload_id} in tenant {tenant_id}")
+        raise PayloadNotFoundError(
+            detail=f"No payload with id {payload_id} in library or repository {tenant_id}"
+        )
     if payload.description is not None and if_match is None:
         raise PayloadPreconditionRequiredError(
             detail="Send the payload ETag as If-Match before removing text."

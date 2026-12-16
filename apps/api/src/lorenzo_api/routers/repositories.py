@@ -182,7 +182,7 @@ router = APIRouter(prefix="/tenants/{tenant_id}", tags=["repositories"])
 async def _require_owner(session: SessionDep, *, tenant_id: uuid.UUID, user: CurrentUser) -> None:
     if not await is_tenant_owner(session, tenant_id=tenant_id, user_id=user.id):
         raise RepositoryManagementForbiddenError(
-            detail=f"Only an owner of tenant {tenant_id} can do this"
+            detail="Only an Owner of this library or repository can do this"
         )
 
 
@@ -201,7 +201,7 @@ async def _require_admin_unless_dry_run(
 async def _require_repository(session: SessionDep, tenant_id: uuid.UUID) -> Tenant:
     tenant = await session.get_one(Tenant, tenant_id)
     if tenant.kind is not TenantKind.REPOSITORY:
-        raise NotARepositoryError(detail=f"Tenant {tenant_id} is for play, not a repository")
+        raise NotARepositoryError(detail=f"{tenant_id} is a library, not a repository")
     return tenant
 
 
@@ -710,7 +710,7 @@ async def grant_repository(
         raise InvalidSubscriberError(detail="A repository can't be granted to itself")
     subscriber = await session.get(Tenant, subscriber_tenant_id)
     if subscriber is None:
-        raise TenantNotFoundError(detail=f"No tenant with id {subscriber_tenant_id}")
+        raise TenantNotFoundError(detail=f"No library or repository with id {subscriber_tenant_id}")
     subscription = await session.get(RepositorySubscription, (tenant_id, subscriber_tenant_id))
     if subscription is not None and subscription.source in ("public", "protected"):
         await session.delete(subscription)
@@ -754,7 +754,8 @@ async def revoke_repository(
     subscription = await session.get(RepositorySubscription, (tenant_id, subscriber_tenant_id))
     if subscription is None or subscription.source != "invited":
         raise SubscriptionNotFoundError(
-            detail=f"Tenant {subscriber_tenant_id} holds no grant for repository {tenant_id}"
+            detail=f"Library or repository {subscriber_tenant_id} holds no grant for repository "
+            f"{tenant_id}"
         )
     await session.delete(subscription)
     await record_activity(
@@ -1115,7 +1116,8 @@ async def remove_repository(
     subscription = await session.get(RepositorySubscription, (repository_id, tenant_id))
     if subscription is None:
         raise SubscriptionNotFoundError(
-            detail=f"Tenant {tenant_id} holds no grant for repository {repository_id}"
+            detail=f"Library or repository {tenant_id} holds no grant for repository "
+            f"{repository_id}"
         )
     await session.delete(subscription)
     await record_activity(
@@ -1131,7 +1133,8 @@ async def remove_repository(
 
 def _not_found(tenant_id: uuid.UUID, repository_id: uuid.UUID) -> RepositoryNotFoundError:
     return RepositoryNotFoundError(
-        detail=f"No published repository {repository_id} is granted to tenant {tenant_id}"
+        detail=f"No published repository {repository_id} is granted to library or repository "
+        f"{tenant_id}"
     )
 
 

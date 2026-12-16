@@ -104,7 +104,7 @@ async def list_beings(
     reach: frozenset[uuid.UUID] | None = None
     if not await is_tenant_admin(session, tenant_id=tenant_id, user_id=user.id):
         if not await is_tenant_gm(session, tenant_id=tenant_id, user_id=user.id):
-            raise TenantNotFoundError(detail=f"No tenant with id {tenant_id}")
+            raise TenantNotFoundError(detail=f"No library or repository with id {tenant_id}")
         reach = (
             await resolve_information_visibility(session, user_id=user.id, tenant_id=tenant_id)
         ).gm_reachable_entity_ids
@@ -186,7 +186,9 @@ async def get_being_sheet(
         )
     await get_entity_or_404(session, entity_id, tenant_id)
     if await session.get(Being, entity_id) is None:
-        raise EntityNotFoundError(detail=f"No being with id {entity_id} in tenant {tenant_id}")
+        raise EntityNotFoundError(
+            detail=f"No being with id {entity_id} in library or repository {tenant_id}"
+        )
     # A being someone has restricted is not there for a reader outside its audience (ADR 0529).
     await require_visible_entry(session, entity_id=entity_id, tenant_id=tenant_id, user_id=user.id)
     tenant = await session.get_one(Tenant, tenant_id)
@@ -322,7 +324,9 @@ async def list_being_sessions(
     await require_tenant_participant(session, tenant_id=tenant_id, user=user)
     await get_entity_or_404(session, entity_id, tenant_id)
     if await session.get(Being, entity_id) is None:
-        raise EntityNotFoundError(detail=f"No being with id {entity_id} in tenant {tenant_id}")
+        raise EntityNotFoundError(
+            detail=f"No being with id {entity_id} in library or repository {tenant_id}"
+        )
     await require_visible_entry(session, entity_id=entity_id, tenant_id=tenant_id, user_id=user.id)
     vis = await resolve_information_visibility(session, user_id=user.id, tenant_id=tenant_id)
     found: dict[uuid.UUID, set[str]] = {}
@@ -403,7 +407,9 @@ async def delete_being(
         )
     ).one_or_none()
     if entity is None or await session.get(Being, entity_id) is None:
-        raise EntityNotFoundError(detail=f"No being with id {entity_id} in tenant {tenant_id}")
+        raise EntityNotFoundError(
+            detail=f"No being with id {entity_id} in library or repository {tenant_id}"
+        )
     await authorize_being_deletion(
         session, tenant_id=tenant_id, user_id=user.id, entity_id=entity_id
     )
