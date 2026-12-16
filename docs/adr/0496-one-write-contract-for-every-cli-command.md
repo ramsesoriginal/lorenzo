@@ -35,4 +35,4 @@ made, by slug or name. ADR 0164's line is printed once, before the plan, when th
 
 ## Addendum (2026-12-15)
 
-[ADR 0576](0576-progress-interruption-and-read-back-of-a-large-apply.md) proposes exit code 130 for an interrupted run, with the summary of what was written.
+[ADR 0576](0576-progress-interruption-and-read-back-of-a-large-apply.md) adds exit code 130 for an interrupted `apply`, with the summary of what was written, and exit 1 when the library does not say what was written.

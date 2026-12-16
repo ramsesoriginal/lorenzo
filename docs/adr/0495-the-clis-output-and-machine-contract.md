@@ -38,4 +38,4 @@ and prose to parse. Colour is the only signal in several places, and `NO_COLOR` 
 
 ## Addendum (2026-12-15)
 
-[ADR 0576](0576-progress-interruption-and-read-back-of-a-large-apply.md) proposes, for the levels of a plan, one plain line as each level ends where nothing animates.
+[ADR 0576](0576-progress-interruption-and-read-back-of-a-large-apply.md) amends this for the levels of a plan: where nothing animates, one plain line as each level ends, and none with `--quiet` or `--json`.

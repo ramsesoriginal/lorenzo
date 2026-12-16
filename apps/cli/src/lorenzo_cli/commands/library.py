@@ -10,12 +10,16 @@ import typer
 from rich.text import Text
 
 from lorenzo_cli import completers, console, starters
+from lorenzo_cli.client.errors import LorenzoApiError, LorenzoConnectionError
+from lorenzo_cli.client.models import TenantOut
 from lorenzo_cli.client.transport import LorenzoClient
 from lorenzo_cli.commands.common import TenantOption
+from lorenzo_cli.interrupts import INTERRUPTED, leave_now, stoppable
 from lorenzo_cli.library import document as documents
 from lorenzo_cli.library.document import Document, DocumentError
 from lorenzo_cli.library.exporter import ExportError, chosen, export, to_toml
 from lorenzo_cli.library.planner import Plan, make_plan
+from lorenzo_cli.library.reading import READING, differences, read_for
 from lorenzo_cli.library.render import counts_line, plan_json, print_plan, print_result
 from lorenzo_cli.library.state import (
     LibraryState,
@@ -26,6 +30,7 @@ from lorenzo_cli.library.state import (
     read_prerequisites,
     read_public,
 )
+from lorenzo_cli.library.writer import Result
 from lorenzo_cli.library.writer import apply as write_plan
 from lorenzo_cli.runtime import Runtime, _client, _reporting_errors, may_write
 from lorenzo_cli.self_service import SelfServiceError
@@ -72,36 +77,11 @@ def _document(file: Path | None, starter: str | None) -> Document:
         raise SelfServiceError(str(exc)) from exc
 
 
-def read_compared(
-    client: LorenzoClient, state: LibraryState, doc: Document, *, prune: bool
-) -> None:
-    """What the plan compares and the library's export does not say, for the entries the document
-    names: formulas (when pruning a system, on its vocabulary entries too), a feature's columns and
-    prerequisites, an item's `public` flag, and the data of each kind (ADR 0573)."""
-    wanted = {e.id for f in doc.formula if (e := state.entry(f.on)) is not None}
-    if prune and doc.system is not None and doc.system.slug in state.systems:
-        wanted |= {e.id for e in chosen(state, doc.system.slug)}
-    read_formulas(client, state, wanted)
-    features = {
-        e.id
-        for row in doc.entry
-        if row.prerequisites is not None and (e := state.entry(row.slug)) is not None
-    }
-    read_prerequisites(client, state, features)
-    held = {e.slug: e for e in state.entries.values()}
-    rows = [(row, e) for row in doc.entry if (e := held.get(row.slug)) is not None]
-    public = {e.id for row, e in rows if "public" in row.model_fields_set and "item" in e.kinds}
-    columns = {
-        e.id
-        for row, e in rows
-        if "feature" in e.kinds and (row.repeatable is not None or row.starts_inactive is not None)
-    }
-    data = {(e.id, kind) for row, e in rows for kind in row.data()}
-    read_public(client, state, public)
-    read_feature_columns(client, state, columns)
-    read_kind_data(
-        client, state, {i for i, _ in data}, only=lambda entry_id, kind: (entry_id, kind) in data
-    )
+def _read(client: LorenzoClient, target: TenantOut, doc: Document, *, prune: bool) -> LibraryState:
+    with console.waiting(READING) as say:
+        state = read(client, target, say=say if console.animated() else None)
+        read_for(client, doc, state, prune=prune, say=say)
+    return state
 
 
 def _planned(
@@ -109,9 +89,7 @@ def _planned(
 ) -> tuple[Plan, LibraryState]:
     with _client(runtime, writes=writes) as client:
         target = resolve_tenant(client, tenant)
-        with console.waiting(f"Reading {target.slug}"):
-            state = read(client, target)
-            read_compared(client, state, doc, prune=prune)
+        state = _read(client, target, doc, prune=prune)
     return make_plan(doc, state, prune=prune, keep=keep), state
 
 
@@ -160,17 +138,17 @@ def apply_command(
 
     The document wins: what differs in the library is overwritten, after the plan has shown it;
     --keep leaves it. It never deletes, unless --prune; a second apply finds what the first made.
+    Afterwards it reads back what it wrote and compares. Ctrl-C stops it after the requests in
+    flight, with a summary; apply again to go on.
     Exit codes: 0 done or nothing to do, 2 not written (asked, declined, or --dry-run with
-    changes), 1 refused or failed.
+    changes), 1 refused, failed or not as the document says, 130 interrupted.
     """
     runtime: Runtime = ctx.obj
     with _reporting_errors():
         doc = _document(file, starter)
         with _client(runtime, writes=not dry_run) as client:
             target = resolve_tenant(client, tenant)
-            with console.waiting(f"Reading {target.slug}"):
-                state = read(client, target)
-                read_compared(client, state, doc, prune=prune)
+            state = _read(client, target, doc, prune=prune)
             plan = make_plan(doc, state, prune=prune, keep=keep)
             if not as_json:
                 print_plan(plan, full=full)
@@ -181,25 +159,46 @@ def apply_command(
             if not yes and as_json:
                 console.emit(plan_json(plan))
             may_write(runtime, yes=yes, question=f"Apply {doc.name}: {counts_line(plan)}?")
-            with console.counting("Writing", len(plan.actions)) as steps:
-                result = write_plan(
-                    client, plan, state, advance=steps.advance, describe=steps.describe
-                )
+            with console.levels(len(plan.actions)) as levels, stoppable() as stop:
+                result = write_plan(client, plan, state, levels=levels, stop=stop)
+            unread = _read_back(client, plan, result)
     if as_json:
         console.emit(plan_json(plan, result))
     else:
-        print_result(result)
-        if result.done:
-            console.notice(f"Check what it wrote: lorenzo check -t {plan.tenant.slug}")
-    raise typer.Exit(1 if result.failed else 0)
+        print_result(plan, result)
+    if unread is not None:
+        console.error(f"Written, but not read back: {unread}")
+    elif result.differences == [] and not as_json:
+        console.notice(f"Check what it wrote: lorenzo check -t {plan.tenant.slug}")
+    if result.unknown:
+        leave_now()
+    if result.interrupted:
+        raise typer.Exit(INTERRUPTED)
+    raise typer.Exit(1 if result.failed or result.differences or unread is not None else 0)
+
+
+def _read_back(client: LorenzoClient, plan: Plan, result: Result) -> str | None:
+    """Compare what a whole run wrote with the document, into the result. What stopped the read, if
+    something did: a Ctrl-C here interrupts the run, whose writes are done."""
+    if result.failed or result.interrupted:
+        return None
+    try:
+        with console.waiting("Reading back what was written") as say:
+            result.differences = differences(client, plan, say=say if console.animated() else None)
+    except KeyboardInterrupt:
+        result.interrupted = True
+        return "it was interrupted."
+    except (LorenzoApiError, LorenzoConnectionError) as exc:
+        return str(exc)
+    return None
 
 
 def _export(ctx: typer.Context, tenant: str, system: str | None, output: Path | None) -> None:
     runtime: Runtime = ctx.obj
     with _reporting_errors(), _client(runtime) as client:
         target = resolve_tenant(client, tenant)
-        with console.waiting(f"Reading {target.slug}"):
-            state = read(client, target)
+        with console.waiting(READING) as say:
+            state = read(client, target, say=say if console.animated() else None)
         try:
             entries = chosen(state, system)
             read_formulas(client, state, {e.id for e in entries})

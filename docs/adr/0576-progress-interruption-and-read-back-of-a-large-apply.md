@@ -1,6 +1,6 @@
 # 0576 - Progress, interruption and read-back of a large apply
 
-Status: proposed (2026-12-15). Slice W2 of [RFC 0060](../rfcs/0060-a-world-from-files.md). Amends [ADR 0495](0495-the-clis-output-and-machine-contract.md) (one plain line for a waiting step) and adds to [ADR 0496](0496-one-write-contract-for-every-cli-command.md).
+Status: accepted (2026-12-16), decided with the maintainer, built (2026-12-16). Slice W2 of [RFC 0060](../rfcs/0060-a-world-from-files.md). Amends [ADR 0495](0495-the-clis-output-and-machine-contract.md) (one plain line for a waiting step) and adds to [ADR 0496](0496-one-write-contract-for-every-cli-command.md).
 
 ## Context
 
@@ -21,3 +21,12 @@ An apply of a few thousand rows runs for most of a minute locally and longer ove
 - A log of a large run shows where it was and how long each part took.
 - A run costs some more reads at its end. They are few beside the writes, and they are what makes "done" mean checked.
 - Exit code 130 joins 0, 1 and 2, only for an interrupted run.
+
+## As built (slice W2)
+
+- **The levels a reader sees** are System, Groups, Stats, Stat details, Changes, Entries, Kinds, Later changes, Values and texts, Root and Removals. The depths entries are made in are one level, Entries.
+- **`--json`** has in `result`, beside `done`, `failed` (refused) and `skipped` (not reached): `interrupted`, `unknown` (sent without an answer), `by_kind` (the summary) and `differences`, which is `null` when nothing was read back. `interrupted` is always there, true or false.
+- **The read-back** runs when every row was written, and not after a failure or an interruption. It reads the library's entry export once more, and the details of the rows that were written. What `--keep` left is not a difference. If the read fails, the run says so and exits 1.
+- **A Ctrl-C while it reads back** leaves the writes and exits 130 without the comparison. One before the first write ends the command as any other.
+- **A row refused as `changed since the plan`** counts as refused.
+- `lorenzo system create` writes through the same code for its one row, without levels or a read-back.

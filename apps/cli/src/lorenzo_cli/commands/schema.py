@@ -33,10 +33,27 @@ class _Failure(_Action):
     reason: str
 
 
+class _KindCounts(BaseModel):
+    kind: str
+    created: int
+    changed: int
+    removed: int
+    kept: int
+    refused: int
+    not_reached: int
+    unknown: int
+
+
 class _Result(BaseModel):
+    interrupted: bool = Field(description="Whether a Ctrl-C or a termination signal stopped it.")
     done: list[_Action]
     failed: list[_Failure]
-    skipped: list[_Action]
+    skipped: list[_Action] = Field(description="Not reached, after a failure or an interruption.")
+    unknown: list[_Action] = Field(description="Sent when it was stopped at once, unanswered.")
+    differences: list[_Action] | None = Field(
+        description="Where the library does not say what was written; null when not read back."
+    )
+    by_kind: list[_KindCounts]
 
 
 class _Plan(BaseModel):

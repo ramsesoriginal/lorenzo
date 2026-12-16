@@ -168,7 +168,7 @@ def system_create(
             )
             result = write_plan(client, plan, state)
             if result.failed:
-                print_result(result)
+                print_result(plan, result)
                 raise typer.Exit(1)
             made = find(client, target.id, slug)
     if as_json:
