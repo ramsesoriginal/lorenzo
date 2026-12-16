@@ -208,9 +208,9 @@ describe('describeError: Lorenzo could not be reached', () => {
 
 describe('describeError: anything else', () => {
   it('shows a plain sentence this app threw on purpose', () => {
-    expect(
-      describeError(new Error('Tenant editing is temporarily unavailable. Try again later.')),
-    ).toBe('Tenant editing is temporarily unavailable. Try again later.');
+    expect(describeError(new Error('Editing is temporarily unavailable. Try again later.'))).toBe(
+      'Editing is temporarily unavailable. Try again later.',
+    );
   });
 
   it('shows a thrown string that reads as a sentence', () => {

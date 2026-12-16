@@ -76,7 +76,7 @@ it('uses the version read before editing and sends only the slug', async () => {
 
 it('refuses to open an editor without a version', async () => {
   fetchMock.mockResolvedValueOnce(Response.json({ id: 'tenant' }));
-  await expect(getTenant('tenant')).rejects.toThrow('Tenant editing is temporarily unavailable');
+  await expect(getTenant('tenant')).rejects.toThrow('Editing is temporarily unavailable');
 });
 
 it('sends only the fields that changed when a library is edited', async () => {

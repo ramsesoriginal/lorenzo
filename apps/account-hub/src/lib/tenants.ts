@@ -401,7 +401,7 @@ export async function getTenant(
       });
       const tenant = await unwrap(result);
       const etag = etagOf(result.response);
-      if (!etag) throw new Error('Tenant editing is temporarily unavailable. Try again later.');
+      if (!etag) throw new Error('Editing is temporarily unavailable. Try again later.');
       return { tenant, etag };
     },
     options,
