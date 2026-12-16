@@ -22,3 +22,15 @@ An edit in a repository reaches the libraries that copied it without a release: 
 ## Consequences
 
 - Closes the interface side of B3. What is left of it is trying stats and tags by hand and a browser test against the real API.
+
+## Addendum (2026-12-16): the banner says how the repository is read
+
+The banner said one thing for every published repository, that libraries see its edits when they next check for updates. That is true of a private repository, which is read as it is. A protected or public repository is read through its current release ([ADR 0286](0286-the-read-switch-for-public-repositories.md), [ADR 0434](0434-a-protected-repository.md)), so a library sees none of its edits until the next release is published, as [RFC 0037](../rfcs/0037-releases-and-public-snapshots.md) section 5 asks the banner to say. The session now reads the repository's profile (any member may) beside `published_at`:
+
+| Repository | Pill | Text |
+| --- | --- | --- |
+| Draft, or visibility not readable | none | none |
+| Private, published | Live | Libraries that copied this repository see your edits when they next check for updates. |
+| Protected or public | By release | Libraries read this repository as of its current release. What you edit is not seen by any library until you publish a new release. |
+
+The sample page gains the palette command "Sample: make the repository public" for the second case. Studio's Overview and its release dialog say the same, from the same profile.

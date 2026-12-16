@@ -562,6 +562,20 @@ test('the LIVE banner says libraries see the edits of a published repository, an
   await expect(live).toBeHidden();
 });
 
+test('the banner says a public repository is read by release, and that its edits are not seen before the next one', async ({
+  page,
+}) => {
+  const live = page.locator('#live');
+  await expect(live).toBeHidden();
+  await palette(page, 'make the repository public');
+  await expect(live).toContainText('By release');
+  await expect(live).toContainText('as of its current release');
+  await expect(live).toContainText('not seen by any library until you publish a new release');
+  await expect(live).not.toContainText('see your edits');
+  await live.getByRole('button', { name: 'Hide' }).click();
+  await expect(live).toBeHidden();
+});
+
 test.describe('the explorer', () => {
   test.beforeEach(async ({ page }) => {
     // the default order, which the tests above leave

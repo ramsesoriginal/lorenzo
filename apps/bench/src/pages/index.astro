@@ -65,7 +65,7 @@ import '../styles/bench.css';
         (window as unknown as { bench: Shell }).bench = shell;
         const live = new LiveBanner(document.getElementById('live') as HTMLElement);
         const session = await loadSession();
-        live.set(session.kind === 'signed-in' && session.published);
+        live.set(session.kind === 'signed-in' ? session.reading : 'none');
 
         // Signed in: the chosen repository, through the API. Otherwise a small sample one held
         // in memory, so the page can still be tried.
@@ -139,7 +139,11 @@ import '../styles/bench.css';
             },
             {
               label: 'Sample: publish the repository',
-              run: () => live.set(true),
+              run: () => live.set('live'),
+            },
+            {
+              label: 'Sample: make the repository public',
+              run: () => live.set('release'),
             },
             {
               label: 'Sample: lose the connection',
