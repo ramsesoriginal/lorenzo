@@ -763,15 +763,20 @@ export async function workPage(
     if (mode === 'read') {
       void loadReaders();
       // Read is the assembled work (ADR 0536): the whole of it, at the part being read, as you
-      // read it, or as the reader chosen reads it (ADR 0569).
+      // read it, or as the reader chosen reads it (ADR 0569). A draw asked for after this one, a
+      // look chosen while it reads, stops it, so the next starts at once.
       const reading = readingAs;
+      const ticket = asked;
+      const stale = () => ticket !== asked;
       let drawn: { words: number } | undefined;
       try {
         drawn = await compositionScreen(body, tenant, work.id, true, {
           embedded: true,
+          stale,
           ...(reading ? { as: reading } : {}),
         });
       } catch (error) {
+        if (stale()) return;
         if (!reading) throw error;
         // A failed answer shows nothing of the reader's: the writer's copy again, never a guess.
         readingAs = null;
@@ -779,8 +784,9 @@ export async function workPage(
         const text = `Couldn’t read it as ${reading.name}`;
         say(text);
         shell?.toast({ kind: 'error', title: text });
-        drawn = await compositionScreen(body, tenant, work.id, true, { embedded: true });
+        drawn = await compositionScreen(body, tenant, work.id, true, { embedded: true, stale });
       }
+      if (stale()) return;
       if (drawn && (readingAs || countedAs)) {
         // The count says whose copy it counts (the prototype's "{n} words as Mira reads it").
         countedAs = Boolean(readingAs);

@@ -81,8 +81,16 @@ export async function compositionScreen(
   tenant: string,
   id: string,
   reading: boolean,
-  options: { embedded?: boolean; changed?: () => Promise<void>; as?: ReadingAs } = {},
+  options: {
+    embedded?: boolean;
+    changed?: () => Promise<void>;
+    as?: ReadingAs;
+    stale?: () => boolean;
+  } = {},
 ): Promise<{ words: number } | undefined> {
+  // A draw a newer one has replaced stops at its next step: what it would still read is read for a
+  // page no one will see, and the newer draw waits for it (work-page.ts).
+  const stale = options.stale ?? (() => false);
   const again =
     options.changed ??
     (async () => {
@@ -104,6 +112,7 @@ export async function compositionScreen(
   const [numbering, presentation] = numbered
     ? await Promise.all([numberingOf(tenant, id, as?.reader), contentsOf(tenant, id, as?.reader)])
     : [null, null];
+  if (stale()) return;
   const heading = node('h1', numberedTitle(current.name, numbering?.labels[id]));
   const nav = node('nav');
   nav.setAttribute('aria-label', 'Manuscript views');
@@ -210,6 +219,7 @@ export async function compositionScreen(
   const lastPut = (into: HTMLElement | undefined) =>
     into ? into.lastElementChild : paper ? grid.previousElementSibling : article.lastElementChild;
   while (tasks.length) {
+    if (stale()) return;
     const task = tasks.pop();
     if (!task) continue;
     if (task.kind === 'entry') {
